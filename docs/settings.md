@@ -18,7 +18,7 @@ Changes apply right away, in every window.
 | Colors | A preset, a named alternative (Ember, Sunset, Moss, Ocean, Orchid, Slate, Theme accent), or **Custom…** hex colors (`#d97757`, or two: `#9aa7b4, #5b8def`). A custom color that's nearly white gets a darker shade in the light theme, and one that's nearly black a lighter one in the dark theme, so it never vanishes into the card |
 | Widget bar | What a click on the gauge in the widget bar opens: **Settings panel** (default) or **Quota details** (see [Widget bar](widget-bar-and-alerts.md#widget-bar)) |
 | Alerts | **Toast when a window runs low**: Off (default) or On (see [Alerts](widget-bar-and-alerts.md#alerts)) |
-| Updates | Status, **Check for Updates** or **Download Update**, and how often to check (see [Update](updates.md)) |
+| Updates | Status, **Check for Updates** or **Download Update**, and how often to check (see [Updates](updates.md)) |
 
 External quota sources are set up in a file, not the panel (see [External quota sources](quota-sources.md)).
 Their accounts show up under Providers like omp's own.
@@ -31,6 +31,8 @@ Further down, the Widget bar and Alerts sections, here with alerts on:
 
 Prefer the keyboard? **omp Usage: Settings…** in the palette has all the same options as menus. **Plans…** and
 **Reorder providers…** only show when there's something to pick or reorder.
+
+## Show and Colors
 
 **All providers**, one after another. Each provider's heading carries its plan, with a bar in its colors beside its
 rows:

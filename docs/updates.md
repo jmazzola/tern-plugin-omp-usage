@@ -1,4 +1,4 @@
-# Update
+# Updates
 
 The plugin checks its repo every 6 hours (or Hourly, Daily, Weekly, or Off in the panel): a clone checks its remote,
 and an installed copy checks a copy of the repo it keeps in its data folder. When there's a new version, a toast says
