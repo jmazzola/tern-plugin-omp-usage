@@ -801,6 +801,23 @@ describe("Display, provider logos", function()
 		ok(has(sheet, "fill-opacity='1'") and has(sheet, "fill-opacity='0.4'"), "full on the first row, faint on the others")
 	end)
 
+	it("leads a provider with no windows, before its details", function()
+		local doc = F.doc(NOW)
+		local entry = doc.models["Opus 5.5"]
+		entry.line, entry.windows = "Claude quota details", json.array({})
+		entry.details = json.array({ { text = "No usage windows reported right now" } })
+		for _, case in { { parts = { logo = true }, text = "   Claude details" }, { parts = { logo = true, provider = false }, text = "   details" } } do
+			for _, place in { "above", "stack" } do
+				local _, data, render = setup({ ["omp-usage.line-parts"] = case.parts, ["omp-usage.place"] = place }, doc)
+				local line, model, settings = drawn(data, render, nil)
+				eq(plain(line.text), case.text, place .. ": its logo over blank glyphs")
+				ok(has(render.sheet(model, settings, nil, "hint"), CLAY_DARK), place .. ": and drawn there")
+			end
+		end
+		local _, data, render = setup(nil, doc)
+		eq(plain((drawn(data, render, nil)).text), "Claude details", "without it, the name")
+	end)
+
 	it("keeps what follows a provider's label, and the name of one without a logo", function()
 		local w = setup(LOGO)
 		local icons = w:load("icons")

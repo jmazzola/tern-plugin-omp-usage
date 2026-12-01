@@ -318,7 +318,15 @@ local function stack_of(model: Model, settings: Settings): Line
 		local dim = if group.as_of then true else nil
 		local logo, rest, logo_color = logo_on(settings, group)
 		if #group.windows == 0 then
-			table.insert(entries, { head = group.label .. " details", label = "", reset = "", saved = "", key = "", a = "", b = "", color = group_color(g, "a"), dim = dim })
+			-- with a logo: over the row's first blanks, then the name (or with the name off what stays of the label)
+			local head = group.label
+			if logo then
+				head = string.rep(" ", LOGO_GLYPHS) .. (if on.provider then " " .. group.label else rest)
+			end
+			table.insert(entries, {
+				head = head .. " details", label = "", reset = "", saved = "", key = "", a = "", b = "", color = group_color(g, "a"), dim = dim,
+				logo = if logo then { logo = logo :: string, color = logo_color, first = true } else nil,
+			})
 		end
 		for w, window in group.windows do
 			local account = if window.lead then window.account else nil
@@ -414,6 +422,10 @@ local function stack_of(model: Model, settings: Settings): Line
 	for _, entry in entries do
 		local window = entry.window
 		if window == nil then
+			local logo = entry.logo
+			if logo then
+				table.insert(logos, { at = 0, ends = 0, row = #rows, logo = logo.logo, color = logo.color, opacity = if entry.dim then 0.45 else 1 })
+			end
 			table.insert(rows, { text = entry.head, color = entry.color, dim = entry.dim })
 			continue
 		end
@@ -574,7 +586,13 @@ local function single_line(model: Model, settings: Settings, short: boolean): Li
 		dim = group.as_of ~= nil
 		if #group.windows == 0 then
 			next_part()
-			add(unbroken(group.label .. " details"), group_color(g, "a"))
+			-- with a logo: over the first blanks, then the name (or with the name off what stays of the label)
+			local mark, rest, color = logo_on(settings, group)
+			local at = line.glyphs
+			add(unbroken((provider_text(on, group.label, mark, rest, NBSP) or group.label) .. " details"), group_color(g, "a"))
+			if mark then
+				table.insert(logos, { at = at, ends = line.glyphs, row = 0, logo = mark :: string, color = color, opacity = if dim then 0.45 else 1 })
+			end
 		end
 		for w, window in group.windows do
 			local tone = tone_of(window.pct)

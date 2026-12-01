@@ -22,7 +22,9 @@ A window at 25% left or less turns amber, and at 10% or less, red. When a share 
 again while a comet runs the bar to its new level: in the provider's color when quota went down, green when it came
 back. Set [Motion](display.md#motion) to Reduced and nothing moves. Once a window's reset time has passed, it reads `reset`
 (`5H reset`) until omp fetches its new numbers. Claude's weekly window doesn't run until a request starts it, as
-right after you use a limit reset: until then it shows full (`7D 100% left`), with no countdown.
+right after you use a limit reset: until then it shows full (`7D 100% left`), with no countdown. Any other provider
+omp reports with no windows at all keeps its place as `Gemini details`, and the card says "No usage windows reported
+right now" under its name.
 
 The other omp panes in the tab show the line too, over their composers (Tern folds a composer to one row while you
 aren't typing in it), so a glance at any of them says the same. That holds while they'd all show the same line: Tern

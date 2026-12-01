@@ -224,6 +224,35 @@ test("right after a limit reset, Claude's weekly window shows full instead of no
   assert.match(running.models["Opus 5.5"].line, /^Claude 7d █+░+ 40% left \(\d+d( \d+h)?\)$/);
 });
 
+test("a provider omp reports with no windows stays, with a quiet row instead of its windows", async (t) => {
+  const weekly = {
+    id: "openai-codex:7d",
+    scope: { provider: "openai-codex", windowId: "7d", shared: true },
+    window: { id: "7d", durationMs: 604800000, resetsAt: Date.now() + 86400000 },
+    amount: { remainingFraction: 0.5, usedFraction: 0.5, unit: "percent" },
+  };
+  const usage = {
+    reports: [
+      { provider: "google-gemini-cli", metadata: { email: "solo@example.com" }, limits: [] },
+      { provider: "openai-codex", metadata: { email: "alice@example.com" }, limits: [weekly] },
+      { provider: "openai-codex", metadata: { email: "bob@example.com" }, limits: [] },
+    ],
+  };
+  const cache = await nativeCache(t, usage, [
+    { provider: "google-gemini-cli", id: "gemini-3-pro", name: "Gemini 3 Pro" },
+    { provider: "openai-codex", id: "gpt-6-luna", name: "GPT-6 Luna" },
+  ]);
+  const quiet = { text: "No usage windows reported right now" };
+  for (const entry of [cache.providers["google-gemini-cli"], cache.models["Gemini 3 Pro"]]) {
+    assert.equal(entry.line, "Gemini quota details");
+    assert.deepEqual(entry.details, [quiet]);
+  }
+  // Among several accounts, the one with no windows gets the row, under its name; the others draw as before.
+  assert.deepEqual(cache.providers["openai-codex"].accounts, ["alice", "bob"]);
+  assert.match(cache.providers["openai-codex"].line, /^Codex alice 7d █+░+ 50% left/);
+  assert.deepEqual(cache.providers["openai-codex"].details.filter((d) => d.text === quiet.text), [{ ...quiet, account: "bob" }]);
+});
+
 test("the cache names each model's chip by its id, for a chip that shows the id", async (t) => {
   const usage = {
     reports: [{

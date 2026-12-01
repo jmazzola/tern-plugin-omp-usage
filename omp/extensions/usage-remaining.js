@@ -563,13 +563,16 @@ function windowParts(report, applies, bares, account, bare, now) {
     .map(({ text, window }) => ({ text, window }));
 }
 
-// Every report with limits for `provider`, in omp's order: one per signed-in
-// account, so a provider with several accounts has several.
+// Every report for `provider`, in omp's order: one per signed-in account, so a
+// provider with several accounts has several. One with no limits counts too:
+// omp reported the account, it just had no windows (see NO_WINDOWS).
 function providerReports(reports, provider) {
-  return reports.filter(
-    (r) => r && Array.isArray(r.limits) && (r.limits.length > 0 || r.metadata?.sourceId) && String(r.provider).toLowerCase() === provider,
-  );
+  return reports.filter((r) => r && Array.isArray(r.limits) && String(r.provider).toLowerCase() === provider);
 }
+
+// The card's quiet row for an account omp reported with no windows: the
+// provider stays in the card and the quota details instead of vanishing.
+const NO_WINDOWS = "No usage windows reported right now";
 
 // One word naming each report's account: its email's local part, else the
 // start of its account id, else its place in omp's order. Accounts that would
@@ -658,9 +661,11 @@ function drawn(view, provider, bare) {
   const parts = accounts.map((a) => windowParts(a.report, a.applies, a.bares, a.account, bare, view.now));
   const pieces = parts.map((p) => p.map(({ text }) => text).join(" · ")).filter(Boolean);
   const label = view.labels.get(provider) ?? shortProvider(provider);
+  // A provider that drew nothing still shows when a source names it or omp reported it with no windows at all
+  // (see NO_WINDOWS): its heading and its rows in the card, rather than no trace of it.
   const line = pieces.length
     ? `${label} ${pieces.join(" · ")}`
-    : accounts.some((a) => a.report.metadata?.sourceId) ? `${label} quota details` : "";
+    : accounts.some((a) => a.report.metadata?.sourceId || a.report.limits.length === 0) ? `${label} quota details` : "";
   return { line, windows: parts.flat().map(({ window }) => window), observedAt: line ? observedFor(accounts) : undefined };
 }
 
@@ -682,8 +687,11 @@ function detailsFor(view, provider, bare) {
     });
   };
   for (const { report, bares, account, applies } of accountsFor(view, provider, bare)) {
-    // omp's own reports add only their plan, which rides on the account's heading
-    const notes = report.metadata?.sourceId ? reportNotes(report) : [planRow(report)].filter(Boolean);
+    // omp's own reports add only their plan, which rides on the account's heading, and say when they have no
+    // windows
+    const notes = report.metadata?.sourceId
+      ? reportNotes(report)
+      : [planRow(report), report.limits.length === 0 ? { text: NO_WINDOWS } : null].filter(Boolean);
     for (const note of notes) add(note, account);
     for (const limit of report.limits) {
       if (!applies(limit)) continue;
