@@ -41,6 +41,7 @@ const SCAFFOLD = "-- QA-SCAFFOLD (smoke matrix only, never in the repo)";
 const SCAFFOLDS = [
   ["\t\ttern.css(SHEET, css)\n", `\t\ttern.css(SHEET, css)\n\t\tpcall(tern.fs.write, tern.plugin.data .. "/qa-usage.css", css) ${SCAFFOLD}\n`],
   ["\t\ttern.css(FACTS_SHEET, css)\n", `\t\ttern.css(FACTS_SHEET, css)\n\t\tpcall(tern.fs.write, tern.plugin.data .. "/qa-usage-facts.css", css) ${SCAFFOLD}\n`],
+  ["\t\ttern.css(UNFOCUSED_SHEET, css)\n", `\t\ttern.css(UNFOCUSED_SHEET, css)\n\t\tpcall(tern.fs.write, tern.plugin.data .. "/qa-usage-unfocused.css", css) ${SCAFFOLD}\n`],
 ];
 
 export const DEFAULT_STATUS = "Claude 5h ███░░░░░ 33% left (1h 2m) · 7d ██████░░ 77% left (3d 4h)";
@@ -182,7 +183,8 @@ export class Profile {
     writeAtomic(join(this.root, "widget.txt"), text);
   }
 
-  // The plugin's last installed sheet (`usage` or `usage-facts`), as the scaffold wrote it; null before any.
+  // The plugin's last installed sheet (`usage`, `usage-facts` or `usage-unfocused`), as the scaffold wrote it; null
+  // before any.
   sheet(name = "usage") {
     const path = join(this.data, `qa-${name}.css`);
     return existsSync(path) ? readFileSync(path, "utf8") : null;

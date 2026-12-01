@@ -51,6 +51,15 @@ local LINE_ROW = 15
 -- left the rim on the labels' glyphs; LIFT_PX clears them, and the room above the composer grows by the same amount.
 local LIFT_PX = 5
 local ROOM_PX = 15 + LIFT_PX - 2
+-- Spine draws its context labels (`2%`, `1M`) under the hairline, in a 14px box from the meter's top, right where
+-- the line goes: the line goes under them (SPINE_UNDER px under the meter, its target's 1px over the line clear of
+-- the box), and Spine's room above the input grows to match.
+local SPINE_UNDER = 14
+local SPINE_ROOM_PX = ROOM_PX + SPINE_UNDER - 9
+-- How far over the composer's column Tern draws the meter: 13px in Tern 0.9.40. The hover target is placed from
+-- the column, so its copy of the line lands on the line only with this right (at 12 it sat a px low, and the line
+-- jumped when hovered).
+local METER_ABOVE = 13
 -- A single line too wide for its box ends in three dots, in DOTS_PX it keeps free for them at its end.
 local DOTS_PX = 12
 -- The slack in a test of a box's width against a threshold (see `within`).
@@ -898,11 +907,22 @@ local HOST = ":is("
 	.. ":is(.sf-hidden, .sf-void), "
 	.. CHIPS
 	.. " > .sf-card:first-child > .sf-card-head > .sf-card-end:is(.sf-hidden, .sf-void))"
--- Spine's `--sp-side` (Tern's `max(calc(var(--sp-pad) + var(--tv-px, 0px)), calc(50% - 420px))` on the dock, with
--- `--sp-pad` its `max(16px, min(40px, 4%))`) for the column's box, used from the meter, which is that box less its
--- 16px right inset: both percentages are taken of `100% + 16px`.
-local SPINE_SIDE =
-	"max(calc(max(16px, min(40px, calc((100% + 16px) * 0.04))) + var(--tv-px, 0px)), calc((100% + 16px) / 2 - 420px))"
+-- Spine's composer column, as a length from its context meter: since Tern 0.9.40 the meter starts 8px before the
+-- column (`left: calc(var(--sp-side) - 8px)`) and runs to 16px from the dock's right edge, past the column's end. The
+-- column is `--sp-side` in from either side of the dock, Tern's `max(calc(var(--sp-pad) + var(--tv-px, 0px)),
+-- calc(50% - (var(--sp-col) - 80px) / 2))`, with `--sp-pad` its `max(16px, min(40px, 4%))` and `--sp-col` 920px (1240px
+-- wide, 100% full). Over the meter's width M that makes the column `min(--sp-col - 80px, M + 8px - --sp-pad -
+-- --tv-px)` (the pad's 4% taken of about M + 40px, a px at most off), and at full width `M + 8px - max(--sp-pad +
+-- --tv-px, 40px)`.
+local SPINE_PAD = "max(16px, min(40px, calc((100% + 40px) * 0.04)))"
+-- (Over Tern's agents tray the meter sits on the tray's sides instead, as in every chat style: the tray's rules.)
+local SPINE_COLS: { { region: string, col: string } } = {
+	{ region = ".sf-chat-spine:not(.sf-tray-ctx)", col = "min(calc(var(--sp-col) - 80px), calc(100% + 8px - " .. SPINE_PAD .. " - var(--tv-px, 0px)))" },
+	{
+		region = ".sf-chat-spine.sf-width-full:not(.sf-tray-ctx)",
+		col = "calc(100% + 8px - max(calc(" .. SPINE_PAD .. " + var(--tv-px, 0px)), 40px))",
+	},
+}
 
 -- The room above the composer counts on omp's working row being what's right above the line: that row is 26px tall,
 -- its text in the middle. Anything else omp shows there sits flush on the line: a progress row (such as the skill
@@ -988,7 +1008,7 @@ $ROOM
 $PALETTE
 /* the line: 10px mono in a box as tall as its rows, one but for Stacked (one row's box is 13px, its second line,
    where a window that doesn't fit wraps, cut off); one static gradient clipped to the text colors its parts and
-   fills its bars */
+   fills its bars. A folded composer's glass turns text it holds to its backdrop's tone (vibrancy): not the line's */
 $METER::before,
 $HOST::before {
 	content: $CONTENT;
@@ -1003,6 +1023,7 @@ $HOST::before {
 	background-size: $PAINT_SIZE;
 	background-repeat: no-repeat;
 	background-clip: text;
+	-stencil-vibrancy: none;
 	pointer-events: none;
 	--ou-lbl: var(--t3);
 	--ou-sep: var(--t4);
@@ -1028,11 +1049,13 @@ $CHIPS > .sf-card:first-child {
 	position: static;
 }
 /* the hover target over the line (placed above), widened by the capsule's 6px pad. At rest it sits under the
-   line, as its backdrop (see below); hovered, over it */
+   line, as its backdrop (see below); hovered, over it. A folded composer (a pane not typed in) caps its rows'
+   height at nothing, this one's too, unless it lets go */
 $HOST {
 	display: block !important;
 	position: absolute;
 	height: $HOST_HEIGHT;
+	max-height: none !important;
 	min-height: 0;
 	margin: 0;
 	padding: 0;
@@ -1081,6 +1104,22 @@ $HOST:hover::before {
 }
 ]==]
 
+-- Spine (see SPINE_COLS): the line goes under the hairline and Tern's labels there, on the composer's column, in
+-- the room the margin above leaves between them and the input, with the working row right above the meter. Its tips
+-- and comets (`::after`) go with it. Filled per column width, into ROW_CSS's `$SPINE`.
+local ROW_SPINE_CSS = [==[
+$METER_SPINE::before,
+$METER_SPINE::after {
+	left: 8px;
+	right: calc(100% - 8px - $COL);
+	top: calc(100% + $SPINE_UNDER);
+	bottom: auto;
+	margin-bottom: 0;
+}
+$METER_SPINE::before {
+	padding-right: $RESERVE_SPINE;
+}]==]
+
 -- Where the line sits, above the hairline or under it (Display's Position): the line and its tips' layer on the
 -- meter, and the hover target over the line, the meter's place in each chat style, as long as the line (or the
 -- meter, if that's shorter). A line longer than its box keeps DOTS_PX free at its end (`reserve`), where three
@@ -1097,22 +1136,7 @@ $METER::after {
 $METER::before {
 	padding-right: $RESERVE;
 }
-/* Spine lays the meter across the whole dock, from its left edge, with the working row right above it, and insets
-   the composer's column by its `--sp-side`: there the line goes under the hairline, on the column, in the room the
-   margin above leaves between the hairline and the input. Its tips and comets (`::after`) go with it.
-   `--sp-side` takes half the width of the box it's used in, and the meter is 16px narrower than the column's box
-   (`right: 16px`), so here it is Tern's formula over that box's width. */
-$METER_SPINE::before,
-$METER_SPINE::after {
-	left: $SPINE_SIDE;
-	right: calc($SPINE_SIDE - 16px);
-	top: calc(100% + 4px);
-	bottom: auto;
-	margin-bottom: 0;
-}
-$METER_SPINE::before {
-	padding-right: $RESERVE_SPINE;
-}
+$SPINE
 /* over the tray, Tern lifts the meter onto the tray's sides, right under the working row, in every chat style: the
    line goes with it, above it or under it as in the other styles */
 $METER_TRAY::before,
@@ -1134,12 +1158,16 @@ $HOST_READER {
 	width: $WIDTH_READER;
 }
 /* Spine's composer column isn't a stacking context of its own, so a target under it (-1) would lie behind the
-   column's box and never take the pointer: at rest it sits level with it, still under the line (the meter's) */
+   column's box and never take the pointer: at rest it sits level with it, still under the line (the meter's). Its
+   card opens above the hairline, as far over the target as the target lies under it */
 $HOST_SPINE {
 	left: calc(var(--sp-side) - 6px);
-	top: 5px;
+	top: $SPINE_TOP;
 	width: $WIDTH_SPINE;
 	z-index: 0;
+}
+$HOST_SPINE_BARE:hover::after {
+	bottom: calc(100% + $SPINE_CARD);
 }
 $HOST_CONSOLE {
 	left: calc(max(0px, (100% - 1040px) / 2) + var(--cn-gut) - 12px);
@@ -1168,11 +1196,7 @@ $METER::after {
 	bottom: 100%;
 	margin-bottom: $LIFT;
 }
-$METER_SPINE::before,
-$METER_SPINE::after {
-	$SPINE_METER_SIDE
-	max-width: calc(100% + 16px - 2 * $SPINE_SIDE);
-}
+$SPINE
 $METER_TRAY::before,
 $METER_TRAY::after {
 	$METER_SIDE
@@ -1200,7 +1224,8 @@ $HOST_TRAY {
 	$TRAY_SIDE
 	top: calc($HOST_TOP - var(--sf-tray-lift, 0px));
 	width: $WIDTH_TRAY;
-}]==]
+}
+$COPY]==]
 
 -- The tips at rest, on the meter's `::after`, which a change's comets take over (pulse_css); it carries its own
 -- track color (the plans' pills and a stacked line's bars use it), as its `::before` does.
@@ -1221,6 +1246,7 @@ $METER::after {
 	background-position: $POSITIONS;
 	background-size: $SIZES;
 	background-repeat: no-repeat;$SHORT
+	-stencil-vibrancy: none;
 	pointer-events: none;
 	--ou-track: color-mix(in srgb, var(--t1) 13%, transparent);
 	--ou-soft: var(--t3);
@@ -1337,16 +1363,34 @@ local UNDER_PADS: { { dock: string, px: number } } = {
 	{ dock = ".sf-chat-console", px = 8 },
 	{ dock = ".sf-folded", px = 6 },
 }
+-- `room_scope`: the panes the room is for (unfocused_sheet's other panes); nil, every agent pane.
+local room_scope: string? = nil
 local function room_css(line: Line, settings: Settings): string
 	local rules: { string } = {}
 	local function rule(selectors: { string }, body: string)
-		table.insert(rules, table.concat(selectors, ",\n") .. " {\n\t" .. body .. "\n}")
+		local all: { string } = {}
+		for _, list in selectors do
+			for _, selector in string.split(list, ",\n") do
+				table.insert(all, if room_scope then (room_scope :: string) .. " " .. selector else selector)
+			end
+		end
+		table.insert(rules, table.concat(all, ",\n") .. " {\n\t" .. body .. "\n}")
 	end
 	local room = "margin-top: " .. num(ROOM_PX) .. "px;"
+	local spine_room = "margin-top: " .. num(SPINE_ROOM_PX) .. "px;"
+	-- Spine (Tern 0.9.40) paints the composer column as a unit of its own (it reads its backdrop's tone) and cuts it
+	-- to the column's bounds; what the column holds that is placed from the dock (the context meter with the line on
+	-- it, the hover target with its card) counts in those bounds as if placed from the column: lower and further
+	-- right than it is, so at rest all of it above the column's top less 13px was cut. A box nothing shows, far up
+	-- and to the left, keeps the bounds over it.
+	rule(
+		{ ".sf-dock.sf-chat-spine " .. EDITOR .. "::after" },
+		"content: '';\n\tdisplay: block;\n\tposition: absolute;\n\tleft: -100vw;\n\ttop: -100vh;\n\twidth: 1px;\n\theight: 1px;\n\tpointer-events: none;"
+	)
 	if settings.place == "below" then
 		-- 2px more than the line's room: the capsule's rim clear of the first card
 		rule({ ".sf-dock.sf-tray-ctx > .sf-col.sf-tray" }, "padding-top: " .. num(ROOM_PX + 2) .. "px;")
-		rule({ ".sf-dock.sf-chat-spine:not(.sf-tray-ctx) " .. EDITOR }, room)
+		rule({ ".sf-dock.sf-chat-spine:not(.sf-tray-ctx) " .. EDITOR }, spine_room)
 	else
 		rule({ ".sf-dock.sf-tray-ctx > .sf-col.sf-tray" }, room)
 		rule({ ".sf-dock.sf-tray-ctx > .sf-col.sf-tray.under" }, "margin-top: " .. num(ROOM_PX + 4) .. "px;")
@@ -1366,14 +1410,16 @@ local function room_css(line: Line, settings: Settings): string
 		local bare = { ".sf-dock.sf-chat-spine:not(.sf-tray-ctx)" }
 		rule({ roomy[1] .. " " .. EDITOR, ".sf-dock.sf-tray-ctx " .. EDITOR }, room)
 		rule({ other_above(roomy) }, "margin-bottom: " .. num(12 + more) .. "px;")
-		-- (1px more in Spine: the block's capsule reaches that far up)
-		rule({ other_above(bare) }, "margin-bottom: " .. num(12 + more + ROOM_PX + 1) .. "px;")
-		if more > 0 then
+		-- (2px more in Spine: the block's capsule reaches 1px further up, and its target 1px over that)
+		rule({ other_above(bare) }, "margin-bottom: " .. num(12 + more + ROOM_PX + 2) .. "px;")
+		-- (over other panes always: the focused pane's rows may be more, and its rule reaches them too)
+		if more > 0 or room_scope ~= nil then
 			rule({ roomy[1] .. WORKING, roomy[2] .. WORKING }, "margin-bottom: " .. num(6 + more) .. "px;")
 		end
-		rule({ bare[1] .. WORKING }, "margin-bottom: " .. num(6 + more + ROOM_PX + 1) .. "px;")
+		rule({ bare[1] .. WORKING }, "margin-bottom: " .. num(6 + more + ROOM_PX + 2) .. "px;")
 	else
 		rule({ ".sf-dock " .. EDITOR }, room)
+		rule({ ".sf-dock.sf-chat-spine:not(.sf-tray-ctx) " .. EDITOR }, spine_room)
 		rule({ other_above({ ".sf-dock:not(.sf-chat-spine)" }) }, "margin-bottom: 12px;")
 	end
 	return table.concat(rules, "\n")
@@ -1403,18 +1449,89 @@ local function host_width(host: number, avail: string, card: number?): string
 	)
 end
 
+-- Where a box `w` wide sits across the room whose edges are `l` from its containing block's left and `r` from its
+-- right (lengths), by Display's Align: from the left edge, in the middle (or at the left, where it doesn't fit), or
+-- at the right edge.
+local function aligned(align: string, l: string, r: string, w: string): string
+	if align == "right" then
+		return "left: auto;\n\tright: " .. r .. ";"
+	elseif align == "center" then
+		local function length(x: string): string
+			return if x == "0" then "0px" else x
+		end
+		return string.format("left: calc(%s + max(0px, (100%% - %s - %s - %s) / 2));\n\tright: auto;", length(l), length(l), length(r), w)
+	end
+	return "left: " .. l .. ";\n\tright: auto;"
+end
+
+-- A single line centered or at the right (Display's Align): the line and its tips' layer as wide as the line, or
+-- as their room where that is less (then as at the left: the room's padding keeps the dots), the hover target over
+-- them at the edges a stacked line takes, and its copy over the line (see COPY_CSS).
+local ROW_ALIGN_CSS = [==[
+/* Display's Align: the line as wide as it is, placed across the meter */
+$METER::before,
+$METER::after,
+$METER_TRAY::before,
+$METER_TRAY::after {
+	$METER_SIDE
+	width: min($LINE_WIDTH, 100%);
+	box-sizing: border-box;
+}
+$SPINE
+$HOST {
+	$HOST_SIDE
+}
+$HOST_READER {
+	$READER_SIDE
+}
+$HOST_SPINE {
+	$SPINE_HOST_SIDE
+}
+$HOST_CONSOLE {
+	$CONSOLE_SIDE
+}
+$HOST_TRAY {
+	$TRAY_SIDE
+}
+$COPY]==]
+
+-- The target's copy of the line, centered or at its right end (Display's Align): a target is as wide as its pane's
+-- room when that is narrower than the card (see `host_width`), so the copy keeps to the line's width where the line
+-- is drawn.
+local COPY_CSS = [==[
+$HOST:not(.omp-usage-none)::before {
+	$COPY_SIDE
+	width: min($LINE_WIDTH, calc(100% - 12px));
+	box-sizing: border-box;
+}]==]
+
+-- Spine's meter rules for a stacked line and for a single line centered or at the right, filled per column width
+-- (SPINE_COLS) into STACK_CSS's or ROW_ALIGN_CSS's `$SPINE`.
+local STACK_SPINE_CSS = [==[
+$METER_SPINE::before,
+$METER_SPINE::after {
+	$SPINE_METER_SIDE
+	max-width: $COL;
+}]==]
+local ALIGN_SPINE_CSS = [==[
+$METER_SPINE::before,
+$METER_SPINE::after {
+	$SPINE_METER_SIDE
+	width: min($LINE_WIDTH, $COL);
+	box-sizing: border-box;
+}]==]
+
 -- The geometry for Display's Position (ROW_CSS or STACK_CSS), filled for the line's pane; `card`: its card's
 -- width in px (see `host_width`).
 local function geometry_css(line: Line, settings: Settings, card: number?): string
 	local host_px = line.glyphs * GLYPH + 12
 	local vars: { [string]: string } = {
 		METER = meter(),
-		METER_SPINE = meter(".sf-chat-spine"),
 		METER_TRAY = meter(".sf-tray-ctx"),
-		SPINE_SIDE = SPINE_SIDE,
 		HOST = host(nil),
 		HOST_READER = host(".sf-chat-reader"),
 		HOST_SPINE = host(".sf-chat-spine"),
+		HOST_SPINE_BARE = host(".sf-chat-spine:not(.sf-tray-ctx)"),
 		HOST_CONSOLE = host(".sf-chat-console"),
 		HOST_TRAY = host(".sf-tray-ctx"),
 		WIDTH = host_width(host_px, "calc(100% - 24px)", card),
@@ -1424,35 +1541,72 @@ local function geometry_css(line: Line, settings: Settings, card: number?): stri
 		WIDTH_TRAY = host_width(host_px, "calc(100% - var(--sf-tray-ctx-l, 22px) - var(--sf-tray-ctx-r, 22px) + 12px)", card),
 		LIFT = num(LIFT_PX) .. "px",
 	}
-	-- the target's top above the hairline: the meter 12px above the column's top, the line LIFT_PX over the meter,
-	-- `height` tall, and the target 1px above the line
+	-- the target's top above the hairline: the meter METER_ABOVE px above the column's top, the line LIFT_PX over
+	-- the meter, `height` tall, and the target 1px above the line, so its copy lies glyph for glyph on the line and
+	-- nothing moves when it's hovered
 	local function above_top(height: number): string
-		return num(-(13 + LIFT_PX + height)) .. "px"
+		return num(-(METER_ABOVE + 1 + LIFT_PX + height)) .. "px"
 	end
+	local align = settings.align
+	-- the line's width, as its hover copy's, so the two lie glyph for glyph
+	local line_w = num(line.glyphs * GLYPH) .. "px"
+	-- Spine's rules (`template`) for each column width, the line placed across the column (8px into the meter)
+	local function spine(template: string): string
+		local parts: { string } = {}
+		for _, width in SPINE_COLS do
+			table.insert(parts, fill(template, {
+				METER_SPINE = meter(width.region),
+				COL = width.col,
+				SPINE_METER_SIDE = aligned(align, "8px", "calc(100% - 8px - " .. width.col .. ")", line_w),
+				RESERVE_SPINE = reserve(line, width.col),
+				LINE_WIDTH = line_w,
+				SPINE_UNDER = num(SPINE_UNDER) .. "px",
+			}))
+		end
+		return table.concat(parts, "\n")
+	end
+	local console_l = "calc(max(0px, (100% - 1040px) / 2) + var(--cn-gut) - 12px)"
+	local console_r = "max(0px, calc((100% - 1040px) / 2))"
+	vars.LINE_WIDTH = line_w
+	vars.METER_SIDE = aligned(align, "0", "0", line_w)
+	-- each target by the width it is drawn at (`host_width`'s), so a target widened to its pane's room stays in it
+	vars.HOST_SIDE = aligned(align, "12px", "12px", vars.WIDTH)
+	vars.READER_SIDE = aligned(align, "16px", "16px", vars.WIDTH_READER)
+	vars.SPINE_HOST_SIDE = aligned(align, "calc(var(--sp-side) - 6px)", "calc(var(--sp-side) - 6px)", vars.WIDTH_SPINE)
+	vars.CONSOLE_SIDE = aligned(align, console_l, console_r, vars.WIDTH_CONSOLE)
+	vars.TRAY_SIDE = aligned(align, "calc(var(--sf-tray-ctx-l, 22px) - 6px)", "calc(var(--sf-tray-ctx-r, 22px) - 6px)", vars.WIDTH_TRAY)
+	vars.COPY = if align == "left"
+		then ""
+		else fill(COPY_CSS, {
+			HOST = vars.HOST,
+			LINE_WIDTH = line_w,
+			COPY_SIDE = if align == "right"
+				then "left: auto;\n\tright: 6px;"
+				else "left: calc(50% - min(" .. line_w .. ", calc(100% - 12px)) / 2);\n\tright: auto;",
+		})
+	-- Spine's target, 1px over the line under the hairline and Tern's labels (SPINE_UNDER); its card as much further
+	-- up than elsewhere as the target is lower, so it opens above the hairline
+	vars.SPINE_TOP = num(SPINE_UNDER + 14 - METER_ABOVE - 1) .. "px"
+	vars.SPINE_CARD = num(8 + SPINE_UNDER - 4) .. "px"
 	if settings.place ~= "stack" then
 		local below = settings.place == "below"
 		vars.LINE_Y = if below
 			then "top: calc(100% + 4px);\n\tbottom: auto;\n\tmargin-bottom: 0;"
 			else "top: auto;\n\tbottom: 100%;\n\tmargin-bottom: " .. vars.LIFT .. ";"
-		vars.HOST_TOP = if below then "5px" else above_top(line_height(line))
+		-- under the hairline: the line 4px under the meter (14px tall), and the target 1px above the line
+		vars.HOST_TOP = if below then num(4 + 14 - METER_ABOVE - 1) .. "px" else above_top(line_height(line))
 		vars.TRAY_TOP = vars.HOST_TOP
 		vars.RESERVE = reserve(line, "100%")
-		vars.RESERVE_SPINE = reserve(line, "(100% - 2 * " .. SPINE_SIDE .. " + 16px)")
-		return fill(ROW_CSS, vars)
+		vars.SPINE = spine(ROW_SPINE_CSS)
+		local css = fill(ROW_CSS, vars)
+		if align == "left" then
+			return css
+		end
+		vars.SPINE = spine(ALIGN_SPINE_CSS)
+		return css .. "\n" .. fill(ROW_ALIGN_CSS, vars)
 	end
-	local right = settings.align == "right"
-	local function side(left: string, right_inset: string?): string
-		return if right then "left: auto;\n\tright: " .. (right_inset or left) .. ";" else "left: " .. left .. ";\n\tright: auto;"
-	end
-	vars.LINE_WIDTH = num(line.glyphs * GLYPH) .. "px"
 	vars.HOST_TOP = above_top(line_height(line))
-	vars.METER_SIDE = side("0")
-	vars.SPINE_METER_SIDE = side(SPINE_SIDE, "calc(" .. SPINE_SIDE .. " - 16px)")
-	vars.HOST_SIDE = side("12px")
-	vars.READER_SIDE = side("16px")
-	vars.SPINE_HOST_SIDE = side("calc(var(--sp-side) - 6px)")
-	vars.CONSOLE_SIDE = side("calc(max(0px, (100% - 1040px) / 2) + var(--cn-gut) - 12px)", "max(0px, calc((100% - 1040px) / 2))")
-	vars.TRAY_SIDE = side("calc(var(--sf-tray-ctx-l, 22px) - 6px)", "calc(var(--sf-tray-ctx-r, 22px) - 6px)")
+	vars.SPINE = spine(STACK_SPINE_CSS)
 	return fill(STACK_CSS, vars)
 end
 
@@ -2061,6 +2215,7 @@ $TARGET {
 		0 22px 44px -18px light-dark(rgba(0, 0, 0, 0.3), rgba(0, 0, 0, 0.85)),
 		0 6px 14px -8px light-dark(rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.55)),
 		inset 0 1px 0 var(--glass-hi);
+	-stencil-vibrancy: none;
 	pointer-events: none;
 	$MOTION
 	--oc-head: var(--t1);
@@ -2076,13 +2231,15 @@ $TARGET {
 $KEYFRAMES]==]
 
 -- The card's rise and fill. Keyframe names are global, so only the composer's card brings them: the preview's
--- own (its meters) would replace the composer's.
+-- own (its meters) would replace the composer's. The fill's is per sheet (`fill_keyframes`, see `unfocused_sheet`):
+-- each card fills its own meters.
+local fill_keyframes = "omp-usage-fill"
 local CARD_KEYFRAMES = [==[
 @keyframes omp-usage-card {
 	from { opacity: 0; transform: translateY(5px) scale(0.97); }
 	to { opacity: 1; transform: none; }
 }
-@keyframes omp-usage-fill {
+@keyframes $FILL {
 	from { background-size: $FROM_SIZES; }
 	to { background-size: $SIZES; }
 }
@@ -2111,13 +2268,14 @@ local function card_px(rows: { Row }): number
 end
 
 -- The card's sheet for its rows. By default it is the hover target's `::after` over the line, rising into place
--- after a beat, from its left end (from its right end, `at_right`: over a stacked line at the composer's right
--- edge); `target` (the settings panel's preview) draws the same card, still, on another element.
+-- after a beat, from its left end (`side`, Display's Align: from its right end over a line at the composer's right,
+-- from its middle over a centered one); `target` (the settings panel's preview) draws the same card, still, on
+-- another element.
 -- Over the line the card is never wider than its pane has room for: at most CARD_PASS past the target's far end
 -- (`host_px`: the target's width while the pane has room, see `host_width`), and in a pane narrower than that its
 -- text shrinks to fit, every row alike (`text-fit`), instead of running out of the pane. What is drawn over the
 -- text (a plan's pill, the estimates' icons) is placed as a share of the row, so it stays on its glyphs then.
-local function card_css(rows: { Row }, target: string?, at_right: boolean?, host_px: number?): string
+local function card_css(rows: { Row }, target: string?, side: string?, host_px: number?): string
 	local GLYPH_W = CARD_GLYPH
 	-- the estimate icons' colors (tokens, API-equivalent value)
 	local TOKENS_ICON, COST_ICON = "light-dark(#4f5bd5, #8b95ff)", "var(--ok)"
@@ -2129,8 +2287,10 @@ local function card_css(rows: { Row }, target: string?, at_right: boolean?, host
 		return string.format("calc(%s%% + %spx)", num(share * 100, 4), num(share * w - w / 2 + dx, 3))
 	end
 	local fit = ""
+	-- how wide the card may be over the line (its target's width and CARD_PASS, but a short line's target says
+	-- nothing of its pane's room)
+	local cap = "100% + " .. num(CARD_PASS) .. "px"
 	if target == nil then
-		local cap = "100% + " .. num(CARD_PASS) .. "px"
 		local host = host_px or 0
 		if hugs(host, card_px(rows)) then
 			-- its target is as wide as its short line, not as its pane's room: no cap
@@ -2309,14 +2469,18 @@ local function card_css(rows: { Row }, target: string?, at_right: boolean?, host
 		TARGET = target or host(nil) .. ":hover::after",
 		PLACE = if target
 			then "display: block;"
-			else "position: absolute;\n\t" .. (if at_right then "right: 0;" else "left: 0;") .. "\n\tbottom: calc(100% + 8px);",
+			else "position: absolute;\n\t"
+				.. (if side == "right" then "right: 0;" elseif side == "center" then "left: calc(50% - min(" .. num(card_px(rows)) .. "px, calc(" .. cap .. ")) / 2);" else "left: 0;")
+				.. "\n\tbottom: calc(100% + 8px);",
 		FIT = fit,
 		MOTION = if target
 			then ""
 			else "transform-origin: "
-				.. (if at_right then "calc(100% - 16px)" else "16px")
-				.. " 100%;\n\t/* after a beat: it rises into place and its meters fill */\n\tanimation:\n\t\tomp-usage-card 0.28s var(--out) 0.35s both,\n\t\tomp-usage-fill 0.7s var(--out) 0.4s both;",
-		KEYFRAMES = if target then "" else fill(CARD_KEYFRAMES, { FROM_SIZES = table.concat(from_sizes, ", "), SIZES = sizes_css }),
+				.. (if side == "right" then "calc(100% - 16px)" elseif side == "center" then "50%" else "16px")
+				.. " 100%;\n\t/* after a beat: it rises into place and its meters fill */\n\tanimation:\n\t\tomp-usage-card 0.28s var(--out) 0.35s both,\n\t\t"
+				.. fill_keyframes
+				.. " 0.7s var(--out) 0.4s both;",
+		KEYFRAMES = if target then "" else fill(CARD_KEYFRAMES, { FILL = fill_keyframes, FROM_SIZES = table.concat(from_sizes, ", "), SIZES = sizes_css }),
 		CONTENT = table.concat(lines, "\\A "),
 		IMAGES = table.concat(images, ", "),
 		POSITIONS = table.concat(positions, ", "),
@@ -2326,9 +2490,11 @@ local function card_css(rows: { Row }, target: string?, at_right: boolean?, host
 	})
 end
 
--- Filled per sheet (sheet), so it follows the line's pane as the rest of the line does.
+-- Filled per sheet (sheet), so it follows the line's pane as the rest of the line does. With Display's Motion
+-- Reduced it holds the line still whatever Tern says; with Full, while Tern's Reduce Motion is on, where Tern still
+-- says so (`.sf-still` on the regions, the media query: Tern 0.9.40 does neither).
 local STILL_CSS = [==[
-/* Reduce Motion, either way: no fades, no rise, no fill, no change sweep; the card still waits its beat, then
+/* Reduce Motion: no fades, no rise, no fill, no change sweep; the card still waits its beat, then
    shows at once */
 $HOST_STILL,
 $HOST_STILL::before {
@@ -2468,15 +2634,47 @@ local function sheet(model: Model, settings: Settings, p: Pulse?, hint: string):
 	if line.text == "" then
 		return ""
 	end
-	local still = fill(STILL_CSS, { HOST = host(nil), HOST_STILL = host(".sf-still"), METER = meter(), METER_STILL = meter(".sf-still") })
-	local right = settings.place == "stack" and settings.align == "right"
+	local reduced = settings.motion == "reduced"
+	local still = fill(STILL_CSS, {
+		HOST = host(nil),
+		HOST_STILL = host(if reduced then nil else ".sf-still"),
+		METER = meter(),
+		METER_STILL = meter(if reduced then nil else ".sf-still"),
+	})
 	local rows = card(model, hint, settings.card_rows)
-	local css = line_css(line, model, settings, card_px(rows)) .. card_css(rows, nil, right, line.glyphs * GLYPH + 12) .. still
+	local css = line_css(line, model, settings, card_px(rows)) .. card_css(rows, nil, settings.align, line.glyphs * GLYPH + 12) .. still
 	-- Only while it runs: a sheet rewritten later (a countdown tick) must not replay it.
-	if p and tern.now() < p.until_ms then
+	if p and not reduced and tern.now() < p.until_ms then
 		css ..= pulse_css(line, p)
 	end
 	return css
+end
+
+-- The line in the unfocused agent panes (Tern folds an unfocused omp composer to one row and keeps its context bar
+-- over it), in a sheet of its own: `model`, the one line all of them show (window.luau's `refresh` passes nil when
+-- they would show different ones: a pane can't be told apart in CSS), drawn as the focused pane's is, without a
+-- change's comets. The card's memo is the focused line's, and stays so.
+local UNFOCUSED_PANE = ".tn-pane.agent:not(.on)"
+local UNFOCUSED_SHEET = "usage-unfocused"
+local unfocused_css = ""
+local function unfocused_sheet(model: Model?, settings: Settings?, hint: string)
+	local css = ""
+	if model and settings then
+		local pane, memo, runs = line_pane, { card_for, card_rows }, card_runs
+		-- its room only over the other panes (their line's rows may differ), and its card's fill its own
+		line_pane, room_scope, fill_keyframes = UNFOCUSED_PANE, UNFOCUSED_PANE, "omp-usage-fill-other"
+		local ok, drawn = pcall(sheet, model :: Model, settings :: Settings, nil, hint)
+		line_pane, card_for, card_rows, card_runs = pane, memo[1] :: string?, memo[2] :: { Row }, runs
+		room_scope, fill_keyframes = nil, "omp-usage-fill"
+		if not ok then
+			error(drawn, 0)
+		end
+		css = drawn
+	end
+	if css ~= unfocused_css then
+		unfocused_css = css
+		tern.css(UNFOCUSED_SHEET, css)
+	end
 end
 
 -- Hides the status facts the line redraws from the focused pane's bar (or, `scope`, other panes'), by their exact
@@ -2626,6 +2824,8 @@ return {
 	card = card,
 	card_css = card_css,
 	sheet = sheet,
+	unfocused_sheet = unfocused_sheet,
+	UNFOCUSED_PANE = UNFOCUSED_PANE,
 	hide_css = hide_css,
 	install = install,
 	PANEL_KEYS = PANEL_KEYS,

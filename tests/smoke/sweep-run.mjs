@@ -27,7 +27,16 @@ const ROWS = {
   progress: ["Optimizing skills failed: QA progress row, as omp's own sits right above the composer"],
   widget: ["QA widget line 1: an extension's widget above the editor", "QA widget line 2", "QA widget line 3"],
 };
-const KEYS = ["style", "place", "align", "metric", "line-parts", "backdrop", "mode", "selected", "account", "pace", "card-rows", "order", "hidden", "account-order", "account-hidden", "plan-hidden", "colors", "show-pace"];
+const KEYS = ["style", "place", "align", "line-align", "motion", "metric", "line-parts", "backdrop", "mode", "selected", "account", "pace", "card-rows", "order", "hidden", "account-order", "account-hidden", "plan-hidden", "colors", "show-pace"];
+// Display's Align as data.luau reads it: its own key, else 0.9's side for a stacked line, else left (stacked: right)
+const alignOf = (kv) => {
+  const place = kv["omp-usage.place"] ?? "above";
+  const set = kv["omp-usage.line-align"];
+  if (["left", "center", "right"].includes(set)) return set;
+  const side = kv["omp-usage.align"];
+  if (place === "stack" && (side === "left" || side === "right")) return side;
+  return place === "stack" ? "right" : "left";
+};
 
 const ctlPath = join(profile.root, "ctl.json");
 function setCtl(patch) {
@@ -87,7 +96,7 @@ function overlap(a, b) {
 function drawnFor(kv) {
   const style = kv["omp-usage.style"] ?? "instrument";
   const place = kv["omp-usage.place"] ?? "above";
-  const align = kv["omp-usage.align"] ?? "right";
+  const align = alignOf(kv);
   const metric = kv["omp-usage.metric"] ?? "left";
   const parts = kv["omp-usage.line-parts"] ?? {};
   return (v) => {
@@ -95,7 +104,8 @@ function drawnFor(kv) {
     const css = v.css;
     const stacked = css.includes("max-width: 100%;");
     if ((place === "stack") !== stacked) return false;
-    if (place === "stack" && !css.includes(align === "right" ? "left: auto;\n\tright: 0;" : "left: 0;\n\tright: auto;")) return false;
+    if (place === "stack" && !css.includes(align === "right" ? "left: auto;\n\tright: 0;" : align === "left" ? "left: 0;\n\tright: auto;" : "(100% - 0px - 0px -")) return false;
+    if (place !== "stack" && (align === "left") === css.includes("Display's Align")) return false;
     if (place === "below" && !/\.sf-dock\.sf-tray-ctx > \.sf-col\.sf-tray \{\n\tpadding-top/.test(css)) return false;
     if (place === "above" && !css.includes(".sf-col.sf-tray.under {")) return false;
     const has = { instrument: /━/, blocks: /[▰▱]/, ring: /[○◔◑◕●]/ };
@@ -117,7 +127,7 @@ function drawnFor(kv) {
 
 function checks(g, cell) {
   const place = cell.kv["omp-usage.place"] ?? "above";
-  const align = cell.kv["omp-usage.align"] ?? "right";
+  const align = alignOf(cell.kv);
   const out = [];
   const bad = (what) => out.push(what);
   const h = g.host;
@@ -163,9 +173,13 @@ function checks(g, cell) {
     if ((place === "above" || place === "stack") && !spine) {
       if (h[1] + h[3] > g.meter[1] + 1.5) bad(`target bottom ${h[1] + h[3]} below the meter top ${g.meter[1]}`);
     }
-    if (place === "stack") {
-      const mid = g.editor[0] + g.editor[2] / 2;
-      if (align === "right" ? h[0] + h[2] / 2 < mid : h[0] + h[2] / 2 > mid) bad(`stacked ${align}: target ${JSON.stringify(h)} on the wrong side of ${mid}`);
+    // across the composer, where the line is narrower than it: from its left, in its middle, at its right (Console's
+    // across its context bar, which starts past the prompt's gutter)
+    const box = g.dockCls.includes("sf-chat-console") ? g.meter : g.editor;
+    if (h[2] < box[2] - 60) {
+      const mid = box[0] + box[2] / 2;
+      const off = align === "left" ? h[0] - box[0] : align === "right" ? box[0] + box[2] - (h[0] + h[2]) : Math.abs(h[0] + h[2] / 2 - mid);
+      if (off > (align === "center" ? 4 : 40)) bad(`${align}: target ${JSON.stringify(h)} isn't at the composer's ${align} (${JSON.stringify(box)})`);
     }
   }
   return out;

@@ -35,7 +35,7 @@ function shot(name, box) {
 }
 const kvReset = () => {
   const patch = {};
-  for (const k of ["style", "place", "align", "metric", "line-parts", "backdrop", "mode", "selected", "account", "pace", "card-rows", "order", "hidden", "account-order", "account-hidden", "plan-hidden", "colors", "usage-opens"]) patch[`omp-usage.${k}`] = undefined;
+  for (const k of ["style", "place", "align", "line-align", "motion", "metric", "line-parts", "backdrop", "mode", "selected", "account", "pace", "card-rows", "order", "hidden", "account-order", "account-hidden", "plan-hidden", "colors", "usage-opens"]) patch[`omp-usage.${k}`] = undefined;
   profile.writeKv(patch);
 };
 const nums = (s) => [...String(s).matchAll(/(>99|<1|\d+)%/g)].map((m) => m[1]);
@@ -193,7 +193,7 @@ scenarios.light = async () => {
   const shots = [];
   for (const [place, align, style] of [["above", "right", "instrument"], ["below", "right", "blocks"], ["stack", "right", "ring"], ["stack", "left", "compact"]]) {
     kvReset();
-    profile.writeKv({ "omp-usage.place": place, "omp-usage.align": align, "omp-usage.style": style, "omp-usage.line-parts": { plan: true } });
+    profile.writeKv({ "omp-usage.place": place, "omp-usage.line-align": align, "omp-usage.style": style, "omp-usage.line-parts": { plan: true } });
     await sleep(4500);
     const ed = serve.tree(".tn-pane.on .sf-col[data-role^='omp.editor']")[0]?.rect;
     const pane = serve.tree(".tn-pane.on")[0]?.rect;
@@ -266,7 +266,7 @@ scenarios.narrow = async () => {
     for (const [place, align] of [["above", "right"], ["below", "right"], ["stack", "right"], ["stack", "left"]]) {
       const cell = `${w}x${h} ${place}-${align}`;
       kvReset();
-      profile.writeKv({ "omp-usage.place": place, "omp-usage.align": align });
+      profile.writeKv({ "omp-usage.place": place, "omp-usage.line-align": align });
       await sleep(4500);
       const pane = serve.tree(".tn-pane.on")[0]?.rect;
       const host = serve.tree(HOST_SEL)[0]?.rect;

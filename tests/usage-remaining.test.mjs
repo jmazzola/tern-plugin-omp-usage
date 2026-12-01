@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -93,10 +93,12 @@ test("CPA Spark quota applies to the Spark model, not an ordinary model or an un
 });
 
 // Runs the extension in a child against `omp usage` JSON `usage` with `models` available (the first active), in
-// an isolated HOME, and returns the cache it wrote.
-async function nativeCache(t, usage, models) {
-  const home = await mkdtemp(join(tmpdir(), "omp-native-"));
-  t.after(() => rm(home, { recursive: true, force: true }));
+// an isolated HOME (`home`, else a new one), and returns the cache it wrote.
+async function nativeCache(t, usage, models, home) {
+  if (!home) {
+    home = await mkdtemp(join(tmpdir(), "omp-native-"));
+    t.after(() => rm(home, { recursive: true, force: true }));
+  }
   const script = `
     import childProcess from 'node:child_process';
     import { readFileSync } from 'node:fs';
@@ -190,4 +192,56 @@ test("a Fable or Mythos model leads with the Fable weekly window it draws on", a
   assert.deepEqual(order(cache.models["Mythos 5.2"].line), ["Fable 7d", "5h", "7d"]);
   // The provider's own line names no model, so it keeps the usual order.
   assert.deepEqual(order(cache.providers.anthropic.line), ["5h", "7d", "Fable 7d"]);
+});
+
+test("the cache names each model's chip by its id, for a chip that shows the id", async (t) => {
+  const usage = {
+    reports: [{
+      provider: "anthropic",
+      metadata: { email: "solo@example.com" },
+      limits: [{
+        id: "anthropic:7d",
+        scope: { provider: "anthropic", windowId: "7d", shared: true },
+        window: { id: "7d", durationMs: 604800000, resetsAt: Date.now() + 86400000 },
+        amount: { remainingFraction: 0.5, usedFraction: 0.5, unit: "percent" },
+      }],
+    }],
+  };
+  const cache = await nativeCache(t, usage, [
+    { provider: "anthropic", id: "claude-opus-5-5", name: "Claude Opus 5.5" },
+    { provider: "anthropic", id: "same-name", name: "same-name" },
+    { provider: "openai", id: "shared-id", name: "One" },
+    { provider: "openai-codex", id: "shared-id", name: "Two" },
+  ]);
+  // the chip drops "Claude "; an id that is its name needs nothing, and one two names share can't say which
+  assert.deepEqual(cache.ids, { "claude-opus-5-5": "Opus 5.5", "shared-id": null });
+  assert.ok(cache.models["Opus 5.5"].line.startsWith("Claude"));
+});
+
+test("an id two sessions name differently stays unnamed, whichever wrote last", async (t) => {
+  const usage = {
+    reports: [{
+      provider: "openai-codex",
+      metadata: { email: "solo@example.com" },
+      limits: [{
+        id: "openai-codex:7d",
+        scope: { provider: "openai-codex", windowId: "7d", shared: true },
+        window: { id: "7d", durationMs: 604800000, resetsAt: Date.now() + 86400000 },
+        amount: { remainingFraction: 0.5, usedFraction: 0.5, unit: "percent" },
+      }],
+    }],
+  };
+  const home = await mkdtemp(join(tmpdir(), "omp-native-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const both = [{ provider: "openai", id: "shared-id", name: "One" }, { provider: "openai-codex", id: "shared-id", name: "Two" }];
+  assert.equal((await nativeCache(t, usage, both, home)).ids["shared-id"], null);
+  const one = await nativeCache(t, usage, [{ provider: "openai-codex", id: "shared-id", name: "Two" }], home);
+  assert.equal(one.ids["shared-id"], null, "a session that knows only one of them doesn't name it");
+  // once no session has said so for the keep-unheard window (30 minutes), the one name left names it again
+  const file = join(home, ".omp", "cache", "usage-remaining.json");
+  const doc = JSON.parse(await readFile(file, "utf8"));
+  doc.sharedIds["shared-id"] = Date.now() - 31 * 60_000;
+  await writeFile(file, JSON.stringify(doc));
+  const later = await nativeCache(t, usage, [{ provider: "openai-codex", id: "shared-id", name: "Two" }], home);
+  assert.equal(later.ids["shared-id"], "Two");
 });

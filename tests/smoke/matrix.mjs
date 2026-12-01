@@ -407,6 +407,8 @@ scenarios.light_dark = async () => {
   record("light and dark", true, "shots taken: compare by eye (the line and card must read on both)", [light, dark]);
 };
 
+// Tern 0.9.40 tells plugins nothing of its Reduce Motion (no `.sf-still`, and the media query never matches): the
+// plugin's own Motion setting holds the line still.
 scenarios.reduce_motion = async () => {
   const t = Date.now();
   await show(F.doc(t, { claude: F.claude(t, { r5: 0.62 }) }), (v) => v.line.includes("62% left"));
@@ -419,19 +421,23 @@ scenarios.reduce_motion = async () => {
   const motionShot = await snap("motion-on-250ms");
   a.ctl("thaw");
   await sleep(2500);
-  a.ctl("reduce-motion", "on");
-  await sleep(1000);
-  const still = a.ctl("dump", ".sf-still").elements?.length ?? 0;
+  profile.writeKv({ "omp-usage.motion": "reduced" });
+  // Reduced's sheet: the still rules without Tern's `.sf-still` (Full's always carries it)
+  const held = await waitFor(() => {
+    const css = profile.view().css;
+    return css.includes("animation: none !important;") && !css.includes(".sf-still") ? true : null;
+  }, 40_000, 250);
   profile.writeCache(F.doc(Date.now(), { claude: F.claude(Date.now(), { r5: 0.2 }) }));
-  await waitFor(() => (profile.view().line?.includes("20% left") ? true : null), 40_000, 100);
+  const changed = await waitFor(() => (profile.view().line?.includes("20% left") ? profile.view() : null), 40_000, 100);
   a.ctl("motion-at", 250);
   const stillShot = await snap("reduce-motion-250ms");
   a.ctl("thaw");
-  a.ctl("reduce-motion", "off");
+  profile.writeKv({ "omp-usage.motion": undefined });
+  const sweep = Boolean(changed?.css.includes("omp-usage-reveal-") || changed?.css.includes("omp-usage-run-"));
   record(
-    "Reduce Motion drops the change animation",
-    Boolean(moving) && still > 0,
-    `a change with motion on writes the reveal/comet keyframes: ${Boolean(moving)}; Reduce Motion on: ${still} .sf-still elements (the sheet's still rules apply to them); compare the two shots, both frozen 250 ms into the change`,
+    "Motion Reduced drops the change animation",
+    Boolean(moving) && Boolean(held) && Boolean(changed) && !sweep,
+    `a change with Motion Full writes the reveal/comet keyframes: ${Boolean(moving)}; Motion Reduced: still rules for the line ${Boolean(held)}, the change drawn ${Boolean(changed)}, with a sweep or comets ${sweep}; compare the two shots, both frozen 250 ms into the change`,
     [motionShot, stillShot]
   );
 };
@@ -472,6 +478,13 @@ scenarios.unfocused = async () => {
   const factsIn = (sel) => a.tree(`${sel} [data-role='omp.composer.bar'] [data-id*='/hook-']`).map((n) => n.text ?? "");
   const cachedOther = factsIn(".tn-pane.agent:not(.on)");
   const factsSheet = profile.sheet("usage-facts");
+  // the other omp pane, folded to one row, draws the line over its composer too
+  const unfocused = profile.sheet("usage-unfocused") ?? "";
+  const folded = a.tree(".tn-pane.agent:not(.on) .sf-dock.sf-folded").length > 0;
+  const otherHost = a.tree(".tn-pane.agent:not(.on) .sf-col[data-role^='omp.editor'] > .sf-row[data-role='omp.composer.chips']")[0]?.rect;
+  const otherEditor = a.tree(".tn-pane.agent:not(.on) .sf-col[data-role^='omp.editor']")[0]?.rect;
+  const otherDrawn = unfocused.includes(".tn-pane.agent:not(.on) .sf-meter[data-role='omp.composer.context']::before") && unfocused.includes("62% left");
+  const otherAbove = Boolean(otherHost && otherEditor && otherHost[1] + otherHost[3] <= otherEditor[1] - 12);
   const png1 = a.shot("unfocused-cached");
   const t2 = Date.now();
   await show(F.doc(t2, { observed: t2 - 31 * F.M }), (v) => v.line.includes("33% left"));
@@ -484,6 +497,12 @@ scenarios.unfocused = async () => {
     cachedOther.length > 0 && !cachedOther.some((t) => t.includes("% left")) && cachedOther.includes("demo: other extension") && staleOther.some((t) => t.includes("33% left")),
     `unfocused pane's bar facts, cache fresh: ${JSON.stringify(cachedOther)}\nusage-facts sheet: ${(factsSheet ?? "").replace(/\s+/g, " ").trim() || "(empty)"}\nunfocused pane's bar facts, cache 31 min old: ${JSON.stringify(staleOther)}`,
     [png1, png2]
+  );
+  record(
+    "the unfocused omp pane draws the line above its folded composer",
+    folded && otherDrawn && otherAbove,
+    `folded: ${folded}; its line in the unfocused sheet: ${otherDrawn}; its target ${JSON.stringify(otherHost)} above its composer ${JSON.stringify(otherEditor)}: ${otherAbove}`,
+    [png1]
   );
   // back to one pane
   a.ctl("close");
@@ -608,12 +627,19 @@ scenarios.display = async () => {
   const blockOf = () => a.tree(".tn-pane.on .sf-dock > *").find((n) => (n.text ?? "").includes("Optimizing skills failed")) ?? null;
   await waitFor(blockOf, 30_000, 500);
   const check = join(outDir, "display-check.css");
-  for (const [place, align] of [["above", "right"], ["below", "right"], ["stack", "right"], ["stack", "left"]]) {
-    profile.writeKv({ "omp-usage.place": place, "omp-usage.align": align });
+  // a line well short of the composer, so where it sits across it shows
+  profile.writeKv({ "omp-usage.line-parts": { others: false, reset: false, saved: false } });
+  for (const [place, align] of [["above", "left"], ["above", "center"], ["above", "right"], ["below", "right"], ["stack", "right"], ["stack", "left"], ["stack", "center"]]) {
+    profile.writeKv({ "omp-usage.place": place, "omp-usage.line-align": align });
     // what only that position's sheet has (the line's place on the meter; a stacked line alone is `max-width`ed)
     const stacked = (v) => v.css.includes("max-width: 100%;");
-    const mark = place === "stack" ? (align === "right" ? "left: auto;\n\tright: 0;" : "left: 0;\n\tright: auto;") : place === "below" ? "padding-top: 28px;" : "margin-bottom: 12px;";
-    const view = await drawn((v) => v.css.includes(mark) && stacked(v) === (place === "stack") && v.css.includes("padding-top: 28px;") === (place === "below"));
+    const aligned = (v) =>
+      align === "left"
+        ? !v.css.includes("(100% - 0px - 0px -") && (place === "stack" ? v.css.includes("left: 0;\n\tright: auto;") : !v.css.includes("Display's Align"))
+        : align === "center"
+          ? v.css.includes("(100% - 0px - 0px -")
+          : v.css.includes("left: auto;\n\tright: 0;");
+    const view = await drawn((v) => aligned(v) && stacked(v) === (place === "stack") && v.css.includes("padding-top: 28px;") === (place === "below"));
     await sleep(1500);
     writeFileSync(check, view?.css ?? "");
     const parsed = a.ctl("css", "probe:display-check", check);
@@ -621,7 +647,7 @@ scenarios.display = async () => {
     const host = a.tree(HOST_SEL)[0]?.rect;
     const editor = a.tree(EDITOR_SEL)[0]?.rect;
     const block = blockOf()?.rect;
-    const name = place === "stack" ? `stacked ${align}` : place;
+    const name = `${place === "stack" ? "stacked" : place} ${align}`;
     note(view && parsed.ok && (parsed.errors ?? []).length === 0, `${name}: sheet parses (${(parsed.errors ?? []).length} errors)`);
     if (!host || !editor || !block) {
       note(false, `${name}: no geometry (host ${JSON.stringify(host)}, composer ${JSON.stringify(editor)}, block ${JSON.stringify(block)})`);
@@ -637,18 +663,22 @@ scenarios.display = async () => {
       note(host[1] + host[3] <= editor[1] - 12, `${name}: the line's target ends ${editor[1] - host[1] - host[3]}px above the composer, clear of the context bar`);
       note(blockEnd <= host[1] + 1, `${name}: the block ends ${host[1] - blockEnd}px above the line's target (${host[3]}px tall)`);
     }
-    if (place === "stack") {
-      const mid = editor[0] + editor[2] / 2;
-      note(align === "right" ? host[0] > mid : host[0] + host[2] < mid, `${name}: the block is at the composer's ${align} (x ${host[0]}–${host[0] + host[2]} of ${editor[0]}–${editor[0] + editor[2]})`);
-    }
+    // across the composer: from its left edge, in its middle, or at its right edge
+    const mid = editor[0] + editor[2] / 2;
+    const at = align === "left"
+      ? host[0] - editor[0] <= 24
+      : align === "right"
+        ? editor[0] + editor[2] - (host[0] + host[2]) <= 24
+        : Math.abs(host[0] + host[2] / 2 - mid) <= 4;
+    note(at, `${name}: the line's target is at the composer's ${align} (x ${host[0]}–${host[0] + host[2]} of ${editor[0]}–${editor[0] + editor[2]})`);
     shots.push(await snap(`display-${place}-${align}`));
   }
   profile.setWidget("");
-  profile.writeKv({ "omp-usage.style": undefined, "omp-usage.place": undefined, "omp-usage.align": undefined });
+  profile.writeKv({ "omp-usage.style": undefined, "omp-usage.place": undefined, "omp-usage.line-align": undefined, "omp-usage.line-parts": undefined });
   await waitFor(() => (blockOf() ? null : true), 30_000, 500);
-  await drawn((v) => !v.css.includes("max-width: 100%;") && v.line.includes("5H ━━━━━━━━ 62% left"));
+  await drawn((v) => !v.css.includes("max-width: 100%;") && !v.css.includes("Display's Align") && v.line.includes("5H ━━━━━━━━ 62% left"));
   profile.setStatus(DEFAULT_STATUS);
-  record("Display: styles, Shares, and each position clear of a block above the composer", pass, seen.join("\n"), shots);
+  record("Display: styles, Shares, and each position and alignment clear of a block above the composer", pass, seen.join("\n"), shots);
 };
 
 const order = [

@@ -35,10 +35,16 @@ async function menu() {
 }
 
 // Picks the row whose text starts with `label` in the open picker: by arrowing to it (filtering would also match the
-// detail text).
+// detail text). The picker draws only the rows in view: one further down is arrowed into view first.
 async function choose(label) {
-  const list = items();
-  const at = list.findIndex((i) => i.text.startsWith(label));
+  let list = items();
+  let at = list.findIndex((i) => i.text.startsWith(label));
+  for (let n = 0; at < 0 && n < 40; n += 1) {
+    serve.ctl("key", "Down");
+    await sleep(60);
+    list = items();
+    at = list.findIndex((i) => i.text.startsWith(label));
+  }
   if (at < 0) throw new Error(`no row "${label}" in [${list.map((i) => i.text.slice(0, 30)).join(" | ")}]`);
   const from = list.findIndex((i) => i.sel);
   const key = at > from ? "Down" : "Up";
@@ -59,7 +65,9 @@ const steps = [
   { name: "line style compact", path: ["Line style…", "Compact"], kv: (kv) => kv["omp-usage.style"] === "compact", line: /^(?!.*[━▰○◔◑◕●])/ },
   { name: "line style instrument", path: ["Line style…", "Instrument"], kv: (kv) => kv["omp-usage.style"] === "instrument", line: /━/ },
   { name: "position stacked", path: ["Line position…", "Stacked"], kv: (kv) => kv["omp-usage.place"] === "stack", line: /\n/ },
-  { name: "stacked at left (shows only while stacked)", path: ["Stacked at…", "Left"], kv: (kv) => kv["omp-usage.align"] === "left" },
+  { name: "line alignment center", path: ["Line alignment…", "Center"], kv: (kv) => kv["omp-usage.line-align"] === "center" },
+  { name: "motion reduced", path: ["Motion…", "Reduced"], kv: (kv) => kv["omp-usage.motion"] === "reduced" },
+  { name: "motion full", path: ["Motion…", "Full"], kv: (kv) => kv["omp-usage.motion"] === "full" },
   { name: "position under", path: ["Line position…", "Under the bar"], kv: (kv) => kv["omp-usage.place"] === "below" },
   { name: "position above", path: ["Line position…", "Above the bar"], kv: (kv) => kv["omp-usage.place"] === "above" },
   { name: "parts: bar off", path: ["What the line shows…", "Bar"], kv: (kv) => kv["omp-usage.line-parts"]?.bar === false, line: /^(?!.*━)/ },

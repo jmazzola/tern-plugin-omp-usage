@@ -181,7 +181,7 @@ local function menu_items(settings: Settings, providers: { Provider }, keys: str
 			mode = mode.mode,
 		})
 	end
-	-- Display: the line's style, place, a stacked line's side, its parts and its shares
+	-- Display: the line's style, place, side, its parts, its shares and its motion
 	local function label_in(list: { any }, id: string): string
 		for _, choice in list do
 			if choice.id == id then
@@ -192,11 +192,10 @@ local function menu_items(settings: Settings, providers: { Provider }, keys: str
 	end
 	table.insert(items, { label = "Line style…", detail = label_in(data.STYLES, settings.style), group = "Display", pick = "display", kind = "style" })
 	table.insert(items, { label = "Line position…", detail = label_in(data.PLACES, settings.place), group = "Display", pick = "display", kind = "place" })
-	if settings.place == "stack" then
-		table.insert(items, { label = "Stacked at…", detail = label_in(data.ALIGNS, settings.align), group = "Display", pick = "display", kind = "align" })
-	end
+	table.insert(items, { label = "Line alignment…", detail = label_in(data.ALIGNS, settings.align), group = "Display", pick = "display", kind = "align" })
 	table.insert(items, { label = "What the line shows…", detail = "provider, window, bar, share, countdown, resets, plan", group = "Display", pick = "parts" })
 	table.insert(items, { label = "Shares…", detail = label_in(data.METRICS, settings.metric), group = "Display", pick = "display", kind = "metric" })
+	table.insert(items, { label = "Motion…", detail = label_in(data.MOTIONS, settings.motion), group = "Display", pick = "display", kind = "motion" })
 	table.insert(items, { label = "Choose providers…", detail = details.selected, group = "Providers", pick = "choose" })
 	-- only with something to reorder
 	if #providers > 1 then
@@ -552,13 +551,14 @@ local function toggle_part(id: string): boolean
 	return true
 end
 
--- Display's choices in the palette: the style, the position, a stacked line's side and the shares, each a list
+-- Display's choices in the palette: the style, the position, the alignment, the shares and the motion, each a list
 -- that closes on a pick; the parts, switched one at a time until Esc.
 local DISPLAY_CHOICES: { [string]: { list: { any }, key: string, field: string, placeholder: string } } = {
 	style = { list = data.STYLES, key = data.KV_STYLE, field = "style", placeholder = "Draw the line's windows how?" },
 	place = { list = data.PLACES, key = data.KV_PLACE, field = "place", placeholder = "Where does the line sit?" },
-	align = { list = data.ALIGNS, key = data.KV_ALIGN, field = "align", placeholder = "Which side does the stacked line sit at?" },
+	align = { list = data.ALIGNS, key = data.KV_ALIGN, field = "align", placeholder = "Where across the composer does the line sit?" },
 	metric = { list = data.METRICS, key = data.KV_METRIC, field = "metric", placeholder = "Show what's left of each window, or what's used?" },
+	motion = { list = data.MOTIONS, key = data.KV_MOTION, field = "motion", placeholder = "Does the line move when its numbers change?" },
 }
 
 local function open_display(cx: WindowCx, kind: string)

@@ -325,6 +325,94 @@ describe("status facts in omp's bar", function()
 	end)
 end)
 
+describe("omp panes beside the focused one", function()
+	local function unfocused_text(w: any): string?
+		local content = string.match(w.sheets["usage-unfocused"] or "", 'content: "([^"]*)"')
+		return if content then (string.gsub(content, "\194\160", " ")) else nil
+	end
+
+	it("draw the line over their composers when they all show the same one", function()
+		local panes = {
+			{ pane = 1, kind = "agent", tab = 1, cwd = "C:\\work" },
+			{ pane = 2, kind = "agent", tab = 1, cwd = "C:\\work" },
+			{ pane = 3, kind = "agent", tab = 1, cwd = "C:\\work" },
+		}
+		local surfaces = { [1] = dock_tree("Opus 5.5", {}), [2] = dock_tree("Opus 5.5", {}), [3] = dock_tree("Opus 5.5", {}) }
+		local w = agent_window({ panes = panes, surfaces = surfaces })
+		w:write_cache(F.doc(NOW))
+		w:advance(1000)
+		local sheet = w.sheets["usage-unfocused"] or ""
+		ok(string.find(sheet, ".tn-pane.agent:not(.on) .sf-meter[data-role='omp.composer.context']::before", 1, true) ~= nil, "on every other omp pane's meter")
+		T.matches(unfocused_text(w), "^Claude  5H ━━━━━━━━ 62%% left", "the line the focused pane shows")
+		ok(string.find(w.sheets.usage or "", ":not(.on)", 1, true) == nil, "the focused pane's sheet stays its own")
+	end)
+
+	it("draw none while they'd show different lines: a pane can't be told apart in CSS", function()
+		local panes = {
+			{ pane = 1, kind = "agent", tab = 1, cwd = "C:\\work" },
+			{ pane = 2, kind = "agent", tab = 1, cwd = "C:\\work" },
+			{ pane = 3, kind = "agent", tab = 1, cwd = "C:\\work" },
+		}
+		local surfaces = { [1] = dock_tree("Opus 5.5", {}), [2] = dock_tree("Opus 5.5", {}), [3] = dock_tree("Unknown 1", { USAGE }) }
+		local w = agent_window({ panes = panes, surfaces = surfaces })
+		w:write_cache(F.doc(NOW))
+		w:advance(1000)
+		eq(w.sheets["usage-unfocused"], nil, "no sheet")
+		surfaces[3] = dock_tree("Opus 5.5", {})
+		w:advance(5000)
+		ok(unfocused_text(w) ~= nil, "the same again: drawn (they're looked at again every 5s)")
+		surfaces[3] = dock_tree("Unknown 1", { USAGE })
+		w:advance(5000)
+		eq(w.sheets["usage-unfocused"], "", "and taken off when they part")
+	end)
+
+	it("show the line while another block beside them has focus, and only the focused tab's count", function()
+		local panes = {
+			{ pane = 1, kind = "agent", tab = 1, cwd = "C:\\work" },
+			{ pane = 5, kind = "file", tab = 1, cwd = "C:\\work" },
+			{ pane = 7, kind = "agent", tab = 2, cwd = "C:\\work" },
+		}
+		local surfaces = { [1] = dock_tree("Opus 5.5", {}), [7] = dock_tree("Unknown 1", { USAGE }) }
+		local w = agent_window({ panes = panes, surfaces = surfaces, focused = 5 })
+		w:write_cache(F.doc(NOW))
+		w:advance(1000)
+		T.matches(unfocused_text(w), "^Claude  5H ━━━━━━━━ 62%% left", "the omp pane beside the file")
+		eq(w.sheets.usage, nil, "no line for the focused file")
+		w.focused = 1
+		w:advance(1000)
+		eq(w.sheets["usage-unfocused"], "", "the omp pane focused: it has the line, and nothing is beside it")
+		ok(line_text(w) ~= nil, "on the focused pane")
+	end)
+
+	it("hold still with Motion Reduced, as the focused pane's line does", function()
+		local panes = { { pane = 1, kind = "agent", tab = 1, cwd = "C:\\work" }, { pane = 2, kind = "agent", tab = 1, cwd = "C:\\work" } }
+		local surfaces = { [1] = dock_tree("Opus 5.5", {}), [2] = dock_tree("Opus 5.5", {}) }
+		local w = agent_window({ panes = panes, surfaces = surfaces, kv = { ["omp-usage.motion"] = "reduced" } })
+		w:write_cache(F.doc(NOW))
+		w:advance(1000)
+		w:write_cache(F.doc(w.epoch_ms, { claude = F.claude(w.epoch_ms, { r5 = 0.4 }) }))
+		w:advance(1000)
+		T.matches(line_text(w), "5H ━━━━━━━━ 40%% left", "the change shows")
+		ok(string.find(w.sheets.usage or "", "omp-usage-reveal-", 1, true) == nil, "without its sweep")
+		ok(string.find(w.sheets["usage-unfocused"] or "", "omp-usage-card-still 0s 0.35s both !important;\n}", 1, true) ~= nil, "the other pane's card shows at once")
+	end)
+
+	it("keep their room and their card's fill to themselves", function()
+		local panes = { { pane = 1, kind = "agent", tab = 1, cwd = "C:\\work" }, { pane = 2, kind = "agent", tab = 1, cwd = "C:\\work" } }
+		local surfaces = { [1] = dock_tree("Opus 5.5", {}), [2] = dock_tree("Opus 5.5", {}) }
+		local w = agent_window({ panes = panes, surfaces = surfaces, kv = { ["omp-usage.place"] = "stack" } })
+		w:write_cache(F.doc(NOW))
+		w:advance(1000)
+		local mine, theirs = w.sheets.usage or "", w.sheets["usage-unfocused"] or ""
+		local working = ".sf-dock:not(.sf-chat-spine) > .sf-row[data-role='omp.hud.activity']"
+		ok(string.find(theirs, ".tn-pane.agent:not(.on) " .. working, 1, true) ~= nil, "their working row's room, over their panes")
+		ok(string.find(theirs, "\n" .. working, 1, true) == nil, "none over every pane")
+		ok(string.find(mine, "@keyframes omp-usage-fill {", 1, true) ~= nil, "the focused card fills by its keyframes")
+		ok(string.find(theirs, "@keyframes omp-usage-fill-other {", 1, true) ~= nil and string.find(theirs, "omp-usage-fill-other 0.7s", 1, true) ~= nil, "theirs by their own")
+		ok(string.find(theirs, "@keyframes omp-usage-fill {", 1, true) == nil, "not the focused card's")
+	end)
+end)
+
 describe("WSL panes", function()
 	local function line_for(cwd: string): string?
 		local w = agent_window({ panes = { { pane = 1, kind = "agent", tab = 1, cwd = cwd } }, facts = { USAGE } })

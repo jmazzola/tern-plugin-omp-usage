@@ -188,10 +188,25 @@ local PLACES: { { id: string, label: string, detail: string } } = {
 	{ id = "below", label = "Under the bar", detail = "between the context bar and the input, in every chat style" },
 	{ id = "stack", label = "Stacked", detail = "a block over the chat, a row per window, up to 4" },
 }
-local KV_ALIGN = "omp-usage.align"
+-- Where the line sits across the composer (Display's Align), in every Position: from its left edge, in its middle,
+-- or at its right edge. Unset, a single line starts at the left and a stacked one sits at the right, as each did
+-- before the choice covered both; 0.9's side for a stacked line (KV_STACKED_SIDE, Left or Right) still places a
+-- stacked line, and only that, until Align is set.
+local KV_ALIGN = "omp-usage.line-align"
+local KV_STACKED_SIDE = "omp-usage.align"
 local ALIGNS: { { id: string, label: string, detail: string } } = {
+	{ id = "left", label = "Left", detail = "from the composer's left edge" },
+	{ id = "center", label = "Center", detail = "in the middle of the composer" },
 	{ id = "right", label = "Right", detail = "at the composer's right edge" },
-	{ id = "left", label = "Left", detail = "at the composer's left edge" },
+}
+-- Motion (Display's Motion): whether the line moves. Full: a change prints the line again while comets run its
+-- bars to their new levels, and the capsule and the card fade and rise. Reduced: all of that shows at once. Tern
+-- 0.9.40 no longer tells a plugin when its own Reduce Motion is on, so this is the plugin's own; where Tern still
+-- says so (`.sf-still`, `prefers-reduced-motion`), Full follows it. Full unless set.
+local KV_MOTION = "omp-usage.motion"
+local MOTIONS: { { id: string, label: string, detail: string } } = {
+	{ id = "full", label = "Full", detail = "a change prints again while comets run its bars; the card rises into place" },
+	{ id = "reduced", label = "Reduced", detail = "nothing moves: a change, the capsule and the card show at once" },
 }
 -- In KV_ACCOUNT, in place of an account's name: show the provider's accounts combined, all in one set of windows
 -- (COMBINED), or a set per plan (COMBINED_PLANS: the plan each account reports, else the accounts that report the
@@ -310,7 +325,8 @@ export type Provider = {
 }
 export type Entry = { line: string, resets: { Reset }, provider: string?, details: { Detail }?, observed_at: number?, exact: { CacheWindow }? }
 -- `at`: the writer's heartbeat (generatedAt); `fetched_at`: its last successful fetch, when it says.
-export type Cache = { at: number, fetched_at: number?, models: { [string]: Entry }, providers: { Provider }? }
+-- `ids`: a model's chip name by its id, where they differ (for a chip that shows the id).
+export type Cache = { at: number, fetched_at: number?, models: { [string]: Entry }, providers: { Provider }?, ids: { [string]: string }? }
 export type Settings = {
 	mode: string,
 	selected: { string },
@@ -331,6 +347,7 @@ export type Settings = {
 	style: string,
 	place: string,
 	align: string,
+	motion: string,
 }
 
 -- The cache file as last read (decoded or not: each text is decoded once), the last parse that decoded, the
@@ -954,6 +971,15 @@ local function parse_cache(doc: any): Cache?
 	end
 	local fetched = number_or_nil(doc.fetchedAt)
 	local cache: Cache = { at = doc.generatedAt, fetched_at = if fetched and fetched > 0 then fetched else nil, models = {}, providers = nil }
+	if type(doc.ids) == "table" then
+		local ids: { [string]: string } = {}
+		for id, name in pairs(doc.ids) do
+			if type(id) == "string" and type(name) == "string" then
+				ids[id] = name
+			end
+		end
+		cache.ids = ids
+	end
 	local base = cache.fetched_at or cache.at
 	if type(doc.models) == "table" then
 		local bases = if type(doc.providers) == "table" then doc.providers else {}
@@ -1065,7 +1091,7 @@ local function usable_cache(parsed: Cache?, seen: { at: number, list: { Provider
 		return nil
 	end
 	if parsed.providers == nil and seen and now - seen.at <= FALLBACK_MS then
-		return { at = parsed.at, fetched_at = parsed.fetched_at, models = parsed.models, providers = seen.list }
+		return { at = parsed.at, fetched_at = parsed.fetched_at, models = parsed.models, providers = seen.list, ids = parsed.ids }
 	end
 	return parsed
 end
@@ -1255,7 +1281,8 @@ local function load_settings(): Settings
 		metric = choice_in(METRICS, store.get(KV_METRIC)),
 		style = choice_in(STYLES :: any, store.get(KV_STYLE)),
 		place = choice_in(PLACES, store.get(KV_PLACE)),
-		align = choice_in(ALIGNS, store.get(KV_ALIGN)),
+		align = "left",
+		motion = choice_in(MOTIONS, store.get(KV_MOTION)),
 	}
 	local parts = store.get(KV_PARTS)
 	for _, part in PARTS do
@@ -1266,6 +1293,12 @@ local function load_settings(): Settings
 	if mode == "all" or mode == "selected" then
 		settings.mode = mode
 	end
+	local align = store.get(KV_ALIGN)
+	if align ~= "left" and align ~= "center" and align ~= "right" then
+		local side = if settings.place == "stack" then store.get(KV_STACKED_SIDE) else nil
+		align = if side == "left" or side == "right" then side elseif settings.place == "stack" then "right" else "left"
+	end
+	settings.align = align
 	local rows = store.get(KV_CARD_ROWS)
 	if type(rows) == "number" and table.find(CARD_ROWS, rows) then
 		settings.card_rows = rows
@@ -2056,6 +2089,80 @@ local function timed(windows: { Window }, exact: { CacheWindow }?, base: number,
 	return windows
 end
 
+-- The cache entry for the text of omp's model chip. Since omp 19.4 the chip is the status line's model segment
+-- with the user's options: `<provider>/` before it (showProvider), the model's id or `<id> (<name>)` for its name
+-- (display), and its end cut to a length with `…` (maxLength). The cache keys models by name (two that share one
+-- by `<provider>/<name>` too) and names their ids (`ids`), so each form reads back to a key; a cut one to the one
+-- key, id or `<id> (<name>)` that starts with what's left. `provider`: the one the status names.
+local function chip_entry(cache: Cache, chip: string, provider: string?): Entry?
+	local ids = cache.ids or {}
+	local function by_name(name: string): Entry?
+		return (if provider then cache.models[provider .. "/" .. name] else nil) or cache.models[name]
+	end
+	local function named(text: string): Entry?
+		local found = by_name(text) or (if ids[text] then by_name(ids[text]) else nil)
+		if found then
+			return found
+		end
+		local id, name = string.match(text, "^(%S+) %((.+)%)$")
+		return if id then named(name :: string) or named(id :: string) else nil
+	end
+	local cut = string.match(chip, "^(.-)%s*…$")
+	local forms = { cut or chip }
+	-- `<provider>/` before the rest only where it names one (the status's, else one the cache has; a pool's
+	-- `<proxy>:<pool>:<provider>` by its last part): an id can hold a `/` of its own (an OpenRouter model's), whose
+	-- tail may be another model's id
+	local head, rest = string.match(cut or chip, "^([^/]+)/(.+)$")
+	local function names(id: string?): boolean
+		return id ~= nil and (id == head or string.match(id :: string, "^[^:]+:[^:]+:(.+)$") == head)
+	end
+	local shown = head ~= nil and names(provider)
+	if head ~= nil and not shown then
+		for _, entry in cache.models do
+			if type(entry) == "table" and names(entry.provider) then
+				shown = true
+				break
+			end
+		end
+	end
+	if shown then
+		table.insert(forms, rest :: string)
+	end
+	if cut == nil then
+		for _, form in forms do
+			local found = named(form)
+			if found then
+				return found
+			end
+		end
+		return nil
+	end
+	local labels: { [string]: string } = {}
+	for name in cache.models do
+		labels[name] = name
+	end
+	for id, name in ids do
+		labels[id] = name
+		labels[id .. " (" .. name .. ")"] = name
+	end
+	-- what's left must say something past a provider, and a form without a `/` never matches a `<provider>/<name>`
+	-- key, which would be some other model of that provider
+	local hit: string? = nil
+	for label, name in labels do
+		for _, form in forms do
+			local usable = form ~= "" and string.sub(form, -1) ~= "/"
+			local keyed = string.find(label, "/", 1, true) ~= nil and string.find(form, "/", 1, true) == nil
+			if usable and not keyed and string.sub(label, 1, #form) == form then
+				if hit ~= nil and hit ~= name then
+					return nil
+				end
+				hit = name
+			end
+		end
+	end
+	return if hit then by_name(hit) else nil
+end
+
 -- What the line shows. By the mode: every provider in the cache, or the chosen ones; or (with neither) the
 -- focused agent's: the line the cache holds for its model chip's name (an empty one: no usage line), so every
 -- pane shows the same, newest numbers; else the status. The status's other parts follow either way, and saved resets
@@ -2077,7 +2184,7 @@ local function build_model(settings: Settings, dock: Dock, cache: Cache?): Model
 		-- two models sharing a chip name are keyed by provider too; and an entry for another provider than the
 		-- one the status names (two sessions that disagree on the model list) isn't this pane's
 		local id = if label then provider_id(label, cache) else nil
-		entry = (if id then cache.models[id .. "/" .. (dock.chip :: string)] else nil) or cache.models[dock.chip :: string]
+		entry = chip_entry(cache, dock.chip :: string, id)
 		local known = false
 		for _, provider in (providers or {}) :: { Provider } do
 			known = known or provider.id == id
@@ -2375,7 +2482,7 @@ end
 
 -- Display's settings as one string (the metric is in the model's signature).
 local function display_key(settings: Settings): string
-	local parts: { string } = { settings.style, settings.place, settings.align }
+	local parts: { string } = { settings.style, settings.place, settings.align, settings.motion }
 	for _, part in PARTS do
 		table.insert(parts, part.id .. "=" .. tostring(settings.parts[part.id]))
 	end
@@ -2485,6 +2592,8 @@ return {
 	PLACES = PLACES,
 	KV_ALIGN = KV_ALIGN,
 	ALIGNS = ALIGNS,
+	KV_MOTION = KV_MOTION,
+	MOTIONS = MOTIONS,
 	line_parts = line_parts,
 	share_of = share_of,
 	share_label = share_label,

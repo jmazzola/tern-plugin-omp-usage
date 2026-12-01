@@ -709,7 +709,7 @@ function render(state, ctx) {
   ctx.ui.setStatus(STATUS_KEY, drawn(makeView(state, reports, state.deps.now()), provider, bare).line || undefined);
 }
 
-// Writes LINES_FILE, { schema, generatedAt, fetchedAt, models, providers }:
+// Writes LINES_FILE, { schema, generatedAt, fetchedAt, models, providers, ids }:
 // - schema: 2. generatedAt: when it was written; unchanged data is still
 //   rewritten every LINES_REFRESH_MS, so it says a session is running, not
 //   that its numbers are new. fetchedAt: when the newest successful
@@ -740,6 +740,13 @@ function render(state, ctx) {
 //   `remaining` the fraction left, unrounded, `resetsAt` epoch ms, `text` its
 //   piece of the line. A window whose reset time had passed when it was
 //   written reads `<label> reset` in the line.
+// - ids: the chip name of every model whose id isn't its name, by id, for a
+//   chip that shows the id (omp 19.4's statusLine.segmentOptions.model.display
+//   `id` or `full`). An id two names share, or that two sessions name
+//   differently, is null while a session said so in the last
+//   KEEP_UNHEARD_MS (sharedIds: when, by id): else sessions that each list
+//   one of the names would undo each other's every minute. The file's ids
+//   stay while their name still has an entry.
 // - observedAt: when the entry's numbers were observed (see observedFor); a
 //   failed fetch doesn't move it. Absent when no report says.
 // Details rows are `{ text, account?, window?, kind?, valueText? }`: `text` is
@@ -757,11 +764,14 @@ async function writeLines(state) {
   if (!reports || !Array.isArray(models)) return;
   const now = deps.now();
   const view = makeView(state, reports, now);
-  // Every model's entry, with its JSON, by chip name.
+  // Every model's entry, with its JSON, by chip name; and its chip name by id.
   const byName = new Map();
+  const named = new Map();
   for (const m of models) {
     const name = chipName(m);
     if (!name) continue;
+    const id = String(m?.id ?? "");
+    if (id && id !== name) named.set(id, named.has(id) && named.get(id) !== name ? null : name);
     const { provider: original, bare } = identity(m);
     const provider = state.sources ? state.sources.resolve(original, bare, reports) : original;
     const { line, windows, observedAt } = drawn(view, provider, bare);
@@ -813,7 +823,7 @@ async function writeLines(state) {
     if (accounts.length > 1) entry.accounts = accounts;
     providers.set(provider, entry);
   }
-  const body = JSON.stringify({ entries: [...entries], providers: [...providers] });
+  const body = JSON.stringify({ entries: [...entries], providers: [...providers], ids: [...named] });
   if (body === state.writtenLines && now - state.writtenAt < LINES_REFRESH_MS) return;
   if (SELF_SOURCE !== undefined && readSelf() !== SELF_SOURCE) return;
   const disk = readLines(deps);
@@ -827,9 +837,32 @@ async function writeLines(state) {
   // entry is made compact again against the providers it's written beside.
   const keptModels = mergeLines(state, entries, expandModels(disk?.models, disk?.providers), (entry) => entry.provider, disk, now, true);
   const keptProviders = mergeLines(state, providers, disk?.providers, (_entry, id) => id, disk, now, false);
+  Object.assign(head, keptIds(named, disk?.ids, disk?.sharedIds, keptModels, now));
   await writeAtomic(deps, deps.linesFile, linesText(state, head, keptModels, keptProviders));
   state.writtenLines = body;
   state.writtenAt = now;
+}
+
+// The ids to write: the file's (`theirs`), then this session's (`mine`, null
+// for an id two names share), each while its name still has an entry among
+// `models`; and when an id was last seen shared (`sharedIds`: the file's
+// `shared` while under KEEP_UNHEARD_MS old, and now for an id `mine` shares or
+// names unlike the file). A shared id is null.
+function keptIds(mine, theirs, shared, models, now) {
+  const ids = {};
+  const sharedIds = {};
+  for (const [id, at] of Object.entries(isMap(shared) ? shared : {})) {
+    if (Number.isFinite(at) && now - at < KEEP_UNHEARD_MS) sharedIds[id] = at;
+  }
+  for (const [id, name] of Object.entries(isMap(theirs) ? theirs : {})) {
+    if (typeof name === "string" && Object.hasOwn(models, name)) ids[id] = name;
+  }
+  for (const [id, name] of mine) {
+    if (name === null || (typeof ids[id] === "string" && ids[id] !== name)) sharedIds[id] = now;
+    else if (Object.hasOwn(models, name)) ids[id] = name;
+  }
+  for (const id of Object.keys(sharedIds)) ids[id] = null;
+  return { ids, sharedIds };
 }
 
 // This session's entries (`mine`, by key) with the file's (`theirs`): of an

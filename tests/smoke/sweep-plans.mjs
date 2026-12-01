@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // QA sweep only: prints a plan for sweep-run.mjs.  node tests/smoke/sweep-plans.mjs KIND LABEL [JSON opts]
-// display: every Style × Position × Shares (32 cells).  layout: each row above × chips × the four positions, styles
+// display: every Style × Position and alignment × Shares (64 cells).  layout: each row above × chips × the eight positions and alignments, styles
 // and shares rotating so every pair of them meets across the plan.
 const STYLES = ["instrument", "blocks", "ring", "compact"];
-const POSITIONS = [["above", "right"], ["below", "right"], ["stack", "right"], ["stack", "left"]];
+const POSITIONS = [["above", "left"], ["above", "center"], ["above", "right"], ["below", "left"], ["below", "right"], ["stack", "right"], ["stack", "left"], ["stack", "center"]];
 const METRICS = ["left", "used"];
-const kvOf = (style, [place, align], metric) => ({ "omp-usage.style": style, "omp-usage.place": place, "omp-usage.align": align, "omp-usage.metric": metric });
-const posName = ([place, align]) => (place === "stack" ? `stack-${align}` : place);
+const kvOf = (style, [place, align], metric) => ({ "omp-usage.style": style, "omp-usage.place": place, "omp-usage.line-align": align, "omp-usage.metric": metric });
+const posName = ([place, align]) => `${place}-${align}`;
 
 export function display() {
   const cells = [];
@@ -109,7 +109,10 @@ export function data() {
     c("stack-multi-provider-off", { cache: "multi", kv: { place: "stack", "line-parts": { provider: false } }, hover: true }),
     c("stack-six-more", { cache: "six", kv: { mode: "all", place: "stack" }, lineExpect: "\\+\\d+ more · lowest", hover: true }),
     c("stack-six-more-used", { cache: "six", kv: { mode: "all", place: "stack", metric: "used" }, lineExpect: "\\+\\d+ more · most used" }),
-    c("stack-six-more-left", { cache: "six", kv: { mode: "all", place: "stack", align: "left", style: "blocks" }, lineExpect: "\\+\\d+ more", hover: true }),
+    c("stack-six-more-left", { cache: "six", kv: { mode: "all", place: "stack", "line-align": "left", style: "blocks" }, lineExpect: "\\+\\d+ more", hover: true }),
+    c("stack-six-more-center-reduced", { cache: "six", kv: { mode: "all", place: "stack", "line-align": "center", motion: "reduced" }, lineExpect: "\\+\\d+ more", hover: true }),
+    c("stacked-side-from-0.9-left", { kv: { place: "stack", align: "left" }, lineExpect: "62% left" }),
+    c("stacked-side-from-0.9-above-stays-left", { kv: { place: "above", align: "right" }, lineExpect: "62% left" }),
     c("stack-many-ring", { cache: "many", kv: { place: "stack", style: "ring" }, lineExpect: "more", consistent: false }),
     // the line's background
     c("backdrop-glass", { kv: { backdrop: "glass" }, cssExpect: "blur\\(2\\.5px\\)", hover: true }),

@@ -86,6 +86,40 @@ describe("build_model, Current model", function()
 		eq(model_of(data, F.dock("Opus 5.5", STATUS)).source, "status")
 	end)
 
+	it("reads the chip as omp 19.4 can draw it: with its provider, as its id or `<id> (<name>)`, cut short", function()
+		local doc = F.doc(NOW, { observed = NOW - 60000, chips = { "Opus 5.5", "Sonnet 5" } })
+		doc.ids = { ["claude-opus-5-5"] = "Opus 5.5", ["claude-sonnet-5"] = "Sonnet 5" }
+		local data = setup(doc)
+		local function source(chip: string): string
+			return model_of(data, F.dock(chip, STATUS)).source
+		end
+		eq(source("anthropic/Opus 5.5"), "model:anthropic/Opus 5.5", "showProvider")
+		eq(source("claude-opus-5-5"), "model:claude-opus-5-5", "display: id")
+		eq(source("claude-opus-5-5 (Opus 5.5)"), "model:claude-opus-5-5 (Opus 5.5)", "display: full")
+		eq(source("anthropic/claude-opus-5-5 (Opus 5.5)"), "model:anthropic/claude-opus-5-5 (Opus 5.5)", "both")
+		eq(source("Opus 5…"), "model:Opus 5…", "maxLength: the one name it starts")
+		eq(source("anthropic/claude-op…"), "model:anthropic/claude-op…", "an id cut short, with its provider")
+		eq(source("claude-…"), "status", "cut where two models start alike: neither")
+		eq(source("anthropic/…"), "status", "cut right after its provider: says no model")
+		eq(source("vendor/claude-op…"), "status", "an id with a `/` of its own: its tail isn't another model")
+		eq(source("anthropic/Haiku 5"), "status", "a model the cache doesn't have")
+	end)
+
+	it("reads a chip with its provider as that provider's entry where two models share a name", function()
+		local doc = F.doc(NOW, { observed = NOW - 60000 })
+		doc.models["anthropic/Opus 5.5"] = doc.models["Opus 5.5"]
+		doc.models["Opus 5.5"] = json.null
+		local data = setup(doc)
+		eq(model_of(data, F.dock("anthropic/Opus 5.5", STATUS)).source, "model:anthropic/Opus 5.5")
+	end)
+
+	it("reads a chip with its provider for a model a proxy's pool serves", function()
+		local doc = F.doc(NOW, { observed = NOW - 60000 })
+		doc.models["Opus 5.5"].provider = "cpa:pool:anthropic"
+		local data = setup(doc)
+		eq(model_of(data, F.dock("anthropic/Opus 5.5", nil)).source, "model:anthropic/Opus 5.5")
+	end)
+
 	it("reads `reset` once a window's reset time passes while the cache is read", function()
 		local claude = F.claude(NOW, { inf = 20 * 1000 })
 		local data, w = setup(F.doc(NOW, { claude = claude, observed = NOW - 1000 }))

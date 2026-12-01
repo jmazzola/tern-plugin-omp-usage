@@ -27,7 +27,8 @@ looking while you work: above the composer, every time you glance down, without 
 
 - follows your model: the active model's provider (anything `omp usage` reports - Claude, Codex, Kimi, Gemini, Grok,
   Muse Code, …), switching within ~2 s of Alt+P, or a subagent's model while you're viewing its transcript. New
-  providers and windows just show up. Or it shows every provider, or only the ones you pick, in your order.
+  providers and windows just show up, and so does a model chip that names its provider or the model's id (omp's
+  `statusLine.segmentOptions.model`). Or it shows every provider, or only the ones you pick, in your order.
 - several accounts on one provider: all of them (`Claude dev.ops 5H … · a.k.chen 5H …`), only the one you pick, or
   combined into one set of windows (all in one, or by plan). Switch any of them off to leave it out.
 - reads at a glance: a bar per window in its provider's colors, amber at 25% left, red at 10%. When a share changes,
@@ -53,9 +54,10 @@ looking while you work: above the composer, every time you glance down, without 
 - CLIProxyAPI and CPA Usage Keeper, if you use them: their accounts next to omp's own, and from Keeper, the tokens
   and API-equivalent cost each window has used and roughly what's left
 - the same numbers in every pane, even though every omp session checks usage on its own clock
+- [in the omp panes beside the one you're in](#the-line-and-its-card) too, over their folded composers
 - [looks how you want](#display): four styles (Instrument, Blocks `▰▰▰▱`, Ring `◔`, Compact text), above the context
-  bar, under it, or stacked a row per window at the composer's right or left. You pick which parts show, and
-  whether shares say what's left or what's used
+  bar, under it, or stacked a row per window, at the composer's left, middle or right. You pick which parts show,
+  whether shares say what's left or what's used, and whether it moves
 - a settings panel (Ctrl+Alt+U) for how the line looks and where it sits, what shows, the order, each provider's
   windows and colors, the line's background, pace, the widget bar and alerts
 - installs from Tern and sets up its own omp extension
@@ -123,10 +125,10 @@ statuses in its bar (it does unless you turned them off), any other statuses omp
 the line as it comes: [Display](#display) changes its style, where it sits, which parts show, and whether shares
 say what's left or what's used.
 
-In the Spine chat style it sits just under the bar instead, on the composer's column, out of the way of omp's working
-status:
+In the Spine chat style it sits just under the bar and its `2%`/`1M` labels instead, on the composer's column, out
+of the way of omp's working status:
 
-<img src="docs/images/line-spine.png" alt="Spine chat style: omp's working status above the context bar, and the usage line under the bar on its glass strip, lined up with the composer's input: Claude's 7-day window with a saved reset (+1) and the Fable 7-day window at 14% left" width="532">
+<img src="docs/images/line-spine.png" alt="Spine chat style: the context bar's hairline with Tern's 2% and 1M labels under it, and under those the usage line on its glass strip, lined up with the composer's input: Claude's 7-day window at 90% left with a saved reset (+1) and the Fable 7-day window at 87% left" width="600">
 
 Windows go shortest first, except while a Fable or Mythos model is active: then the Fable weekly window it draws on
 leads, on the line and in the card:
@@ -135,8 +137,15 @@ leads, on the line and in the card:
 
 A window at 25% left or less turns amber, and at 10% or less, red. When a share actually changes, the line prints
 again while a comet runs the bar to its new level: in the provider's color when quota went down, green when it came
-back. With Reduce Motion on (Tern's or the system's), nothing moves. Once a window's reset time has passed, it reads
-`reset` (`5H reset`) until omp fetches its new numbers.
+back. Set [Motion](#motion) to Reduced and nothing moves. Once a window's reset time has passed, it reads `reset`
+(`5H reset`) until omp fetches its new numbers.
+
+The other omp panes in the tab show the line too, over their composers (Tern folds a composer to one row while you
+aren't typing in it), so a glance at any of them says the same. That holds while they'd all show the same line: Tern
+gives plugins no way to tell two panes apart, so omp panes on different models (with **Current model**) show none
+until you click into one. Their line catches up with a model switch or a countdown within a few seconds.
+
+<img src="docs/images/line-unfocused.png" alt="Two omp panes side by side: the focused one on the right with its full composer and the usage line above its context bar, and the one on the left folded to a single row with the same line, Claude's weekly window at 90% left with a saved reset and its Fable weekly window at 87% left, above its context bar" width="1096">
 
 Tern's chats scroll under the composer, so the line sits on a strip of Liquid Glass: a faint tint with a lit rim and a
 sheen, which softens the chat behind it without hiding it. **Line background** in the panel makes it Solid (opaque),
@@ -201,8 +210,8 @@ stay old when `omp usage` keeps failing (offline, an expired login), even while 
 ## Display
 
 **Display** in the panel changes how the line looks and where it sits (from the palette: **Line style…**, **Line
-position…**, **What the line shows…** and **Shares…** under **omp Usage: Settings…**). Until you pick something
-there, the line is drawn as it always was.
+position…**, **Line alignment…**, **What the line shows…**, **Shares…** and **Motion…** under **omp Usage:
+Settings…**). Until you pick something there, the line is drawn as it always was.
 
 ### Style
 
@@ -226,9 +235,8 @@ comets run on Instrument's and Blocks' bars; Ring and Compact print the line aga
 - **Under the bar**: between the context bar and the input, in every chat style. The input moves down a line to make
   room, in every omp pane, so nothing jumps when focus moves. While Tern's agents tray is open, the context bar
   sits above the tray, and the line stays right under it: the tray's cards move down a line instead.
-- **Stacked**: a block over the end of the chat, at the composer's **Right** (default) or **Left**, with a row per
-  window and the columns lined up. It shows up to 4 rows; with more, the last row sums up the rest (`+2 more · lowest
-  7D 58%`). The hover card opens from the same side.
+- **Stacked**: a block over the end of the chat, with a row per window and the columns lined up. It shows up to 4
+  rows; with more, the last row sums up the rest (`+2 more · lowest 7D 58%`).
 
 <img src="docs/images/display-stacked.png" alt="Stacked, at the composer's right edge: a block of three rows over the end of a chat, Claude's weekly window, its Fable weekly window in amber at 18% left with Claude repeated faintly before it, and Codex's weekly window, each with its bar, share, countdown and saved resets in lined-up columns" width="748">
 
@@ -245,6 +253,15 @@ names (`5H 62% · 7D 41% +1…`), so a share is the last thing a narrow pane los
 
 The hover card never leaves its pane: where the pane has less room than the card needs, the card's text shrinks to
 fit. A source's long note (a stale Keeper snapshot, a failed refresh) takes as many rows of the card as it needs.
+
+### Align
+
+Where the line sits across the composer, in every position: **Left**, **Center** or **Right**. Until you pick one,
+a single line starts at the left and a stacked block sits at the right (or where 0.9's **Stacked at** put it). The
+hover card opens from the same side, or from the middle. A line wider than its pane fills it from the left, as it
+always did.
+
+<img src="docs/images/display-align.png" alt="The usage line above the composer's context bar twice, centered over the composer, then at its right edge: Claude's weekly window at 98% left with a saved reset and its Fable weekly window at 98% left, on its strip of glass" width="748">
 
 ### On the line
 
@@ -266,6 +283,13 @@ The card and the quota details show everything either way.
 the card and in the quota details, and bars and dials fill to match. Used is always 100 minus what Left would show,
 so the two add up: `>99% used` where Left reads `<1%`, and `100% used` at `0% left`. Warning colors, alerts and the
 widget bar still go by what's left.
+
+### Motion
+
+**Full** (default): when a share changes, the line prints again while comets run its bars to their new levels, and
+the capsule and the card fade and rise into place. **Reduced**: all of that shows at once, nothing moves. Tern 0.9.40
+stopped telling plugins when its own Reduce Motion is on, so this is the setting to use; where a Tern still says so,
+Full follows it.
 
 ## Widget bar
 
@@ -344,7 +368,7 @@ Changes apply right away, in every window.
 | Section | What it does |
 | --- | --- |
 | Preview | The line and its card, drawn for the last omp pane you used, the line on the background you picked. Under it, **Card height**: 16 to 50 rows, 26 by default. An estimate under a bar takes a row; everything else Keeper reports goes in the quota details. Then **Line background**: Glass (default), Solid, or Clear, which the preview's line takes as you click. Then **Show pace**: Off, When ahead (default), or Always (see [Pace](#pace)) |
-| Display | How the line looks and where it sits (see [Display](#display)). **Style**: Instrument (default), Blocks, Ring or Compact. **Position**: Above the bar (default; in Spine, under it), Under the bar, or Stacked (a block over the chat, a row per window, up to 4; past that the last row sums up the rest), at the composer's **Right** (default) or **Left**. **On the line**: provider, window, bar, share, countdown, saved resets, plan (a gold pill, off by default) and other statuses; a window keeps its bar or its share. **Shares**: Left (default) or Used, on the line, the card and the quota details |
+| Display | How the line looks and where it sits (see [Display](#display)). **Style**: Instrument (default), Blocks, Ring or Compact. **Position**: Above the bar (default; in Spine, under it), Under the bar, or Stacked (a block over the chat, a row per window, up to 4; past that the last row sums up the rest). **Align**: Left, Center or Right (a single line starts at the left and a stacked one sits at the right until you pick). **On the line**: provider, window, bar, share, countdown, saved resets, plan (a gold pill, off by default) and other statuses; a window keeps its bar or its share. **Shares**: Left (default) or Used, on the line, the card and the quota details. **Motion**: Full (default) or Reduced |
 | Show | **Current model** (default), **All providers** (countdowns move to the card), or **Selected providers**. When there's no quota data for them, the line falls back to the focused session's own status |
 | Providers | Pick a row up by its grip, then click where it goes. Click a window to hide or show it everywhere. The switch adds the provider to Selected. A provider or account whose plan is known shows it as a gold pill beside its switch: click the pill to leave that plan out of the card and the quota details (it fades and is struck through), again to show it. With several accounts, each one gets its own row: grip, name (click it to show only that account, again for all), windows, plan, and a switch that takes it off the line, the card and the quota details. A chip next to the provider says what's showing, with a button for the next option: `all 8 accounts` with **combine**, `combined · 10 accounts ✕` with **by plan**, `by plan · 2 Max, 4 Pro, 4 Ultra ✕` (or `by plan · 6 with 5H, 4 without ✕`) with **all in one**, or `only dev.ops ✕`. Grouped by windows, each account's row is tagged with its group (`5H`, `no 5H`) |
 | Colors | A preset, a named alternative (Ember, Sunset, Moss, Ocean, Orchid, Slate, Theme accent), or **Custom…** hex colors (`#d97757`, or two: `#9aa7b4, #5b8def`). A custom color that's nearly white gets a darker shade in the light theme, and one that's nearly black a lighter one in the dark theme, so it never vanishes into the card |
@@ -355,14 +379,14 @@ Changes apply right away, in every window.
 External quota sources are set up in a file, not the panel (see [External quota sources](#external-quota-sources)).
 Their accounts show up under Providers like omp's own.
 
-<img src="docs/images/settings-panel.png" alt="The settings panel: a preview of the line on its strip of Liquid Glass with its card open, Claude's weekly window at 38% left with a saved reset, its Fable weekly window in amber at 25% left with a 1.3× pace · empty ~1d 8h row, and Codex's weekly window with four saved resets; the Card height and Line background pills, Glass picked; Show pace with three pills, Off, When ahead (picked) and Always; the Display section with its four styles, Instrument picked, its three positions, Above the bar picked, the On the line pills, all on but Plan, and Shares on Left; the Show choices with All providers picked; Claude and Codex with their windows' shares, plan pills and Selected switches; and their color swatches" width="788">
+<img src="docs/images/settings-panel.png" alt="The settings panel: a preview of the line on its strip of Liquid Glass with its card open, Claude's weekly window at 90% left with a saved reset and its Fable weekly window at 87% left; the Card height and Line background pills, Glass picked; Show pace with three pills, Off, When ahead (picked) and Always; the Display section with its four styles, Instrument picked, its three positions, Above the bar picked, the Align pills on Left, the On the line pills, all on but Plan, Shares on Left and Motion on Full; the Show choices with Current model picked; Claude and Codex with their windows' shares, plan pills and Selected switches; and Claude's color swatches" width="747">
 
 Further down, the Widget bar and Alerts sections, here with alerts on:
 
 <img src="docs/images/settings-alerts.png" alt="The settings panel's Widget bar section, which says its Plugin segments widget shows a gauge, and a warning like Claude 1.4× pace while a window in the focused omp pane runs ahead, and where a click opens the Settings panel (picked) or the Quota details; and its Alerts section with Toast when a window runs low switched On and what it toasts" width="605">
 
-Prefer the keyboard? **omp Usage: Settings…** in the palette has all the same options as menus. **Plans…**,
-**Reorder providers…** and **Stacked at…** only show when there's something to pick or reorder.
+Prefer the keyboard? **omp Usage: Settings…** in the palette has all the same options as menus. **Plans…** and
+**Reorder providers…** only show when there's something to pick or reorder.
 
 **All providers**, one after another. Each provider's heading carries its plan, with a bar in its colors beside its
 rows:
@@ -536,6 +560,8 @@ A few things to know:
 | --- | --- |
 | `tern plugin list` isn't `ready` | It prints the error. Tern's log is at `%LOCALAPPDATA%\Tern\Logs\tern.log` |
 | No line | The focused pane is omp; its provider has limits; your omp sessions were restarted after installing or updating; `omp plugin list` shows `omp-usage` enabled (if not, run **omp Usage: Set up omp extension** from the palette), or `extensions:` in `config.yml` names it on a line that isn't commented out |
+| No line over an omp pane you aren't typing in | The other omp panes in the tab show the line only while they'd all show the same one: Tern gives plugins no way to tell two panes apart. With **Current model** and panes on different models, click into one, or show **All providers** or **Selected providers** |
+| The line still moves with Tern's Reduce Motion on | Tern 0.9.40 no longer tells plugins about it. Set **Motion** (Display) to Reduced |
 | The line faded and says `as of 25m ago`, or went back to omp's own status | omp hasn't fetched new numbers: run `omp usage` to see why (offline, an expired login). Right after an update, restart your omp sessions: sessions started before it stop writing the numbers |
 | `omp Usage couldn't set up its omp extension` | Tern couldn't run `omp plugin`: omp has to be on the `PATH` Tern started with, or be the omp Tern manages. Tern's log has omp's reason and the `omp plugin link …` command to run yourself |
 | All/Selected only show the current model, or panes show different numbers | No omp session has written the numbers for 30 minutes. Start or restart an omp session |
@@ -547,7 +573,7 @@ A few things to know:
 | The line shows only shares (`5H 62% · 7D 41%…`), no bars or names | The pane is too narrow for the first window with its bar, so the line shows its short form (see [Position](#position)). Widen the pane, or hover for the card |
 | The hover card's text is small | The pane has less room than the card needs, so the card shrinks to stay inside it. Widen the pane, or open the quota details (Alt+Shift+U) |
 | A stale or failed source's long note isn't in its warning color in the hover card | An omp session started before this update wrote the note in two parts, without saying what it is. The card joins the parts again; restart your omp sessions for the color |
-| The stacked block covers the end of the chat | That's where Stacked sits: over the chat, at the composer's edge. Pick the other side, or **Above the bar** or **Under the bar**, which take a line of their own |
+| The stacked block covers the end of the chat | That's where Stacked sits: over the chat, at the composer's edge. Pick another **Align**, or **Above the bar** or **Under the bar**, which take a line of their own |
 | Other extensions' statuses are back in omp's bar | **Other statuses** (Display › On the line) is off: the line doesn't draw them, so omp does |
 | omp's usage text shows in other omp panes' bars | omp shows extension statuses in every pane, and omp Usage hides its own there, since the line shows it better. Tern's styles can't tell panes apart, so while any omp pane needs that text as its fallback (over SSH, in WSL, a model with no numbers), it shows in every pane |
 | The session cost stays in omp's bar while other segments drop out | That's omp Usage's `bar.css`: Tern cuts the session cost before any status segment, so with a long status line (the `full` preset) it would never show. Keeping it makes Tern drop the lowest-priority segments instead. The same sheet styles the Update omp Usage pill and centers the gauge in its chip |

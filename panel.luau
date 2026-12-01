@@ -900,8 +900,8 @@ $P .oup-pill[aria-disabled] {
 	opacity: 0.55;
 	cursor: default;
 }
-/* under the Preview: the card's height limit, its note on a line of its own, and the warning while the card
-   outgrows it */
+/* a setting whose note sits on a line of its own, under its pills (the card's height limit under the Preview, the
+   line background, Show pace, the widget bar, alerts), and the warning while the card outgrows the limit */
 $P .oup-limit {
 	margin-top: 12px;
 }
@@ -1188,16 +1188,21 @@ function build.preview(settings: Settings, preview: Model, rules: { string }, hi
 		})
 	end
 	table.insert(rules, palette_css(preview, settings, PANEL .. " .oup-stage"))
-	-- the line's background, as wide as the line and its 6px at each end, or the stage where that is narrower
+	-- the line's background, as wide as the line and its 6px at each end, or the stage where that is narrower; at
+	-- the side Display's Align puts the line, as on the composer
+	local host_w = line.glyphs * 6 + 12
+	local host_side = if settings.align == "right"
+		then "\n\tleft: auto;\n\tright: 10px;"
+		elseif settings.align == "center" then string.format("\n\tleft: max(10px, calc(50%% - %dpx));", host_w // 2)
+		else ""
 	table.insert(
 		rules,
 		string.format(
-			"%s .oup-host {\n\twidth: min(%dpx, calc(100%% - 20px));%s\n}",
+			"%s .oup-host {\n\twidth: min(%dpx, calc(100%% - 20px));%s%s\n}",
 			PANEL,
-			line.glyphs * 6 + 12,
-			if not stacked
-				then ""
-				else string.format("\n\theight: %dpx;", line_box) .. (if settings.align == "right" then "\n\tleft: auto;\n\tright: 10px;" else "")
+			host_w,
+			if stacked then string.format("\n\theight: %dpx;", line_box) else "",
+			host_side
 		)
 	)
 	table.insert(rules, render.backdrop_css(settings, PANEL .. " .oup-host", false))
@@ -1212,15 +1217,23 @@ function build.preview(settings: Settings, preview: Model, rules: { string }, hi
 			if stacked then "" else "\n\tpadding-right: " .. render.reserve(line, "100%") .. ";"
 		)
 	)
-	-- Stacked: the block of rows as wide as its longest, at the composer's right or left, its card rising from
-	-- that end
+	-- Stacked: the block of rows as wide as its longest; a single line centered or at the right as wide as it is
+	-- (or the stage); either at its side, its card rising from that end
+	local side = if settings.align == "right" then "flex-end" elseif settings.align == "center" then "center" else "flex-start"
 	if stacked then
-		local side = if settings.align == "right" then "flex-end" else "flex-start"
 		table.insert(
 			rules,
 			string.format(
 				"%s .oup-line {\n\talign-self: %s;\n\twidth: %dpx;\n\theight: %dpx;\n\twhite-space: pre;\n}\n%s .oup-card {\n\talign-self: %s;\n}",
 				PANEL, side, line.glyphs * 6, line_box, PANEL, side
+			)
+		)
+	elseif settings.align ~= "left" then
+		table.insert(
+			rules,
+			string.format(
+				"%s .oup-line {\n\talign-self: %s;\n\twidth: %dpx;\n\tmax-width: 100%%;\n\tbox-sizing: border-box;\n}\n%s .oup-card {\n\talign-self: %s;\n}",
+				PANEL, side, line.glyphs * 6, PANEL, side
 			)
 		)
 	end
@@ -1316,9 +1329,10 @@ function build.pills(label: string, aria: string, list: { { id: string, label: s
 	})
 end
 
--- How the line looks (see data.luau's PARTS, STYLES, PLACES): its style and its place as options with a sample,
--- the side of a stacked line, which parts show, and whether shares are what's left or what's used. A part the
--- style has none of (Compact's bar) can't be switched, nor the last of a window's bar and share.
+-- How the line looks (see data.luau's PARTS, STYLES, PLACES, ALIGNS, MOTIONS): its style and its place as options
+-- with a sample, where it sits across the composer, which parts show, whether shares are what's left or what's
+-- used, and whether it moves. A part the style has none of (Compact's bar) can't be switched, nor the last of a
+-- window's bar and share.
 function build.display(settings: Settings): Node
 	local function options(list: { any }, current: string, act: string): Node
 		local nodes: { Node } = {}
@@ -1371,9 +1385,7 @@ function build.display(settings: Settings): Node
 		ui.el("span", { class = "oup-ulabel oup-sub", text = "Position" }),
 		options(PLACES, settings.place, "display-place"),
 	}
-	if settings.place == "stack" then
-		table.insert(body, build.pills("Stacked at", "Which side of the composer the stacked line sits at", ALIGNS, settings.align, "display-align"))
-	end
+	table.insert(body, build.pills("Align", "Where the line sits across the composer", ALIGNS, settings.align, "display-align"))
 	table.insert(body, ui.el("div", { class = "oup-urow" }, {
 		ui.el("span", { class = "oup-ulabel", text = "On the line" }),
 		ui.el("div", { class = "oup-pills", attrs = { role = "group", ["aria-label"] = "What the line shows of each window" } }, parts),
@@ -1385,6 +1397,7 @@ function build.display(settings: Settings): Node
 		}),
 	}))
 	table.insert(body, build.pills("Shares", "Whether a share is what's left or what's used", METRICS, settings.metric, "display-metric"))
+	table.insert(body, build.pills("Motion", "Whether the line moves when its numbers change", data.MOTIONS, settings.motion, "display-motion"))
 	return section("display", "Display", "how the line looks and where it sits", body)
 end
 
@@ -1819,7 +1832,7 @@ function build.alerts(): Node
 		then "On: " .. ALERTS_DETAIL .. ". Each one toasts once until the window resets, in only one Tern window."
 		else "Off: no toasts. The line and card still turn to warning colors at 25% and 10%."
 	return section("alerts", "Alerts", nil, {
-		ui.el("div", { class = "oup-urow" }, {
+		ui.el("div", { class = "oup-urow oup-limit" }, {
 			ui.el("span", { class = "oup-ulabel", text = "Toast when a window runs low" }),
 			ui.el("div", { class = "oup-pills", attrs = { role = "group", ["aria-label"] = "Toast when a window runs low" } }, pills),
 			ui.el("span", { class = "oup-note", text = note }),
@@ -1973,6 +1986,10 @@ end
 -- The panel's view, its bottom bar and its sheet.
 local function panel_parts(state: PanelState): (Node, Node, string)
 	local rules: { string } = { PANEL_CSS, NAMED_CSS }
+	-- Motion Reduced: switches and rings change at once here too
+	if state.settings.motion == "reduced" then
+		table.insert(rules, PANEL .. " *,\n" .. PANEL_DOCK .. " * {\n\ttransition: none !important;\n}")
+	end
 	-- every provider's name as wide as the longest, so their windows start in one column (12.5px mono: 7.5px a glyph)
 	local longest, longest_account = 0, 0
 	for _, provider in state.providers do
@@ -2210,13 +2227,14 @@ tern.on("canvas_action", function(ev: CanvasAction, cx: WindowCx): boolean
 		if not pickers.toggle_part(value) then
 			return false
 		end
-	elseif act == "display-style" or act == "display-metric" or act == "display-place" or act == "display-align" then
+	elseif act == "display-style" or act == "display-metric" or act == "display-place" or act == "display-align" or act == "display-motion" then
 		-- not `place`: that one drops a provider or account picked up to move
 		local lists: { [string]: { list: { any }, key: string } } = {
 			["display-style"] = { list = STYLES, key = KV_STYLE },
 			["display-metric"] = { list = METRICS, key = KV_METRIC },
 			["display-place"] = { list = PLACES, key = KV_PLACE },
 			["display-align"] = { list = ALIGNS, key = KV_ALIGN },
+			["display-motion"] = { list = data.MOTIONS, key = data.KV_MOTION },
 		}
 		local list, key = lists[act].list, lists[act].key
 		local known = false

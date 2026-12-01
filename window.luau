@@ -50,7 +50,12 @@
 -- When a window's share changes (a window is its provider and its label, so switching providers or modes
 -- doesn't count), the line prints again, left to right, while a comet runs each changed bar to its new level
 -- and settles into its tip: in the provider's color when quota went down, `--ok` when it came back. Nothing
--- moves at rest, and Reduce Motion (either Tern's or the system's) drops every fade, rise and sweep.
+-- moves at rest, and Display's Motion Reduced drops every fade, rise and sweep (as Tern's Reduce Motion does
+-- where Tern still tells plugins).
+--
+-- The other omp panes in the focused pane's tab draw the line too, over their composers (folded to one row while
+-- they aren't the one being typed in), when all of them show the same line: Tern gives the plugin no way to tell
+-- two panes apart in CSS, so panes on different models (Current model) show none.
 
 -- Update checks for this copy (a linked clone or an installed one), and the prompt that offers them (update.luau).
 local update = require("./update")
@@ -157,7 +162,7 @@ local function show_pane(cx: WindowCx, pane: number, settings: Settings, cache: 
 		-- Another source (a mode, a viewed subagent's model, the status) shows other numbers, not a change in these.
 		local before = last_seen[pane]
 		local moved = if before and before.source == model.source then changes(before.values, values) else nil
-		if moved then
+		if moved and settings.motion ~= "reduced" then
 			pulse_seq += 1 -- a new keyframes name restarts the animation
 			pulse = { seq = pulse_seq, until_ms = tern.now() + PULSE_MS, moved = moved }
 			-- drop the animation once it has run, so later rewrites don't carry it
@@ -166,7 +171,7 @@ local function show_pane(cx: WindowCx, pane: number, settings: Settings, cache: 
 					refresh(later)
 				end
 			end)
-		elseif before == nil or before.source ~= model.source then
+		elseif moved or before == nil or before.source ~= model.source then
 			pulse = nil
 		end
 	end
@@ -183,6 +188,96 @@ local function show_pane(cx: WindowCx, pane: number, settings: Settings, cache: 
 		sheet_key = key
 		install(hide_css(redrawn) .. sheet(model, settings, pulse, hint))
 	end
+end
+
+-- What the line's settings are, for telling whether any changed.
+local function settings_stamp(settings: Settings): string
+	return table.concat({
+		settings.mode,
+		table.concat(settings.selected, ","),
+		table.concat(settings.order, ","),
+		colors_key(settings),
+		data.hidden_key(settings),
+		settings.backdrop,
+		tostring(settings.card_rows),
+		settings.pace,
+		settings.metric,
+		data.display_key(settings),
+	}, "\n")
+end
+
+-- The line in the agent panes beside the focused one (`panes`): one sheet for all of them (render.luau's
+-- `unfocused_sheet`), drawn while they all show the same line, built again only when that changed. Panes whose
+-- docks read alike (model chip, status, place) share one model, and while what the models are built from (those
+-- docks, the cache, the settings, the minute) is what it was, none is built again. Without `settings`, nothing.
+local unfocused_key: string? = nil
+local unfocused_input: string? = nil
+local function show_unfocused(cx: WindowCx, panes: { number }, settings: Settings?, cache: Cache?)
+	local model: data.Model? = nil
+	if settings then
+		local docks: { data.Dock } = {}
+		local alikes: { string } = {}
+		for _, pane in panes do
+			local dock = read_dock(cx, pane)
+			table.insert(docks, dock)
+			table.insert(alikes, table.concat({ tostring(dock.seen), dock.chip or "", dock.status or "", tostring(dock.remote), tostring(dock.viewing) }, "\0"))
+		end
+		-- (the cache by the table it decoded to: its text can run to a MB)
+		local input = table.concat(alikes, "\1") .. "|" .. tostring(cache) .. "|" .. settings_stamp(settings) .. "|" .. tostring(now_ms() // 60000)
+		if input == unfocused_input then
+			return
+		end
+		unfocused_input = input
+		local built: { [string]: data.Model } = {}
+		for i, dock in docks do
+			local drawn = if dock.seen then built[alikes[i]] or build_model(settings, dock, cache) else nil
+			if drawn == nil or (model ~= nil and (model :: data.Model).signature ~= drawn.signature) then
+				model = nil
+				break
+			end
+			built[alikes[i]] = drawn
+			model = drawn
+		end
+	else
+		unfocused_input = nil
+	end
+	local hint = if model then settings_hint(shortcut(cx)) else ""
+	local key = if model and settings
+		then table.concat({ model.signature, colors_key(settings), settings.backdrop, tostring(settings.card_rows), settings.pace, data.display_key(settings), hint }, "\n")
+		else ""
+	if key ~= unfocused_key then
+		unfocused_key = key
+		render.unfocused_sheet(model, settings, hint)
+	end
+end
+
+-- When the other panes' line is looked at again: every UNFOCUSED_MS (its countdowns move by the minute), and at
+-- once when the panes beside the focused one, the cache or the settings change. It runs in a timer tick of its own,
+-- so a poll that rebuilds the focused pane's sheet doesn't spend the same 50 ms on theirs too. A failure is retried
+-- there and said at most once a minute.
+local UNFOCUSED_MS = 5000
+local unfocused_due = 0
+local unfocused_seen: string? = nil
+local unfocused_warned = -math.huge
+local function schedule_unfocused(panes: { number }, focused: number?, settings: Settings, cache: Cache?)
+	local seen = table.concat(panes, ",") .. "|" .. tostring(focused) .. "|" .. tostring(cache) .. "|" .. settings_stamp(settings)
+	if seen == unfocused_seen and tern.now() < unfocused_due then
+		return
+	end
+	unfocused_seen, unfocused_due = seen, tern.now() + UNFOCUSED_MS
+	tern.timer(0, function(later: WindowCx?)
+		if later == nil then
+			return
+		end
+		local ok, err: any = pcall(show_unfocused, later, panes, load_settings(), read_cache(now_ms()))
+		if not ok then
+			unfocused_input = nil
+			if tern.now() - unfocused_warned >= 60000 then
+				unfocused_warned = tern.now()
+				tern.log.warn("omp Usage: the other panes' line failed:", err)
+			end
+		end
+	end)
 end
 
 -- An agent pane for the panel to preview when none has shown its line yet (after a reload): one in the panel's
@@ -234,8 +329,10 @@ refresh = function(cx: WindowCx)
 	local target: number? = nil
 	local scope = FOCUSED_PANE
 	local pane = cx.session:focused()
+	local tab: number? = nil
 	if pane ~= nil then
 		local info = cx.session:pane(pane)
+		tab = if info then info.tab else nil
 		if info and info.kind == "agent" then
 			target = pane
 		elseif info and (pane == panel_pane() or pane == detail_view.pane) then
@@ -250,7 +347,17 @@ refresh = function(cx: WindowCx)
 		target = live_shown(cx) -- redraw the last line in its usual place, the focused pane
 	end
 	set_line_pane(scope)
-	if target == nil and panel_pane() == nil and detail_view.pane == nil then
+	-- the other agent panes in the tab, unless the line's own scope already takes in every agent pane
+	local others: { number } = {}
+	if scope == FOCUSED_PANE and tab ~= nil then
+		for _, other in agents_in(cx, tab) do
+			if other ~= pane then
+				table.insert(others, other)
+			end
+		end
+	end
+	if target == nil and #others == 0 and panel_pane() == nil and detail_view.pane == nil then
+		show_unfocused(cx, others, nil, nil)
 		return
 	end
 	local settings = load_settings()
@@ -258,6 +365,12 @@ refresh = function(cx: WindowCx)
 	local cache = read_cache(now_ms())
 	if target ~= nil then
 		show_pane(cx, target :: number, settings, cache)
+	end
+	if #others > 0 then
+		schedule_unfocused(others, pane, settings, cache)
+	else
+		unfocused_seen = nil
+		show_unfocused(cx, others, nil, nil)
 	end
 	-- A poll that just decoded a rewritten cache (the extension's, once a minute; tens of ms for a big one) has
 	-- spent much of its timer's 50ms: the panel's redraw waits for the next poll.
