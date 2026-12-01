@@ -1,7 +1,6 @@
 # tern-plugin-omp-usage
 
-Your omp usage limits, right above the omp composer's context bar in [Tern](https://stencil.so/tern): every window's
-share, its reset and its saved resets where you're already looking, and a card with the rest on hover.
+Your omp usage limits, right above the omp composer's context bar in [Tern](https://stencil.so/tern):
 
 <img src="docs/images/line-hero.png" alt="The usage line above the omp composer with All providers and Provider logo on: Claude's clay logo and name, its weekly window at 88% left with a saved reset and its Fable weekly window at 87% left, then OpenAI's blue logo for Codex at 100% left with two saved resets; above it the hover card, Usage, with a heading per provider led by its logo and plan pill (Ultra, Pro 200), each window's share, bar, reset time and saved resets, and the shortcuts for the details and settings" width="748">
 
@@ -23,45 +22,55 @@ can't set itself up.
 
 ## What it does
 
-Tern's widget bar can show stats too, but it lives at the edge of the window. This sits where you look while you
-work: above the composer, every time you glance down.
+Tern's widget bar can show stats too, but it lives at the edge of the window. This sits right where you're already
+looking while you work: above the composer, every time you glance down, without leaving the session.
 
-- **Follows your model.** The active model's provider (anything `omp usage` reports: Claude, Codex, Kimi, Gemini,
-  Grok, Muse Code, …), within ~2 s of Alt+P, or a subagent's while you view its transcript. Or every provider, or
-  the ones you pick, in your order. On a Fable or Mythos model, the Fable weekly window leads.
-- **Reads at a glance.** A bar per window in its provider's colors, amber at 25% left, red at 10%, with a comet when
-  a share changes. Saved resets show as `+N`. Numbers older than 10 minutes fade and say how old they are.
-  [The line and its card](docs/the-line.md)
-- **Looks how you want.** Four styles, above the context bar, under it or stacked, at the composer's left, middle or
-  right; each provider by its logo, its name or both; shares as what's left or what's used; motion or none.
-  [Display](docs/display.md)
-- **Several accounts.** All of them, the one you pick, or combined (all in one, or by plan), each with its plan as a
-  pill. [Settings › Several accounts](docs/settings.md#several-accounts)
-- **Pace.** When you're using a window up faster than its time runs out, the card says how fast and when it would run
-  dry (`1.2× pace · empty ~2d`). [Pace](docs/the-line.md#pace)
-- **Quota details** (Alt+Shift+U): every account and window in full, in a view of its own.
-  [Quota details](docs/quota-details.md)
-- **A widget bar gauge and alerts.** A gauge that warns when a window runs ahead of its pace, and if you want them,
-  toasts at 25%, 10% and 0% left. [Widget bar and alerts](docs/widget-bar-and-alerts.md)
-- **External quota sources.** CLIProxyAPI and CPA Usage Keeper accounts next to omp's own, with Keeper's tokens,
-  cost and estimates. [External quota sources](docs/quota-sources.md)
-- **Every omp pane.** The same numbers in every pane, and the line over the omp panes beside the one you're in.
-- **Looks after itself.** Installs from Tern, sets up its own omp extension, and updates like Tern does: an
-  **Update omp Usage** pill, one click to see what's new and install it. [Updates](docs/updates.md)
+- [follows your model](docs/settings.md): the active model's provider (anything `omp usage` reports - Claude, Codex,
+  Kimi, Gemini, Grok, Muse Code, …), switching within ~2 s of Alt+P, or a subagent's model while you're viewing its
+  transcript. New providers and windows just show up. Or it shows every provider, or only the ones you pick, in your
+  order.
+- [several accounts on one provider](docs/settings.md#several-accounts): all of them, only the one you pick, or
+  combined into one set of windows (all in one, or by plan). Switch any of them off to leave it out.
+- [reads at a glance](docs/the-line.md): a bar per window in its provider's colors, amber at 25% left, red at 10%.
+  When a share changes, a comet runs the bar to its new level. Saved resets show as `+N` (`+NF` for Claude's Fable
+  resets). On a Fable or Mythos model, the Fable weekly window leads.
+- [pace](docs/the-line.md#pace): when you're using a window up faster than its time runs out, the card says how fast
+  and when it would run dry (`1.2× pace · empty ~2d`).
+- [honest about old numbers](docs/the-line.md#how-old-the-numbers-are): numbers older than 10 minutes fade and say
+  how old they are (`as of 21m ago`), and after 30 minutes the line goes back to omp's own status.
+- [looks how you want](docs/display.md): four styles (Instrument, Blocks `▰▰▰▱`, Ring `◔`, Compact text), above the
+  context bar, under it, or stacked a row per window, at the composer's left, middle or right. You pick which parts
+  show (a provider's logo, its name or both), whether shares say what's left or what's used, and whether it moves
+- [stays readable](docs/settings.md): the line sits on a strip of Liquid Glass (or a solid one, or none), so the
+  chat scrolling under the composer only shows through it softened
+- [a hover card that fits](docs/settings.md): you set how many rows it can take, and past that, accounts sum up
+  instead of running off the screen
+- [quota details](docs/quota-details.md) (Alt+Shift+U): every account and window in full, in a view of its own
+- [a settings panel](docs/settings.md) (Ctrl+Alt+U) for all of the above, each provider's windows and colors, and
+  each account's plan (`Ultra`, `Pro 200`)
+- [the widget bar](docs/widget-bar-and-alerts.md#widget-bar): a gauge that stays quiet until a window in the focused
+  omp pane runs ahead of its pace, then warns (`Claude 1.4× pace`)
+- [alerts](docs/widget-bar-and-alerts.md#alerts), if you turn them on: one toast when a window falls to 25%, 10% or
+  0% left, and before a saved reset expires
+- [CLIProxyAPI and CPA Usage Keeper](docs/quota-sources.md), if you use them: their accounts next to omp's own, and
+  from Keeper, the tokens and API-equivalent cost each window has used and roughly what's left
+- [the same numbers in every pane](docs/the-line.md), even though every omp session checks usage on its own clock,
+  and the line over the omp panes beside the one you're in too
+- [installs from Tern](docs/install.md) and sets up its own omp extension
+- [updates itself](docs/updates.md) like Tern does: an **Update omp Usage** pill in the widget bar, one click to see
+  what's new and install it. Nothing pops up over your work.
 
-## Documentation
+## More
 
-| Page | What's in it |
-| --- | --- |
-| [Install](docs/install.md) | Installing, linking a clone, and turning it off or removing it |
-| [The line and its card](docs/the-line.md) | What the line and the hover card show, pace, and how old the numbers are |
-| [Display](docs/display.md) | Style, position, alignment, what shows on the line (provider logos too), shares and motion |
-| [Settings](docs/settings.md) | The settings panel and the palette's menus, several accounts, combining them |
-| [Quota details](docs/quota-details.md) | The full view of every account and window |
-| [Widget bar and alerts](docs/widget-bar-and-alerts.md) | The gauge in Tern's widget bar, and alert toasts |
-| [External quota sources](docs/quota-sources.md) | CLIProxyAPI and CPA Usage Keeper |
-| [Updates](docs/updates.md) | How it updates, the update card, and what each status means |
-| [Troubleshooting](docs/troubleshooting.md) | When something's missing or looks wrong |
-| [How it works](docs/development.md) | The parts, the cache every pane reads, the tests |
+- [Install](docs/install.md): installing, linking a clone, turning it off or removing it
+- [The line and its card](docs/the-line.md): what they show, pace, and how old the numbers are
+- [Display](docs/display.md): style, position, align, what's on the line, shares and motion
+- [Settings](docs/settings.md): the panel, the palette's menus, and several accounts
+- [Quota details](docs/quota-details.md)
+- [Widget bar and alerts](docs/widget-bar-and-alerts.md)
+- [External quota sources](docs/quota-sources.md): CLIProxyAPI and CPA Usage Keeper
+- [Updates](docs/updates.md): how it updates and what each status means
+- [Troubleshooting](docs/troubleshooting.md)
+- [How it works](docs/development.md): the parts, the cache every pane reads, the tests
 
 Provider logos are LobeHub's [lobe-icons](https://github.com/lobehub/lobe-icons) (MIT).
