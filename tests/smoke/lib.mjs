@@ -113,9 +113,10 @@ export class Profile {
     writeFileSync(join(this.root, "demo-status.js"), demoStatus(beatMs));
     this.setStatus(DEFAULT_STATUS);
     const slash = (p) => p.replaceAll("\\", "/");
+    // QA_OMP_OVERLAY: more omp settings for a sweep (YAML, top-level keys), e.g. a cheap model for subagents
     writeFileSync(
       join(this.root, "overlay.yml"),
-      `statusLine:\n  showHookStatus: true\nextensions:\n  - ${slash(join(this.root, "demo-status.js"))}\n`
+      `statusLine:\n  showHookStatus: true\nextensions:\n  - ${slash(join(this.root, "demo-status.js"))}\n${process.env.QA_OMP_OVERLAY ?? ""}`
     );
     writeFileSync(
       this.wrapper,

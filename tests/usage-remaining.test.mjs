@@ -194,6 +194,36 @@ test("a Fable or Mythos model leads with the Fable weekly window it draws on", a
   assert.deepEqual(order(cache.providers.anthropic.line), ["5h", "7d", "Fable 7d"]);
 });
 
+test("right after a limit reset, Claude's weekly window shows full instead of nothing", async (t) => {
+  const models = [
+    { provider: "anthropic", id: "claude-opus-5-5", name: "Opus 5.5" },
+    { provider: "anthropic", id: "claude-fable-5-2", name: "Fable 5.2" },
+  ];
+  const credits = { availableCount: 1, credits: [{ title: "Claude limit reset", remainingCount: 1, status: "available", clears: ["anthropic:7d", "anthropic:7d:fable"] }] };
+  const pieces = (line) => line.split(" · ").map((piece) => piece.replace(/^Claude /, ""));
+  // Every window idle: omp's report has no limits at all, only the reset credits.
+  const reset = await nativeCache(t, { reports: [{ provider: "anthropic", metadata: { email: "solo@example.com" }, limits: [], resetCredits: credits }] }, models);
+  for (const line of [reset.models["Opus 5.5"].line, reset.models["Fable 5.2"].line, reset.providers.anthropic.line]) {
+    assert.deepEqual(pieces(line), ["7d ████████ 100% left (+1)"]);
+  }
+  // The Fable meter started again, the shared weekly window not yet: omp names it idle. The 5-hour one stays out.
+  const fable = {
+    id: "anthropic:7d:fable",
+    scope: { provider: "anthropic", windowId: "7d", tier: "fable" },
+    window: { id: "7d", durationMs: 604800000, resetsAt: Date.now() + 6 * 86400000 },
+    amount: { remainingFraction: 0.98, usedFraction: 0.02, unit: "percent" },
+  };
+  const started = await nativeCache(t, { reports: [{ provider: "anthropic", metadata: { email: "solo@example.com", inactiveSharedGates: ["5h", "7d"] }, limits: [fable] }] }, models);
+  const heads = (line) => pieces(line).map((piece) => piece.split(" ").slice(0, 2).join(" "));
+  assert.deepEqual(pieces(started.models["Opus 5.5"].line)[0], "7d ████████ 100% left");
+  assert.deepEqual(heads(started.models["Opus 5.5"].line), ["7d ████████", "Fable 7d"]);
+  assert.deepEqual(heads(started.models["Fable 5.2"].line), ["Fable 7d", "7d ████████"]);
+  // A running weekly window is left as omp reports it.
+  const weekly = { ...fable, id: "anthropic:7d", scope: { provider: "anthropic", windowId: "7d", shared: true }, amount: { remainingFraction: 0.4, usedFraction: 0.6, unit: "percent" } };
+  const running = await nativeCache(t, { reports: [{ provider: "anthropic", metadata: { email: "solo@example.com", inactiveSharedGates: ["5h"] }, limits: [weekly] }] }, models);
+  assert.match(running.models["Opus 5.5"].line, /^Claude 7d █+░+ 40% left \(\d+d( \d+h)?\)$/);
+});
+
 test("the cache names each model's chip by its id, for a chip that shows the id", async (t) => {
   const usage = {
     reports: [{

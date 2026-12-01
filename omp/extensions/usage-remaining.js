@@ -188,6 +188,29 @@ function windowOf(limit) {
   return id ? { key: id, label: id, ms: Infinity } : undefined;
 }
 
+// Claude's windows that aren't running: omp leaves a window out of a report when Claude's usage API says null
+// for it, which it does for a window no request has started yet, and lists the shared ones it left out in
+// `metadata.inactiveSharedGates` (`["5h", "7d"]`). Right after a limit reset every window is like that, and a
+// report with reset credits then comes with no limits at all (omp names no gates there): the line, the card and
+// the cache would show nothing for Claude until a request started a window again. A weekly window that isn't
+// running is full, so it's added at 100% left, with no reset time; an idle 5-hour window stays out, as it always
+// has (Claude plans without one report it idle too).
+function withIdleWindows(report) {
+  if (!report || typeof report !== "object" || report.provider !== "anthropic" || !Array.isArray(report.limits)) return report;
+  const gates = Array.isArray(report.metadata?.inactiveSharedGates) ? report.metadata.inactiveSharedGates : [];
+  if (!(gates.includes("7d") || report.limits.length === 0)) return report;
+  if (report.limits.some((limit) => limit?.scope?.shared === true && windowOf(limit)?.key === "7d")) return report;
+  const weekly = {
+    id: "anthropic:7d",
+    label: "Claude 7 Day",
+    scope: { provider: "anthropic", windowId: "7d", shared: true },
+    window: { id: "7d", label: "7 Day", durationMs: 7 * DAY_MS },
+    amount: { used: 0, limit: 100, remaining: 100, usedFraction: 0, remainingFraction: 1, unit: "percent" },
+    status: "ok",
+  };
+  return { ...report, limits: [...report.limits, weekly] };
+}
+
 function fmtResetShort(ms) {
   if (!Number.isFinite(ms) || ms <= 0) return "soon";
   const mins = Math.round(ms / 60_000);
@@ -1179,12 +1202,13 @@ function startNative(state, ctx) {
       const data = await state.deps.fetchUsage();
       if (data && Array.isArray(data.reports) && startedAt > n.fetchedAt) {
         const end = state.deps.now();
-        for (const report of data.reports) {
+        const reports = data.reports.map(withIdleWindows);
+        for (const report of reports) {
           if (!report || typeof report !== "object") continue;
           const at = finite(report.fetchedAt);
           OBSERVED.set(report, at !== undefined && at <= end + CLOCK_SKEW_MS ? Math.min(at, end) : startedAt);
         }
-        n.reports = data.reports;
+        n.reports = reports;
         n.fetchedAt = startedAt;
       }
     } catch {
