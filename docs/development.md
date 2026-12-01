@@ -10,7 +10,7 @@ To work on it, link a clone (see [From a clone](../README.md#from-a-clone)).
 | `window.luau` | The Tern plugin's entry point. Polls the focused omp pane, draws its line (and the other omp panes' in its tab, while they'd all show the same one), and registers the commands and the widget bar's segment (a gauge, with a warning while a window runs ahead of its pace) |
 | `data.luau` | What the views draw from: the cache, the settings in `tern.kv`, the providers and their colors, and omp's composer as read from a pane |
 | `render.luau` | The line, its comets and its card, as CSS |
-| `pickers.luau`, `panel.luau` | The settings: the palette's pickers and the settings panel |
+| `icons.luau` | Providers' logos (LobeHub's lobe-icons, MIT), as data-URL SVGs in a provider's colors, for the line and the quota details' headings |
 | `details.luau` | The quota details |
 | `alerts.luau` | Alerts: a toast when a window falls to 25%, 10% or 0% left or a saved reset is about to expire, said once across every Tern window |
 | `update.luau` | Update checks, the update card, and installing updates |

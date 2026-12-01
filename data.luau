@@ -160,7 +160,10 @@ local USAGE_OPENS_DEFAULT = "panel"
 -- card and the quota details say it the same way), the style its windows are drawn in, and where it sits. A part's
 -- `default` is whether it shows unless switched; the plan shows in the card either way.
 local KV_PARTS = "omp-usage.line-parts"
+-- `logo`: a provider's logo, where there's one (icons.luau), before its name (or in its place, with Provider off);
+-- the card and the quota details have it either way.
 local PARTS: { { id: string, label: string, detail: string, default: boolean } } = {
+	{ id = "logo", label = "Provider logo", detail = "its logo, where there's one", default = false },
 	{ id = "provider", label = "Provider", detail = "its name; accounts always keep theirs", default = true },
 	{ id = "window", label = "Window", detail = "5H, 7D, Fable 7D", default = true },
 	{ id = "bar", label = "Bar", detail = "the bar, blocks or dial the style draws", default = true },

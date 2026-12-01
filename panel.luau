@@ -1253,7 +1253,7 @@ function build.preview(settings: Settings, preview: Model, rules: { string }, hi
 			)
 		)
 	end
-	local rows = card(preview, hint, limit)
+	local rows = render.card_logos(card(preview, hint, limit), preview, settings)
 	table.insert(rules, card_css(rows, PANEL .. " .oup-card::before"))
 	local children: { Node } = {
 		ui.el("div", { class = "oup-stage" }, {

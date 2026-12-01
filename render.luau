@@ -4,6 +4,7 @@
 -- (data.luau); window.luau decides when, and the settings panel (panel.luau) previews them.
 local data = require("./data")
 local detail_view = require("./details")
+local icons = require("./icons")
 
 type Detail = data.Detail
 type Group = data.Group
@@ -159,6 +160,43 @@ local function group_color(group: number, part: string): string
 	return string.format("var(--ou-g%d-%s)", group, part)
 end
 
+-- How many glyphs a provider's logo takes on the line (11px of their 12), and how strong a stacked line's faint
+-- repeat of it is.
+local LOGO_GLYPHS = 2
+local LOGO_REPEAT = 0.4
+-- A provider's logo, where Display's Provider logo part draws one (`always`: whatever the parts say, for the card
+-- and the quota details): its name (icons.luau), what of its label stays beside it without the name (an external
+-- source's `@dashboard`) and its color, the provider's own (the theme accent, which only Tern knows, gives way to
+-- its preset's). Nil for a provider without one, which keeps its name.
+local function logo_on(settings: Settings, group: Group, always: boolean?): (string?, string, string)
+	if not (settings.parts.logo or always) then
+		return nil, group.label, ""
+	end
+	local logo, rest = icons.logo_for(group.id, group.label)
+	if logo == nil then
+		return nil, group.label, ""
+	end
+	for _, palette in { palette_for(settings, group.id, group.label), data.preset_for(group.id, group.label) } do
+		if icons.paints(palette.a) then
+			return logo, rest, palette.a
+		end
+	end
+	return nil, group.label, ""
+end
+
+-- What names a provider on the line, by Display's Provider and Provider logo parts (`space`: the blank the line
+-- uses): its logo over LOGO_GLYPHS blanks, then its name, or with the name off what stays of its label; without a
+-- logo, its name. Nil when neither part is on.
+local function provider_text(on: { [string]: boolean }, label: string, logo: string?, rest: string, space: string): string?
+	if not (on.provider or on.logo) then
+		return nil
+	end
+	if logo == nil then
+		return label
+	end
+	return string.rep(space, LOGO_GLYPHS) .. (if on.provider then space .. label else rest)
+end
+
 local function window_colors(tone: string, group: number): (string, string)
 	if tone == "ok" then
 		return group_color(group, "a"), group_color(group, "b")
@@ -176,6 +214,8 @@ type Paint = { from: number, to: number, color: string, dim: boolean? }
 type Bar = { at: number, glyphs: number, fill: number, ends: number, key: string, a: string, b: string, row: number, boxed: boolean, dim: boolean? }
 -- A plan's pill around its glyphs (a no-break space of padding either side), as a bar is placed.
 type Pill = { at: number, glyphs: number, ends: number, row: number, dim: boolean? }
+-- A provider's logo over LOGO_GLYPHS blank glyphs, as a pill is placed: which one, in what color, how strong.
+type Logo = { at: number, ends: number, row: number, logo: string, color: string, opacity: number }
 -- A stacked line's row: its text, in one color.
 type StackRow = { text: string, color: string, dim: boolean? }
 -- `rows`: a stacked line's rows (`text` has them a line each). `ghosts`: while a provider or account runs over
@@ -192,6 +232,7 @@ type Line = {
 	paints: { Paint },
 	bars: { Bar },
 	pills: { Pill },
+	logos: { Logo }?,
 	rows: { StackRow }?,
 	ghosts: { string }?,
 	hovered: { string }?,
@@ -253,6 +294,8 @@ type StackEntry = {
 	b: string,
 	color: string,
 	dim: boolean?,
+	-- its provider's logo in place of its name (`first`: the row its name would show on; the others repeat it faint)
+	logo: { logo: string, color: string, first: boolean }?,
 }
 
 -- A stacked line: a row per window, its columns lined up (what's before the window, its plan, Ring's dial, label,
@@ -273,6 +316,7 @@ local function stack_of(model: Model, settings: Settings): Line
 	local entries: { StackEntry } = {}
 	for g, group in model.groups do
 		local dim = if group.as_of then true else nil
+		local logo, rest, logo_color = logo_on(settings, group)
 		if #group.windows == 0 then
 			table.insert(entries, { head = group.label .. " details", label = "", reset = "", saved = "", key = "", a = "", b = "", color = group_color(g, "a"), dim = dim })
 		end
@@ -286,8 +330,9 @@ local function stack_of(model: Model, settings: Settings): Line
 				ghost ..= gap .. (if first then blank else s)
 				full ..= gap .. s
 			end
-			if on.provider and group.label ~= "" then
-				name(group.label, w == 1)
+			local named = provider_text(on, group.label, logo, rest, " ")
+			if named and group.label ~= "" then
+				name(named :: string, w == 1)
 				if window.account then
 					name(window.account :: string, window.lead == true)
 				end
@@ -310,6 +355,7 @@ local function stack_of(model: Model, settings: Settings): Line
 				b = b,
 				color = "var(--ou-num-" .. tone_of(window.pct) .. ")",
 				dim = dim,
+				logo = if logo and group.label ~= "" then { logo = logo :: string, color = logo_color, first = w == 1 } else nil,
 			})
 		end
 	end
@@ -363,7 +409,8 @@ local function stack_of(model: Model, settings: Settings): Line
 	local rows: { StackRow } = {}
 	local ghosts: { string } = {}
 	local hovered: { string } = {}
-	local line: Line = { text = "", glyphs = 0, paints = {}, bars = {}, pills = {}, rows = rows }
+	local logos: { Logo } = {}
+	local line: Line = { text = "", glyphs = 0, paints = {}, bars = {}, pills = {}, logos = logos, rows = rows }
 	for _, entry in entries do
 		local window = entry.window
 		if window == nil then
@@ -386,6 +433,12 @@ local function stack_of(model: Model, settings: Settings): Line
 				table.insert(line.pills, { at = at, glyphs = glyph_count(head) - at, ends = 0, row = at_row, dim = entry.dim })
 			end
 			cell(head, head_w, 0)
+			-- (the provider leads the row: its logo in the first glyphs)
+			local logo = entry.logo
+			if logo then
+				local strength = (if logo.first then 1 else LOGO_REPEAT) * (if entry.dim then 0.45 else 1)
+				table.insert(logos, { at = 0, ends = 0, row = at_row, logo = logo.logo, color = logo.color, opacity = strength })
+			end
 		end
 		if ring then
 			cell(if window.passed then "" else dial(share_of(model, window.pct)), 1, 2)
@@ -492,7 +545,8 @@ local function single_line(model: Model, settings: Settings, short: boolean): Li
 	local on = line_parts(settings)
 	local style = settings.style
 	local parts: { string } = {}
-	local line: Line = { text = "", glyphs = 0, paints = {}, bars = {}, pills = {} }
+	local logos: { Logo } = {}
+	local line: Line = { text = "", glyphs = 0, paints = {}, bars = {}, pills = {}, logos = logos }
 	local marks: { { at: number, ends: number } } = {}
 	local several = #model.groups > 1
 	-- several providers on the line, or its narrow copy: no countdown, no `left`, a saved reset's expiry as `!`
@@ -550,8 +604,15 @@ local function single_line(model: Model, settings: Settings, short: boolean): Li
 				started = true
 				return at
 			end
-			if w == 1 and group.label ~= "" and on.provider and not (short and first) then
-				put(group.label, accent)
+			local logo: Logo? = nil
+			local mark, rest, color = logo_on(settings, group)
+			local named = provider_text(on, group.label, mark, rest, NBSP)
+			if w == 1 and group.label ~= "" and named and not (short and first) then
+				-- the logo over blank glyphs, then the name or what stays of the label
+				local at = put(unbroken(named :: string), accent)
+				if mark then
+					logo = { at = at, ends = 0, row = 0, logo = mark :: string, color = color, opacity = if dim then 0.45 else 1 }
+				end
 			end
 			if account and not (short and first) then
 				put(unbroken(account :: string), accent, 1)
@@ -621,6 +682,10 @@ local function single_line(model: Model, settings: Settings, short: boolean): Li
 				end
 				put(saved, if window.expires then "var(--ou-num-warn)" else accent, if brief then 1 else 2)
 			end
+			if logo then
+				logo.ends = if lead then logo.at + LOGO_GLYPHS else line.glyphs
+				table.insert(logos, logo :: Logo)
+			end
 			if pill then
 				pill.ends = if lead then pill.at + pill.glyphs else line.glyphs
 				table.insert(line.pills, pill :: Pill)
@@ -682,6 +747,13 @@ local function line_of(model: Model, settings: Settings, plain: boolean?): Line
 			end
 		end
 		short.paints = paints
+		local logos: { Logo } = {}
+		for _, logo in (short.logos or {}) :: { Logo } do
+			if logo.at < keep then
+				table.insert(logos, logo)
+			end
+		end
+		short.logos = logos
 	end
 	short.marks = if #kept > 0 then kept else nil
 	short.to = under
@@ -826,6 +898,14 @@ local function statics(line: Line, dy: number, into: Layers?): Layers
 			layer(layers, dots, mark.at * GLYPH + 2, 9 + dy, within(from, to, 8), 2)
 		end
 	end
+	-- each provider's logo, 11px square over its blank glyphs (it goes with its window when that wraps away), its
+	-- middle on the capitals' (2px down: at 1px it sat a px high)
+	for _, logo in (line.logos or {}) :: { Logo } do
+		local image = icons.image(logo.logo, logo.color, logo.opacity)
+		if image then
+			layer(layers, image :: string, logo.at * GLYPH + 0.5, logo.row * LINE_ROW + 2 + dy, fits(line, logo.ends, 11), 11)
+		end
+	end
 	for _, pill in line.pills do
 		local x, y = pill.at * GLYPH, pill.row * LINE_ROW + 0.5 + dy
 		local w, h, r = pill.glyphs * GLYPH, 12, 6
@@ -966,6 +1046,22 @@ end
 -- `.sf-still`), which sits between the pane and the composer.
 local function host(region: string?): string
 	return line_pane .. " " .. (if region then region .. " " else "") .. HOST
+end
+
+-- The quota details' providers' logos (details.luau's headings), whatever the line draws: a rule each, under
+-- `scope`, by the provider's place among the model's (its `--ou-gN` colors), and which places have one.
+local function logo_rules(model: Model, settings: Settings, scope: string): (string, { [number]: boolean })
+	local rules: { string } = {}
+	local has: { [number]: boolean } = {}
+	for g, group in model.groups do
+		local logo, _, color = logo_on(settings, group, true)
+		local image = if logo then icons.image(logo :: string, color, 1) else nil
+		if image then
+			has[g] = true
+			table.insert(rules, string.format("%s .oud-logo[data-group='%d'] {\n\tbackground-image: %s;\n}", scope, g, image :: string))
+		end
+	end
+	return table.concat(rules, "\n"), has
 end
 
 -- The providers' colors as variables on the composer, which the line, its tips, the capsule and the card all
@@ -2191,6 +2287,53 @@ local function card(model: Model, hint: string, limit: number, fixed: string?): 
 	return rows
 end
 
+-- The hover card's rows with each provider's logo before its name, while Display's Provider logo part is on, where
+-- the card heads it: the title, for a provider alone on the card, else its heading and its accounts' (the rows in
+-- its colors). In the provider's color, over CARD_LOGO_CELLS blank cells: a copy of `rows` (card's memo keeps its
+-- own).
+local CARD_LOGO_CELLS = 3
+local function card_logos(rows: { Row }, model: Model, settings: Settings): { Row }
+	if not settings.parts.logo then
+		return rows
+	end
+	local images: { [string]: string } = {}
+	for g, group in model.groups do
+		local logo, _, color = logo_on(settings, group, true)
+		local image = if logo then icons.image(logo :: string, color, 1) else nil
+		if image then
+			images[group_color(g, "a")] = image :: string
+		end
+	end
+	if next(images) == nil then
+		return rows
+	end
+	local out = table.clone(rows)
+	local function mark(i: number, image: string)
+		local row = table.clone(out[i])
+		row.text = string.rep(NBSP, CARD_LOGO_CELLS) .. row.text
+		local marks: { { cell: number, kind: string, image: string? } } = { { cell = 0, kind = "logo", image = image } }
+		for _, icon in (row.icons or {}) :: { { cell: number, kind: string, image: string? } } do
+			table.insert(marks, { cell = icon.cell + CARD_LOGO_CELLS, kind = icon.kind, image = icon.image })
+		end
+		row.icons = marks
+		out[i] = row
+	end
+	if #model.groups == 1 then
+		local image = images[group_color(1, "a")]
+		if image and out[1] then
+			mark(1, image)
+		end
+		return out
+	end
+	for i, row in out do
+		local image = if row.heading and row.a then images[row.a :: string] else nil
+		if image then
+			mark(i, image)
+		end
+	end
+	return out
+end
+
 local CARD_CSS = [==[
 /* the card: the line's facts spelled out over it, a row each, in a glass panel with a title bar; one gradient,
    row by row, colors the text, and each window's row sits on a meter with a lit tip */
@@ -2413,10 +2556,16 @@ local function card_css(rows: { Row }, target: string?, side: string?, host_px: 
 		end
 		-- an estimate's icon: a tinted disc ringed in its color over the icon's middle cell; the tokens icon
 		-- draws its lines in the text's color (the cost icon's `$` is a glyph of the row)
-		for _, icon in (row.icons or {}) :: { { cell: number, kind: string } } do
+		for _, icon in (row.icons or {}) :: { { cell: number, kind: string, image: string? } } do
+			local cy = y + CARD_ROW / 2
+			if icon.kind == "logo" then
+				-- a provider's logo, 10px square over its blank cells (see `card_logos`): 2px in from the text's edge
+				-- and clear of the row above, so it doesn't crowd the provider's bar or the title band
+				layer(icon.image :: string, across(icon.cell + 1, 10, 2) .. " " .. num(cy - 5) .. "px", "10px 10px", "10px 10px", "content-box")
+				continue
+			end
 			local color = if icon.kind == "tokens" then TOKENS_ICON else COST_ICON
 			local mid = icon.cell + 1.5
-			local cy = y + CARD_ROW / 2
 			if icon.kind == "tokens" then
 				for k, length in { 5, 5, 3 } do
 					local size = string.format("%spx 1px", num(length))
@@ -2641,7 +2790,7 @@ local function sheet(model: Model, settings: Settings, p: Pulse?, hint: string):
 		METER = meter(),
 		METER_STILL = meter(if reduced then nil else ".sf-still"),
 	})
-	local rows = card(model, hint, settings.card_rows)
+	local rows = card_logos(card(model, hint, settings.card_rows), model, settings)
 	local css = line_css(line, model, settings, card_px(rows)) .. card_css(rows, nil, settings.align, line.glyphs * GLYPH + 12) .. still
 	-- Only while it runs: a sheet rewritten later (a countdown tick) must not replay it.
 	if p and not reduced and tern.now() < p.until_ms then
@@ -2820,6 +2969,8 @@ return {
 	line_pane = current_line_pane,
 	set_line_pane = set_line_pane,
 	palette_css = palette_css,
+	logo_rules = logo_rules,
+	card_logos = card_logos,
 	backdrop_css = backdrop_css,
 	card = card,
 	card_css = card_css,

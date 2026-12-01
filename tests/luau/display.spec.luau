@@ -69,8 +69,8 @@ describe("Display, settings kept from before it", function()
 		eq({ settings.style, settings.place, settings.align, settings.metric, settings.motion }, { "instrument", "above", "left", "left", "full" }, "the defaults")
 		eq(
 			settings.parts,
-			{ provider = true, window = true, bar = true, share = true, reset = true, saved = true, plan = false, others = true },
-			"every part but the plan"
+			{ logo = false, provider = true, window = true, bar = true, share = true, reset = true, saved = true, plan = false, others = true },
+			"every part but the logo and the plan"
 		)
 		local line, model = drawn(data, render, nil)
 		eq(plain(line.text), LINE, "the line")
@@ -743,6 +743,88 @@ describe("Display, where the line sits", function()
 			local _, other = setup({ [key] = value })
 			ok(other.display_key(other.load_settings()) ~= before, key)
 		end
+	end)
+end)
+
+describe("Display, provider logos", function()
+	-- Provider logo on, Provider (the name) off: the logo alone
+	local LOGO = { ["omp-usage.line-parts"] = { logo = true, provider = false } }
+	local CLAY_LIGHT = "fill='%23c6613f'"
+	local CLAY_DARK = "fill='%23d97757'"
+
+	it("draws Claude's logo in its colors, alone or before its name; the card keeps the name", function()
+		local _, data, render = setup(LOGO)
+		local line, model, settings = drawn(data, render, nil)
+		eq(string.sub(plain(line.text), 1, 6), "    5H", "two blank glyphs for the logo, then the window")
+		eq(string.sub(text_of({ ["omp-usage.line-parts"] = { logo = true } }), 1, 11), "   Claude  ", "with Provider on too: the logo, then the name")
+		local sheet = render.sheet(model, settings, nil, "hint")
+		ok(has(sheet, "light-dark(url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' " .. CLAY_LIGHT), "the light theme's side")
+		ok(has(sheet, CLAY_DARK), "the dark theme's")
+		ok(has(sheet, "0.5px 2px"), "over its blank glyphs, level with the text")
+		T.matches(plain(render.card(model, "", 26)[1].text), "^Claude", "the card names it")
+		local headed = render.card_logos(render.card(model, "", 26), model, settings)[1]
+		eq({ string.sub(plain(headed.text), 1, 9), headed.icons[1].kind }, { "   Claude", "logo" }, "after its logo")
+		ok(has(sheet, "10px 10px"), "the card draws it")
+		local _, data2, render2 = setup(with(ALL, { ["omp-usage.line-parts"] = { logo = true } }), two_providers(NOW))
+		local _, model2, settings2 = drawn(data2, render2, nil)
+		local rows = render2.card_logos(render2.card(model2, "", 26), model2, settings2)
+		local headings = {}
+		for _, row in rows do
+			if row.icons and row.icons[1].kind == "logo" then
+				table.insert(headings, (string.gsub(plain(row.text), "^%s+", "")))
+			end
+		end
+		eq(headings, { "Claude", "Codex" }, "with several, each provider's heading")
+		local _, data3, render3 = setup(ALL, two_providers(NOW))
+		local _, model3, settings3 = drawn(data3, render3, nil)
+		local plain_rows = render3.card(model3, "", 26)
+		eq(render3.card_logos(plain_rows, model3, settings3), plain_rows, "with Provider logo off, none")
+		eq(string.sub(text_of(nil), 1, 6), "Claude", "unset: the name")
+	end)
+
+	it("takes the provider's chosen color, and its brand's for one only Tern knows (the theme accent)", function()
+		local function sheet_of(colors: any): string
+			local _, data, render = setup(with(LOGO, { ["omp-usage.colors"] = colors }))
+			local _, model, settings = drawn(data, render, nil)
+			return render.sheet(model, settings, nil, "hint")
+		end
+		local mint = sheet_of({ anthropic = "#22d3ee" })
+		ok(has(mint, "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2322d3ee'"), "a typed color, on both themes")
+		ok(has(sheet_of({ anthropic = "named:accent" }), CLAY_DARK), "the theme accent: Claude's own clay")
+	end)
+
+	it("leads a stacked line's rows, faint where it repeats", function()
+		local _, data, render = setup(with(LOGO, { ["omp-usage.place"] = "stack" }))
+		local line, model, settings = drawn(data, render, nil)
+		eq(string.sub(plain(line.text), 1, 4), "    ", "blank glyphs for it")
+		local sheet = render.sheet(model, settings, nil, "hint")
+		ok(has(sheet, "fill-opacity='1'") and has(sheet, "fill-opacity='0.4'"), "full on the first row, faint on the others")
+	end)
+
+	it("keeps what follows a provider's label, and the name of one without a logo", function()
+		local w = setup(LOGO)
+		local icons = w:load("icons")
+		eq({ icons.logo_for("keeper:dashboard:anthropic", "Claude@dashboard") }, { "claude", "@dashboard" }, "a source's provider")
+		eq({ icons.logo_for("zai-coding-plan", "Zai-Coding") }, { nil, "Zai-Coding" }, "told apart by its id: its name")
+		eq({ icons.logo_for("factory-droid", "Factory") }, { nil, "Factory" }, "no logo")
+	end)
+
+	it("heads each provider in the quota details, whatever the line draws", function()
+		local _, data, render = setup(ALL, two_providers(NOW))
+		local _, model, settings = drawn(data, render, nil)
+		local rules, has_logo = render.logo_rules(model, settings, "[data-role='omp-usage.details']")
+		eq({ has_logo[1], has_logo[2] }, { true, true }, "Claude and Codex")
+		ok(has(rules, "[data-role='omp-usage.details'] .oud-logo[data-group='2'] {\n\tbackground-image: light-dark("), "Codex's, by its place")
+	end)
+
+	it("switches on and off as a part of its own", function()
+		local w, data = setup()
+		local pickers = w:load("pickers")
+		ok(pickers.toggle_part("logo"), "on")
+		local settings = data.load_settings()
+		eq({ settings.parts.logo, settings.parts.provider }, { true, true }, "beside the name")
+		ok(pickers.toggle_part("provider"), "the name off")
+		eq(data.load_settings().parts.provider, false, "the logo alone")
 	end)
 end)
 

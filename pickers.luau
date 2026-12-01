@@ -193,7 +193,7 @@ local function menu_items(settings: Settings, providers: { Provider }, keys: str
 	table.insert(items, { label = "Line style…", detail = label_in(data.STYLES, settings.style), group = "Display", pick = "display", kind = "style" })
 	table.insert(items, { label = "Line position…", detail = label_in(data.PLACES, settings.place), group = "Display", pick = "display", kind = "place" })
 	table.insert(items, { label = "Line alignment…", detail = label_in(data.ALIGNS, settings.align), group = "Display", pick = "display", kind = "align" })
-	table.insert(items, { label = "What the line shows…", detail = "provider, window, bar, share, countdown, resets, plan", group = "Display", pick = "parts" })
+	table.insert(items, { label = "What the line shows…", detail = "logo, provider, window, bar, share, countdown, resets, plan", group = "Display", pick = "parts" })
 	table.insert(items, { label = "Shares…", detail = label_in(data.METRICS, settings.metric), group = "Display", pick = "display", kind = "metric" })
 	table.insert(items, { label = "Motion…", detail = label_in(data.MOTIONS, settings.motion), group = "Display", pick = "display", kind = "motion" })
 	table.insert(items, { label = "Choose providers…", detail = details.selected, group = "Providers", pick = "choose" })

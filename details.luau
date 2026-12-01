@@ -25,10 +25,10 @@ export type Row = {
 	-- title take it
 	lit: string?,
 	-- hover only: a pill at the row's right end (an account's plan), icons drawn over blank cells of the row's
-	-- text (`cell`: the first of the icon's three cells; `kind`: "tokens" or "cost"), and on a heading, how many
-	-- rows (its own first) the bar in its provider's colors (`a`, `b`) runs beside
+	-- text (`cell`: the first of the icon's cells; `kind`: "tokens" or "cost", or "logo", a provider's, its `image`
+	-- given), and on a heading, how many rows (its own first) the bar in its provider's colors (`a`, `b`) runs beside
 	badge: string?,
-	icons: { { cell: number, kind: string } }?,
+	icons: { { cell: number, kind: string, image: string? } }?,
 	bar: number?,
 }
 
@@ -101,6 +101,14 @@ local CSS = [==[
 	border-radius: 3px;
 	background-image: linear-gradient(90deg, rgb(from var(--oud-pa) r g b), rgb(from var(--oud-pb) r g b));
 	box-shadow: 0 0 10px -1px rgb(from var(--oud-pb) r g b / 55%);
+}
+/* or the provider's logo, in its color (the rules come with the palette) */
+[data-role='omp-usage.details'] .oud-logo {
+	flex: none;
+	width: 14px;
+	height: 14px;
+	background-size: 14px 14px;
+	background-repeat: no-repeat;
 }
 [data-role='omp-usage.details'] .oud-account-title {
 	min-width: 0;
@@ -411,7 +419,9 @@ local function accounts_of(rows: { Row }): { Account }
 	return accounts
 end
 
-local function view(rows: { Row }): (Node, string)
+-- `logos`: by a provider's place among the model's (its `--ou-gN` colors), whether the sheet has its logo
+-- (render.luau's `logo_rules`): its heading shows that in place of the swatch.
+local function view(rows: { Row }, logos: { [number]: boolean }?): (Node, string)
 	local children: { Node } = {}
 	local rules: { string } = {}
 	local accounts: { Account } = if #rows > 1 then accounts_of(rows) else {}
@@ -429,8 +439,13 @@ local function view(rows: { Row }): (Node, string)
 			table.insert(rules, string.format("%s [data-account='%d'] { --oud-pa: %s; --oud-pb: %s; }",
 				SELECTOR, index, color, (string.gsub(color, "^(var%(%-%-ou%-g%d+)%-a%)$", "%1-b)"))))
 		end
+		-- the provider's place, from the colors its heading (or its windows) take
+		local group = tonumber(string.match(color or "", "^var%(%-%-ou%-g(%d+)%-a%)$") or "")
+		local logo = group ~= nil and logos ~= nil and (logos :: { [number]: boolean })[group :: number] == true
 		local heading = {
-			ui.el("span", { class = "oud-swatch" }),
+			if logo
+				then ui.el("span", { class = "oud-logo", attrs = { ["data-group"] = tostring(group) } })
+				else ui.el("span", { class = "oud-swatch" }),
 			ui.el("span", { class = "oud-account-title", text = account.title or title }),
 		}
 		local plan: string? = nil
@@ -540,9 +555,9 @@ function M.restore(cx: WindowCx)
 	end
 end
 
-function M.show(cx: WindowCx, rows: { Row }, palette: string, signature: string, open: boolean)
+function M.show(cx: WindowCx, rows: { Row }, palette: string, signature: string, open: boolean, logos: { [number]: boolean }?)
 	if not open and (M.pane == nil or M.signature == signature) then return end
-	local body, rules = view(rows)
+	local body, rules = view(rows, logos)
 	tern.css(SHEET, CSS .. "\n" .. palette .. "\n" .. rules)
 	if M.pane then
 		local ok = pcall(function()

@@ -453,9 +453,10 @@ sync_details = function(cx: WindowCx, open: boolean, settings: Settings?, cache:
 	local model = build_model(current, last_dock or NO_DOCK, source)
 	local signature = model.signature .. "\n" .. colors_key(current)
 	if not open and signature == detail_view.signature then return end
+	local logos, has_logo = render.logo_rules(model, current, detail_view.selector)
 	detail_view.show(
 		cx, card(model, "", current.card_rows, "details"),
-		palette_css(model, current, detail_view.selector), signature, open
+		palette_css(model, current, detail_view.selector) .. "\n" .. logos, signature, open, has_logo
 	)
 end
 

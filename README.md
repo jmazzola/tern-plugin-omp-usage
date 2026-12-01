@@ -56,8 +56,8 @@ looking while you work: above the composer, every time you glance down, without 
 - the same numbers in every pane, even though every omp session checks usage on its own clock
 - [in the omp panes beside the one you're in](#the-line-and-its-card) too, over their folded composers
 - [looks how you want](#display): four styles (Instrument, Blocks `▰▰▰▱`, Ring `◔`, Compact text), above the context
-  bar, under it, or stacked a row per window, at the composer's left, middle or right. You pick which parts show,
-  whether shares say what's left or what's used, and whether it moves
+  bar, under it, or stacked a row per window, at the composer's left, middle or right. You pick which parts show
+  (a provider's logo, its name or both), whether shares say what's left or what's used, and whether it moves
 - a settings panel (Ctrl+Alt+U) for how the line looks and where it sits, what shows, the order, each provider's
   windows and colors, the line's background, pace, the widget bar and alerts
 - installs from Tern and sets up its own omp extension
@@ -265,8 +265,14 @@ always did.
 
 ### On the line
 
-Switch any part of the line off: **Provider**, **Window** (`5H`, `7D`), **Bar**, **Share** (`40%`), **Countdown**,
-**Saved resets** (`+1`), **Plan** and **Other statuses**.
+Switch any part of the line on or off: **Provider logo** (off by default), **Provider**, **Window** (`5H`, `7D`),
+**Bar**, **Share** (`40%`), **Countdown**, **Saved resets** (`+1`), **Plan** and **Other statuses**.
+
+- **Provider logo** puts the provider's logo before its name, in the provider's color, the one its name has. Switch
+  **Provider** off for the logo alone. A provider without a logo keeps its name, and an account or an external
+  source keeps what follows it (the logo, then `alice` or `@dashboard`).
+
+  <img src="docs/images/line-logos.png" alt="The usage line with All providers, Provider logo on and Provider off: Claude's clay starburst logo before its weekly window at 89% left with a saved reset and its Fable weekly window at 87% left, then OpenAI's blue logo for Codex before its weekly window at 100% left with two saved resets" width="755">
 
 - A window always keeps its bar or its share: the last of the two can't be switched off. Compact has no bar, so
   there it's the share.
@@ -275,7 +281,8 @@ Switch any part of the line off: **Provider**, **Window** (`5H`, `7D`), **Bar**,
 - With **Other statuses** off, what omp's other extensions set stays in omp's own bar instead of moving up to the
   line.
 
-The card and the quota details show everything either way.
+The card and the quota details show everything either way. With **Provider logo** on, the card puts each
+provider's logo before its name too; the quota details always do.
 
 ### Shares
 
@@ -338,21 +345,21 @@ It opens over the tab and takes the keyboard. To close it, click outside it, cli
 [Troubleshooting](#troubleshooting)). Drag its header to keep it around. **Settings** swaps it for the settings panel
 (and the panel's **Quota details** swaps right back).
 
-Each provider or account gets a heading in its own color, then a box per window, side by side while they fit: the
-share, a bar in the line's colors, and its resets, pace and notes. A window running low is ringed amber, and red when
-it's nearly empty. Numbers older than 10 minutes get their age beside the heading. It always shows the same
-providers, accounts and windows as the line.
+Each provider or account gets a heading in its own color, led by the provider's logo where it has one (else a swatch
+of its colors), then a box per window, side by side while they fit: the share, a bar in the line's colors, and its
+resets, pace and notes. A window running low is ringed amber, and red when it's nearly empty. Numbers older than 10
+minutes get their age beside the heading. It always shows the same providers, accounts and windows as the line.
 
 Each account's heading also gets its plan as a chip when its provider names one. Here are Claude and Codex with All
-providers, Claude's weekly window running ahead of its pace and Codex's numbers 14 minutes old:
+providers:
 
-<img src="docs/images/details-plans.png" alt="Quota details for Claude and Codex: Claude with its Ultra chip, the weekly window at 35% left with its reset, a 1.2× pace · empty ~2d row and a saved reset, beside the Fable weekly window ringed red at 0% left; Codex with its Pro 200 chip and an amber as of 14m ago at the right of its heading, its weekly window at 74% left with three saved resets" width="800">
+<img src="docs/images/details-plans.png" alt="Quota details for Claude and Codex: Claude's heading with its clay logo and Ultra chip, its weekly window at 89% left with a saved reset beside its Fable weekly window at 87% left; Codex's heading with its blue OpenAI logo and Pro 200 chip, its weekly window at 100% left with two saved resets" width="800">
 
 With a [CLIProxyAPI or Keeper](#external-quota-sources) source, the heading also says when the account's numbers
 were observed, notes call out a stale or failing source, and windows Keeper has usage for get **Observed usage** and
-**Estimated remaining** under the bar. Here it is with sample data shaped like a Keeper source's:
+**Estimated remaining** under the bar. Here it is with sample data shaped like a Keeper and a CLIProxyAPI source's:
 
-<img src="docs/images/card-summary.png" alt="Quota details with sample data: Claude alice with a Max chip and its observation time, a 5-hour window at 64% left with 1.21M tokens observed (USD 18.40) and 2.15M estimated remaining (USD 32.71), and a weekly window at 41% left with a saved reset and 18.60M tokens observed, 12.93M estimated remaining; Claude bob with a Pro chip, his 5-hour window ringed amber at 18% left with 640K tokens observed and his weekly window ringed red at 9% left with Opus's share used; Codex with a Team chip, 88% and 73% left; the estimate disclaimer at the end" width="825">
+<img src="docs/images/card-summary.png" alt="Quota details with sample data: Claude@dashboard alice under Claude's logo with a Max chip and its observation time, a 5-hour window at 64% left with 1.21M tokens observed (USD 18.40) and 2.15M estimated remaining (USD 32.71), and a weekly window at 41% left with 18.60M tokens observed and 12.93M estimated remaining; Claude@dashboard bob with a Pro chip and a stale Keeper snapshot note; Codex@proxy seat-a under OpenAI's logo with a Pro 100 chip, 81% and 66% left; Codex@proxy seat-b with a Team Business chip, its windows ringed amber at 23% and 12% left with a 1.2× pace row; the estimate disclaimer at the end" width="831">
 
 ## Settings
 
@@ -368,7 +375,7 @@ Changes apply right away, in every window.
 | Section | What it does |
 | --- | --- |
 | Preview | The line and its card, drawn for the last omp pane you used, the line on the background you picked. Under it, **Card height**: 16 to 50 rows, 26 by default. An estimate under a bar takes a row; everything else Keeper reports goes in the quota details. Then **Line background**: Glass (default), Solid, or Clear, which the preview's line takes as you click. Then **Show pace**: Off, When ahead (default), or Always (see [Pace](#pace)) |
-| Display | How the line looks and where it sits (see [Display](#display)). **Style**: Instrument (default), Blocks, Ring or Compact. **Position**: Above the bar (default; in Spine, under it), Under the bar, or Stacked (a block over the chat, a row per window, up to 4; past that the last row sums up the rest). **Align**: Left, Center or Right (a single line starts at the left and a stacked one sits at the right until you pick). **On the line**: provider, window, bar, share, countdown, saved resets, plan (a gold pill, off by default) and other statuses; a window keeps its bar or its share. **Shares**: Left (default) or Used, on the line, the card and the quota details. **Motion**: Full (default) or Reduced |
+| Display | How the line looks and where it sits (see [Display](#display)). **Style**: Instrument (default), Blocks, Ring or Compact. **Position**: Above the bar (default; in Spine, under it), Under the bar, or Stacked (a block over the chat, a row per window, up to 4; past that the last row sums up the rest). **Align**: Left, Center or Right (a single line starts at the left and a stacked one sits at the right until you pick). **On the line**: provider logo (off by default), provider, window, bar, share, countdown, saved resets, plan (a gold pill, off by default) and other statuses; a window keeps its bar or its share. **Shares**: Left (default) or Used, on the line, the card and the quota details. **Motion**: Full (default) or Reduced |
 | Show | **Current model** (default), **All providers** (countdowns move to the card), or **Selected providers**. When there's no quota data for them, the line falls back to the focused session's own status |
 | Providers | Pick a row up by its grip, then click where it goes. Click a window to hide or show it everywhere. The switch adds the provider to Selected. A provider or account whose plan is known shows it as a gold pill beside its switch: click the pill to leave that plan out of the card and the quota details (it fades and is struck through), again to show it. With several accounts, each one gets its own row: grip, name (click it to show only that account, again for all), windows, plan, and a switch that takes it off the line, the card and the quota details. A chip next to the provider says what's showing, with a button for the next option: `all 8 accounts` with **combine**, `combined · 10 accounts ✕` with **by plan**, `by plan · 2 Max, 4 Pro, 4 Ultra ✕` (or `by plan · 6 with 5H, 4 without ✕`) with **all in one**, or `only dev.ops ✕`. Grouped by windows, each account's row is tagged with its group (`5H`, `no 5H`) |
 | Colors | A preset, a named alternative (Ember, Sunset, Moss, Ocean, Orchid, Slate, Theme accent), or **Custom…** hex colors (`#d97757`, or two: `#9aa7b4, #5b8def`). A custom color that's nearly white gets a darker shade in the light theme, and one that's nearly black a lighter one in the dark theme, so it never vanishes into the card |
@@ -379,7 +386,7 @@ Changes apply right away, in every window.
 External quota sources are set up in a file, not the panel (see [External quota sources](#external-quota-sources)).
 Their accounts show up under Providers like omp's own.
 
-<img src="docs/images/settings-panel.png" alt="The settings panel: a preview of the line on its strip of Liquid Glass with its card open, Claude's weekly window at 90% left with a saved reset and its Fable weekly window at 87% left; the Card height and Line background pills, Glass picked; Show pace with three pills, Off, When ahead (picked) and Always; the Display section with its four styles, Instrument picked, its three positions, Above the bar picked, the Align pills on Left, the On the line pills, all on but Plan, Shares on Left and Motion on Full; the Show choices with Current model picked; Claude and Codex with their windows' shares, plan pills and Selected switches; and Claude's color swatches" width="747">
+<img src="docs/images/settings-panel.png" alt="The settings panel: a preview of the line on its strip of Liquid Glass with its card open, Claude's weekly window at 89% left with a saved reset and its Fable weekly window at 87% left; the Card height and Line background pills, Glass picked; Show pace with three pills, Off, When ahead (picked) and Always; the Display section with its four styles, Instrument picked, its three positions, Above the bar picked, the Align pills on Left, the On the line pills, all on but Provider logo and Plan, Shares on Left and Motion on Full; the Show choices with Current model picked; Claude and Codex with their windows' shares, plan pills and Selected switches; and Claude's color swatches" width="747">
 
 Further down, the Widget bar and Alerts sections, here with alerts on:
 
