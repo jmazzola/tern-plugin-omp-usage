@@ -58,7 +58,7 @@ function closeOther() {
   if (!serve.tree(".tn-pane:not(.agent).on").length) serve.ctl("focus", "right");
   if (serve.tree(".tn-pane:not(.agent).on").length) serve.ctl("close");
 }
-// The README's key for the details first: Tern's Close block (Ctrl+Shift+W, which a headless serve takes as
+// The docs' key for the details first (docs/quota-details.md): Tern's Close block (Ctrl+Shift+W, which a headless serve takes as
 // Meta+Shift+W), pressed only while the canvas has the focus, since it closes whichever pane does; returns whether
 // that closed it. Esc isn't tried: Tern gives a canvas no keys. Then the pane itself.
 async function closeCanvas() {

@@ -1,0 +1,34 @@
+# Widget bar and alerts
+
+## Widget bar
+
+Tern has its own AI usage widgets, and they already show each provider's share and when it resets. So omp Usage's
+segment in the widget bar only says what they don't: whether you're using a window up too fast.
+
+Most of the time it's just a gauge. While a window in the focused omp pane runs ahead of its [pace](the-line.md#pace) (1.1× or
+more), it turns amber and names the provider and the rate:
+
+<img src="images/widget-bar.png" alt="Tern's widget bar under an omp composer on Opus 5.5: omp Usage's segment, a gauge icon and Claude 1.3× pace, in amber" width="400">
+
+With several windows ahead, it names the one furthest ahead, and when two read the same, the one that would run out
+first. It follows **Show pace**: set to Off, it never warns. While every window keeps pace, the gauge sits there
+alone:
+
+<img src="images/widget-bar-quiet.png" alt="The same widget bar under a composer on GPT-6 Luna, whose weekly window keeps pace: the segment is its gauge icon alone" width="400">
+
+Clicking it opens the settings panel, or the quota details if you set it to (**Widget bar** in the panel).
+
+Tern only shows plugin segments in its **Plugin segments** widget, which you have to place yourself (palette › **Edit
+widgets…**), and the gauge shows there while an omp pane has focus.
+
+## Alerts
+
+Off until you turn them on: **Alerts** in the panel, or **omp Usage: Settings… › Alerts…**. Then a toast says when a
+window falls to 25%, 10% or 0% left, once for each in a reset period, and when a saved reset expires within a day:
+
+<img src="images/toast-alert.png" alt="The error toast Claude Fable 7d is used up, Resets in 2h 14m, at 5:42 AM" width="454">
+
+- Turning them on doesn't toast what's already low, only what crosses a threshold from then on.
+- One toast for each, however many Tern windows are open. Several at once share a toast (`Also Claude 7d 24% left`).
+- They watch every provider and account omp Usage has numbers for, shown on the line or not, as long as the numbers
+  are less than 30 minutes old.

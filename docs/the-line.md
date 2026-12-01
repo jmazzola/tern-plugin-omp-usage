@@ -1,0 +1,91 @@
+# The line and its card
+
+<img src="images/line-current.png" alt="The usage line above the omp composer, on its strip of Liquid Glass: Claude's 7-day window at 39% left with a 3d 9h countdown and a saved reset (+1), then the Fable 7-day window at 26% left" width="748">
+
+Each provider gets its label, then each window gets its label, a bar filled to the share left, the share, and a
+countdown to its reset. Saved resets come after as `+N` (`+NF` for Claude's Fable resets). While omp shows extension
+statuses in its bar (it does unless you turned them off), any other statuses omp's extensions set go last. That's
+the line as it comes: [Display](display.md) changes its style, where it sits, which parts show, and whether shares
+say what's left or what's used.
+
+In the Spine chat style it sits just under the bar and its `2%`/`1M` labels instead, on the composer's column, out
+of the way of omp's working status:
+
+<img src="images/line-spine.png" alt="Spine chat style: the context bar's hairline with Tern's 2% and 1M labels under it, and under those the usage line on its glass strip, lined up with the composer's input: Claude's 7-day window at 90% left with a saved reset (+1) and the Fable 7-day window at 87% left" width="600">
+
+Windows go shortest first, except while a Fable or Mythos model is active: then the Fable weekly window it draws on
+leads, on the line and in the card:
+
+<img src="images/line-fable.png" alt="With Fable 5.2 picked in the composer, the usage line starts with Claude's Fable 7-day window, amber at 25% left, then the 7-day window at 38% left with a saved reset" width="748">
+
+A window at 25% left or less turns amber, and at 10% or less, red. When a share actually changes, the line prints
+again while a comet runs the bar to its new level: in the provider's color when quota went down, green when it came
+back. Set [Motion](display.md#motion) to Reduced and nothing moves. Once a window's reset time has passed, it reads `reset`
+(`5H reset`) until omp fetches its new numbers.
+
+The other omp panes in the tab show the line too, over their composers (Tern folds a composer to one row while you
+aren't typing in it), so a glance at any of them says the same. That holds while they'd all show the same line: Tern
+gives plugins no way to tell two panes apart, so omp panes on different models (with **Current model**) show none
+until you click into one. Their line catches up with a model switch or a countdown within a few seconds.
+
+<img src="images/line-unfocused.png" alt="Two omp panes side by side: the focused one on the right with its full composer and the usage line above its context bar, and the one on the left folded to a single row with the same line, Claude's weekly window at 90% left with a saved reset and its Fable weekly window at 87% left, above its context bar" width="1096">
+
+Tern's chats scroll under the composer, so the line sits on a strip of Liquid Glass: a faint tint with a lit rim and a
+sheen, which softens the chat behind it without hiding it. **Line background** in the panel makes it Solid (opaque),
+or Clear (no background at all). Here's the same moment Clear, then Glass:
+
+<img src="images/line-background.png" alt="The usage line over command output scrolling under the composer: on top, Clear, the line's text tangled with the output's; below, Glass, the line on a faintly tinted strip with a lit rim, the output behind it dimmed and softened but still there" width="748">
+
+Hover the line and after a beat the card opens: a row and a meter per window, its reset countdown and clock time, its
+pace, then when each saved reset expires, and the other statuses. The last row names the shortcuts for the quota
+details and the settings:
+
+<img src="images/card-current.png" alt="The hover card over a chat: Claude usage with a gold Ultra pill, the weekly window at 35% left resetting in 3d 5h, an amber row 1.2× pace · empty ~2d under it, a saved reset expiring Dec 10, and the Fable weekly window at 0% left in red" width="748">
+
+The card can take up to the number of rows you set in the panel (26 by default). Past that, accounts sum up to a row
+each, and then the last few fold into one (`+4 more accounts · lowest 7D 5%`). With several providers or accounts,
+each gets a heading in the title's color, and a bar in its provider's colors down the card's edge beside its rows
+(there's a picture under [Settings](settings.md)). A window whose reset has passed says so: `reset 1:41 AM · waiting
+for new numbers`.
+
+Each account's heading carries its plan as a gold pill (the title does, when the card shows a single account),
+whenever its provider says which plan it's on. omp reports it for Claude (since omp 19), Codex, Z.ai, Kiro, Gemini
+CLI, Muse Code and Copilot, and [CLIProxyAPI and Keeper](quota-sources.md) report it for their accounts.
+Plans read the way they're sold today: what omp calls Claude's `Max 5x` and `Max 20x` show as Max and Ultra, and
+Codex's three Pro tiers as Pro 100, Pro 200 and Pro 500.
+
+Where Keeper has an estimate, the tokens and API-equivalent value left go under the window's bar:
+
+<img src="images/hover-summary.png" alt="Quota hover summary over the usage line: Codex@dashboard usage with a gold Pro 200 pill, the weekly window at 71% left, under its bar a tokens icon with 633.03M and a dollar icon with $533.09, then the reset time, one saved reset and a last row naming the details and settings shortcuts" width="312">
+
+Clicking the line does nothing - it's drawn over omp's composer, and Tern doesn't give plugins clicks there. Use the
+shortcuts, or the gauge in the widget bar.
+
+## Pace
+
+A window you're using up faster than its time runs out gets a pace row in the card and the quota details:
+`1.2× pace · empty ~2d` means you've used it 1.2 times as fast as would last until its reset, and at that rate it runs
+out in about two days, before it resets. It shows from 1.1× on. When, at that rate, it would already have run out
+(the numbers are old), it says the rate alone (`1.5× pace`). In the first tenth of a window, or once a window is used
+up, there's nothing. Pace never goes on the line. The [widget bar](widget-bar-and-alerts.md#widget-bar) warns about it, though.
+
+It's worked out from when omp observed the numbers, so old numbers don't skew it.
+
+**Show pace** in the panel (or **omp Usage: Settings… › Show pace…**) picks which windows get the row:
+
+| Show pace | What you see |
+| --- | --- |
+| **Off** | No pace rows, and no warning in the widget bar |
+| **When ahead** (default) | A row only for a window at 1.1× or more, in the warning color. A window that keeps pace says nothing |
+| **Always** | A row for every window. One that will outlast its time reads `0.4× pace · lasts past reset`, in the same quiet tone as its reset time. Between 1× and 1.1× it says when it would run out, still quiet; from 1.1× on it turns to the warning color |
+
+## How old the numbers are
+
+omp checks usage every few minutes, so numbers up to about 7 minutes old are normal. Past 10 minutes since omp
+fetched them, they fade on the line and in the card, and say how old they are: in the card's title when everything it
+shows is old, else under the provider that is, and in the quota details beside its heading.
+
+<img src="images/card-age.png" alt="The hover card with 21-minute-old numbers: its title reads Claude usage · as of 21m ago in amber over the weekly and Fable weekly windows, and the line under it is faded" width="748">
+
+Past 30 minutes they're not shown at all, and the line falls back to the session's own status in omp's bar. Numbers
+stay old when `omp usage` keeps failing (offline, an expired login), even while omp sessions keep running.

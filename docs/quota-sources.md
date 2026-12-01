@@ -1,9 +1,16 @@
 # External quota sources
 
-On top of omp's own accounts, omp Usage can show the accounts behind
-[CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) (CPA) and
-[CPA Usage Keeper](https://github.com/Willxup/cpa-usage-keeper), each source as its own provider and account pool
-(`Codex@dashboard`). The [README](../README.md#external-quota-sources) covers what they add.
+On top of omp's own accounts, omp Usage can show the accounts behind two proxies, each source as its own provider and
+account pool (`Codex@dashboard`):
+
+- [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) (CPA): quotas read through its management API, with
+  each account's plan
+- [CPA Usage Keeper](https://github.com/Willxup/cpa-usage-keeper): quotas from its cache. Keeper also records every
+  request CPA serves, so for a window with usage it knows the tokens and API-equivalent cost spent so far, and omp
+  Usage estimates what's left from that.
+
+Their accounts show up under the panel's Providers like omp's own, and in the [quota details](quota-details.md) with
+when each was observed.
 
 ## Set up
 

@@ -1,6 +1,6 @@
 # How omp Usage works
 
-To work on it, link a clone (see [From a clone](../README.md#from-a-clone)).
+To work on it, link a clone (see [From a clone](install.md#from-a-clone)).
 
 | Part | What it does |
 | --- | --- |
