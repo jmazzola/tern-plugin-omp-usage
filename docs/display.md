@@ -23,9 +23,9 @@ comets run on Instrument's and Blocks' bars; Ring and Compact print the line aga
 ## Position
 
 - **Above the bar** (default): over the context bar, where it has always been (in Spine, just under it).
-- **Under the bar**: between the context bar and the input, in every chat style. The input moves down a line to make
-  room, in every omp pane, so nothing jumps when focus moves. While Tern's agents tray is open, the context bar
-  sits above the tray, and the line stays right under it: the tray's cards move down a line instead.
+- **Under the bar**: in the composer, over the input, in every chat style. The input moves down a line to make
+  room (in Console, inside its box), in every omp pane, so nothing jumps when focus moves. While Tern's agents tray
+  is open, the context bar moves up above the tray, but the line stays in the composer, where it is without one.
 - **Stacked**: a block over the end of the chat, with a row per window and the columns lined up. It shows up to 4
   rows; with more, the last row sums up the rest (`+2 more · lowest 7D 58%`).
 

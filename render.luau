@@ -1251,17 +1251,18 @@ $METER::before {
 	padding-right: $RESERVE;
 }
 $SPINE
-/* over the tray, Tern lifts the meter onto the tray's sides, right under the working row, in every chat style: the
-   line goes with it, above it or under it as in the other styles */
+/* over the tray, Tern lifts the meter onto the tray's sides, above its cards, in every chat style: above the bar,
+   the line goes with it; under the bar, it stays in the composer, as far under the meter as Tern lifted it */
 $METER_TRAY::before,
 $METER_TRAY::after {
 	left: 0;
 	right: 0;
-	$LINE_Y
+	$LINE_Y_TRAY
 }
 $METER_TRAY::before {
 	padding-right: $RESERVE;
 }
+$UNDER_STYLES
 $HOST {
 	left: 12px;
 	top: $HOST_TOP;
@@ -1287,11 +1288,11 @@ $HOST_CONSOLE {
 	left: calc(max(0px, (100% - 1040px) / 2) + var(--cn-gut) - 12px);
 	width: $WIDTH_CONSOLE;
 }
-/* over the tray, the target follows the meter Tern lifts above it: else it would sit on the tray's cards, taking
-   their hover and clicks */
+/* over the tray, the target follows the line: else it would sit on the tray's cards, taking their hover and
+   clicks */
 $HOST_TRAY {
 	left: calc(var(--sf-tray-ctx-l, 22px) - 6px);
-	top: calc($TRAY_TOP - var(--sf-tray-lift, 0px));
+	top: $TRAY_HOST_TOP;
 	width: $WIDTH_TRAY;
 }]==]
 
@@ -1458,25 +1459,35 @@ end
 -- itself, so it clears the line and its capsule. In Spine that room lies between the hairline and the input, and the
 -- line goes there (see ROW_CSS), so nothing above needs to clear it.
 -- Under it (Under the bar): Spine as above; elsewhere the input moves down a line instead: the composer's padding
--- above it, UNDER_PX more than each of Tern's own rules gives it (UNDER_PADS). Over the tray the meter is lifted
--- above the tray's cards, and the line stays under it: the tray's cards move down a line (its padding), so the line
--- sits between the meter and them.
+-- above it, UNDER_PX more than each of Tern's own rules gives it (UNDER_PADS). Console's meter is in the column's flow,
+-- right on its input's box, so padding the column moves the meter too: there the box's own padding grows instead,
+-- and the line sits in the box over the input. Over Tern's agents tray the meter is lifted above the tray's cards;
+-- the line stays in the composer (see ROW_CSS), so the tray needs no room of its own.
 -- Stacked: a block of rows is taller than that room, and reaches up over the chat. What omp shows right above the
 -- composer (the working row too) keeps clear of all of it: the rows past the first, and in Spine, which has no room
 -- above its hairline, the first as well.
 local EDITOR = ".sf-col[data-role^='omp.editor']"
 local WORKING = " > .sf-row[data-role='omp.hud.activity']"
 -- Tern's padding above the input by dock (any chat style, Reader, Reader's opening composer, a folded composer),
--- later ones winning; Console has none, and its input's box starts right at the hairline, so it gets the line's
--- whole height.
+-- later ones winning; not Console's (see above).
 local UNDER_PX = 14
 local UNDER_PADS: { { dock: string, px: number } } = {
 	{ dock = "", px = 11 },
 	{ dock = ".sf-chat-reader", px = 14 },
 	{ dock = ".sf-chat-reader.sf-fresh", px = 18 },
-	{ dock = ".sf-chat-console", px = 8 },
 	{ dock = ".sf-folded", px = 6 },
 }
+-- Console's input box: its padding above the input, Tern's `(40px - var(--sf-lh)) / 2`, and UNDER_PX more
+local CONSOLE_BOX = EDITOR .. " > [data-role='omp.composer.line']"
+local CONSOLE_BOX_PAD = "calc((40px - var(--sf-lh, 17px)) / 2 + " .. UNDER_PX .. "px)"
+-- Over the tray Tern lifts the meter with a relative `top` (its own rule for the absolutely placed meter elsewhere),
+-- so Console's meter, which sits in the column's flow, ends up CONSOLE_TRAY_PX higher than the other styles' does:
+-- the line Under the bar comes down that much more, and a target Above it goes up that much too.
+local CONSOLE_TRAY = ".sf-chat-console.sf-tray-ctx"
+local CONSOLE_TRAY_PX = 12
+local function console_tray_host(top: string): string
+	return host(CONSOLE_TRAY) .. " {\n\ttop: calc(" .. top .. " - var(--sf-tray-lift, 0px) - " .. CONSOLE_TRAY_PX .. "px);\n}"
+end
 -- `room_scope`: the panes the room is for (unfocused_sheet's other panes); nil, every agent pane.
 local room_scope: string? = nil
 local function room_css(line: Line, settings: Settings): string
@@ -1501,10 +1512,16 @@ local function room_css(line: Line, settings: Settings): string
 		{ ".sf-dock.sf-chat-spine " .. EDITOR .. "::after" },
 		"content: '';\n\tdisplay: block;\n\tposition: absolute;\n\tleft: -100vw;\n\ttop: -100vh;\n\twidth: 1px;\n\theight: 1px;\n\tpointer-events: none;"
 	)
+	-- Over the tray, Tern's rule for the lifted meter sets its width to auto, which in Console (where the meter sits in
+	-- the column's flow) shrinks it to nothing: its labels fall on each other and the line, drawn across it, vanishes.
+	-- As wide as the tray's sides again, as in the other styles.
+	rule(
+		{ ".sf-region.sf-dock.sf-chat-console.sf-tray-ctx " .. EDITOR .. " > .sf-meter[data-role='omp.composer.context']" },
+		"width: calc(100% - var(--sf-tray-ctx-l, 22px) - var(--sf-tray-ctx-r, 22px));"
+	)
 	if settings.place == "below" then
-		-- 2px more than the line's room: the capsule's rim clear of the first card
-		rule({ ".sf-dock.sf-tray-ctx > .sf-col.sf-tray" }, "padding-top: " .. num(ROOM_PX + 2) .. "px;")
-		rule({ ".sf-dock.sf-chat-spine:not(.sf-tray-ctx) " .. EDITOR }, spine_room)
+		-- (over the tray too: the line stays under the hairline there, in this room)
+		rule({ ".sf-dock.sf-chat-spine " .. EDITOR }, spine_room)
 	else
 		rule({ ".sf-dock.sf-tray-ctx > .sf-col.sf-tray" }, room)
 		rule({ ".sf-dock.sf-tray-ctx > .sf-col.sf-tray.under" }, "margin-top: " .. num(ROOM_PX + 4) .. "px;")
@@ -1514,10 +1531,11 @@ local function room_css(line: Line, settings: Settings): string
 		rule({ other_above({ ".sf-dock:not(.sf-chat-spine)" }) }, "margin-bottom: 12px;")
 		for _, pad in UNDER_PADS do
 			rule(
-				{ ".sf-dock" .. pad.dock .. ":not(.sf-chat-spine):not(.sf-tray-ctx) " .. EDITOR },
+				{ ".sf-dock" .. pad.dock .. ":not(.sf-chat-spine):not(.sf-chat-console) " .. EDITOR },
 				"padding-top: " .. num(pad.px + UNDER_PX) .. "px;"
 			)
 		end
+		rule({ ".sf-dock.sf-chat-console " .. CONSOLE_BOX }, "padding-top: " .. CONSOLE_BOX_PAD .. ";")
 	elseif settings.place == "stack" then
 		local more = line_height(line) - 13
 		local roomy = { ".sf-dock:not(.sf-chat-spine)", ".sf-dock.sf-chat-spine.sf-tray-ctx" }
@@ -1707,9 +1725,29 @@ local function geometry_css(line: Line, settings: Settings, card: number?): stri
 		vars.LINE_Y = if below
 			then "top: calc(100% + 4px);\n\tbottom: auto;\n\tmargin-bottom: 0;"
 			else "top: auto;\n\tbottom: 100%;\n\tmargin-bottom: " .. vars.LIFT .. ";"
+		vars.LINE_Y_TRAY = if below
+			then "top: calc(100% + 4px + var(--sf-tray-lift, 0px));\n\tbottom: auto;\n\tmargin-bottom: 0;"
+			else vars.LINE_Y
 		-- under the hairline: the line 4px under the meter (14px tall), and the target 1px above the line
 		vars.HOST_TOP = if below then num(4 + 14 - METER_ABOVE - 1) .. "px" else above_top(line_height(line))
-		vars.TRAY_TOP = vars.HOST_TOP
+		vars.TRAY_HOST_TOP = if below then vars.HOST_TOP else "calc(" .. vars.HOST_TOP .. " - var(--sf-tray-lift, 0px))"
+		-- Under the bar, by chat style, where Tern lifts the meter over the tray from a place of its own: in Spine the
+		-- line goes in its room under the hairline as without a tray, its target (the capsule's too) and card with it;
+		-- in Console in the input's box. That box comes after the target and is positioned, so it would take the
+		-- target's pointer: the target goes over it, and the meter (the line on it, which lets the pointer through)
+		-- over the target's capsule, as everywhere else. Above the bar, Console's target goes up with its meter.
+		local spine_tray = ".sf-chat-spine.sf-tray-ctx"
+		vars.UNDER_STYLES = if below
+			then meter(spine_tray) .. "::before,\n" .. meter(spine_tray)
+				.. "::after {\n\ttop: calc(100% + 12px + var(--sf-tray-lift, 0px));\n}\n"
+				.. host(spine_tray) .. " {\n\ttop: " .. vars.SPINE_TOP .. ";\n}\n"
+				.. host(spine_tray) .. ":hover::after {\n\tbottom: calc(100% + " .. vars.SPINE_CARD .. ");\n}\n"
+				.. meter(CONSOLE_TRAY) .. "::before,\n" .. meter(CONSOLE_TRAY)
+				.. "::after {\n\ttop: calc(100% + " .. num(4 + CONSOLE_TRAY_PX) .. "px + var(--sf-tray-lift, 0px));\n}\n"
+				.. meter(".sf-chat-console") .. " {\n\tz-index: 2;\n}\n"
+				.. host(".sf-chat-console") .. " {\n\tz-index: 1;\n}\n"
+				.. host(".sf-chat-console") .. ":hover {\n\tz-index: 5;\n}"
+			else console_tray_host(vars.HOST_TOP)
 		vars.RESERVE = reserve(line, "100%")
 		vars.SPINE = spine(ROW_SPINE_CSS)
 		local css = fill(ROW_CSS, vars)
@@ -1720,6 +1758,7 @@ local function geometry_css(line: Line, settings: Settings, card: number?): stri
 		return css .. "\n" .. fill(ROW_ALIGN_CSS, vars)
 	end
 	vars.HOST_TOP = above_top(line_height(line))
+	vars.COPY = vars.COPY .. "\n" .. console_tray_host(vars.HOST_TOP)
 	vars.SPINE = spine(STACK_SPINE_CSS)
 	return fill(STACK_CSS, vars)
 end
