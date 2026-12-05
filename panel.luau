@@ -944,7 +944,7 @@ $D .oup-sep {
 	margin: 0 6px;
 	background-color: var(--l3);
 }
-/* Quota details, at the bar's far end */
+/* Quota details and Close, at the bar's far end */
 $D .oup-grow {
 	flex: 1;
 }
@@ -1927,6 +1927,8 @@ local function panel_dock(keys: string?): Node
 		title = if keys_of_details then "Open the quota details (" .. keys_of_details .. ")" else "Open the quota details",
 		actions = { click = "details" },
 	}))
+	-- (as the quota details' own Close: a canvas has no close button of its own)
+	table.insert(children, ui.button("Close", { variant = "quiet", title = "Close the settings", actions = { click = "close" } }))
 	return ui.el("div", { role = DOCK_ROLE }, children)
 end
 
@@ -2152,6 +2154,11 @@ tern.on("canvas_action", function(ev: CanvasAction, cx: WindowCx): boolean
 	if ev.title == detail_view.title and ev.act == "settings" then
 		detail_view.close(cx, ev.pane)
 		open_panel(cx)
+		return true
+	end
+	if ev.title == PANEL_TITLE and ev.act == "close" then
+		cx.layout:close(ev.pane)
+		panel_pane, panel_sig, moving = nil, nil, nil
 		return true
 	end
 	-- Quota details in the bottom bar: the details take the panel's place, as their Settings button gives it back.

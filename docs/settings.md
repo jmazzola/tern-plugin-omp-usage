@@ -7,7 +7,8 @@ Open the panel with:
 - **Settings** in the quota details
 - **omp Usage: Settings panel** in the palette
 
-Changes apply right away, in every window.
+Changes apply right away, in every window. **Close**, at the end of the panel's bottom bar, closes it; **Quota
+details** beside it swaps it for the quota details.
 
 | Section | What it does |
 | --- | --- |
@@ -23,7 +24,7 @@ Changes apply right away, in every window.
 External quota sources are set up in a file, not the panel (see [External quota sources](quota-sources.md)).
 Their accounts show up under Providers like omp's own.
 
-<img src="images/settings-panel.png" alt="The settings panel: a preview of the line on its strip of Liquid Glass with its card open, Claude's weekly window at 89% left with a saved reset and its Fable weekly window at 87% left; the Card height and Line background pills, Glass picked; Show pace with three pills, Off, When ahead (picked) and Always; the Display section with its four styles, Instrument picked, its three positions, Above the bar picked, the Align pills on Left, the On the line pills, all on but Provider logo and Plan, Shares on Left and Motion on Full; the Show choices with Current model picked; Claude and Codex with their windows' shares, plan pills and Selected switches; and Claude's color swatches" width="747">
+<img src="images/settings-panel.png" alt="The settings panel: a preview of the line on its strip of Liquid Glass with its card open, Claude's weekly window at 82% left with a saved reset and its Fable weekly window at 84% left; the Card height and Line background pills, Glass picked; Show pace with three pills, Off, When ahead (picked) and Always; the Display section with its four styles, Instrument picked, its three positions, Above the bar picked, the Align pills on Left, the On the line pills, all on but Provider logo and Plan, Shares on Left and Motion on Full; the Show choices with Current model picked; Claude, Codex and Muse under Providers with their windows' shares, plan pills and Selected switches; and the bottom bar: Changes apply at once, Ctrl Alt U opens this panel, Quota details and Close" width="747">
 
 Further down, the Widget bar and Alerts sections, here with alerts on:
 
