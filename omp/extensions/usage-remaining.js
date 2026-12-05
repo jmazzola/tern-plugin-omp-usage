@@ -574,6 +574,43 @@ function providerReports(reports, provider) {
 // provider stays in the card and the quota details instead of vanishing.
 const NO_WINDOWS = "No usage windows reported right now";
 
+// The accounts `omp usage --json` names but has no report for, each as a
+// report with no limits and a `notice` row, so the account shows up (its
+// heading and that row in the card and the quota details) instead of
+// vanishing: those in `disabledCredentials`, which omp turned off (with its
+// `cause`), and those in `accountsWithoutUsage`, whose provider refused omp's
+// sign-in for usage (`usageAuthRejected`, an HTTP status) or reported nothing.
+// One per provider and account, a disabled one first.
+function unreadReports(data) {
+  const out = [];
+  const seen = new Set();
+  const add = (entry, notice) => {
+    if (!entry || typeof entry !== "object" || typeof entry.provider !== "string" || !entry.provider) return;
+    const provider = entry.provider.toLowerCase();
+    const who = [entry.email, entry.accountId].find((v) => typeof v === "string" && v);
+    const key = `${provider}\0${(who ?? `#${out.length}`).toLowerCase()}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const metadata = {};
+    for (const field of ["email", "accountId", "orgId", "orgName"]) {
+      if (typeof entry[field] === "string" && entry[field]) metadata[field] = entry[field];
+    }
+    out.push({ provider, limits: [], metadata, notice });
+  };
+  for (const entry of Array.isArray(data?.disabledCredentials) ? data.disabledCredentials : []) {
+    const cause = cleanText(entry?.cause ?? "").replace(/[.\s]+$/, "");
+    add(entry, { text: `Turned off in omp${cause ? `: ${cause}` : ""}. Log in again with /login`, kind: "error" });
+  }
+  for (const entry of Array.isArray(data?.accountsWithoutUsage) ? data.accountsWithoutUsage : []) {
+    const status = entry?.usageAuthRejected;
+    const refused = typeof status === "number" || (typeof status === "string" && status !== "");
+    add(entry, refused
+      ? { text: `Usage unavailable: the provider refused omp's sign-in (${cleanText(String(status))}). Log in again with /login`, kind: "error" }
+      : { text: NO_WINDOWS });
+  }
+  return out;
+}
+
 // One word naming each report's account: its email's local part, else the
 // start of its account id, else its place in omp's order. Accounts that would
 // share a name (several team seats: claude-team@lumen.dev, claude-team@pinegg.gg)
@@ -688,10 +725,10 @@ function detailsFor(view, provider, bare) {
   };
   for (const { report, bares, account, applies } of accountsFor(view, provider, bare)) {
     // omp's own reports add only their plan, which rides on the account's heading, and say when they have no
-    // windows
+    // windows (an account omp has no report for, why: see unreadReports)
     const notes = report.metadata?.sourceId
       ? reportNotes(report)
-      : [planRow(report), report.limits.length === 0 ? { text: NO_WINDOWS } : null].filter(Boolean);
+      : [planRow(report), report.notice ?? (report.limits.length === 0 ? { text: NO_WINDOWS } : null)].filter(Boolean);
     for (const note of notes) add(note, account);
     for (const limit of report.limits) {
       if (!applies(limit)) continue;
@@ -1210,7 +1247,8 @@ function startNative(state, ctx) {
       const data = await state.deps.fetchUsage();
       if (data && Array.isArray(data.reports) && startedAt > n.fetchedAt) {
         const end = state.deps.now();
-        const reports = data.reports.map(withIdleWindows);
+        // (an unread account's empty report stays empty: withIdleWindows is for a report omp sent)
+        const reports = [...data.reports.map(withIdleWindows), ...unreadReports(data)];
         for (const report of reports) {
           if (!report || typeof report !== "object") continue;
           const at = finite(report.fetchedAt);

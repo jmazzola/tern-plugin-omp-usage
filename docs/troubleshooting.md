@@ -26,6 +26,8 @@
 | On a Fable model, the Fable window doesn't lead | An omp session started before you updated omp Usage still runs the old extension. Restart your omp sessions |
 | Claude's line vanished right after a limit reset | Update to 0.11.1 or later and restart your omp sessions: the weekly window then shows full (`7D 100% left`) until your next request starts it |
 | A provider shows only `Gemini details`, and its card says "No usage windows reported right now" | omp reported the provider without any windows. Run `omp usage` to see what omp has for it |
+| A provider's card says "Usage unavailable: the provider refused omp's sign-in" or "Turned off in omp" | omp can't read that account's usage, or turned the account off. Log in to it again with `/login` in omp; `omp usage` says the same |
+| omp's own usage segment left omp's bar | omp Usage hides it while the line shows numbers, since the line says the same. It's back whenever the line has none |
 | No pace in the card | With **Show pace** on **When ahead**, a window under 1.1× has nothing to say: pick **Always** to see every window's pace. Either way there's none in the first tenth of a window, once it's used up, or when omp gives no length or reset time for it. Or **Show pace** is **Off** |
 | No alert toasts | Alerts are off by default (**Alerts** in the panel). They toast only crossings, not what was already low when you turned them on, and only numbers less than 30 minutes old |
 | Clicking the line does nothing | That's expected: Tern doesn't give plugins clicks on omp's composer. Use the shortcuts, or the gauge in the widget bar |

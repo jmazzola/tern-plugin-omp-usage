@@ -25,7 +25,10 @@ back. Set [Motion](display.md#motion) to Reduced and nothing moves. Once a windo
 
 A window nothing has started yet is full: Claude's weekly window right after you use a limit reset reads
 `7D 100% left`, with no countdown until your next request starts it. A provider omp reports without any windows
-still shows up, as `Gemini details` on the line and "No usage windows reported right now" in the card.
+still shows up, as `Gemini details` on the line and "No usage windows reported right now" in the card. So does an
+account omp can't read usage for, or turned off, with why in the card and the quota details, in the warning color:
+"Usage unavailable: the provider refused omp's sign-in (403). Log in again with /login", or "Turned off in omp:
+…". Another account of the same provider keeps its windows beside it.
 
 The other omp panes in the tab show the line too, over their composers (Tern folds a composer to one row while you
 aren't typing in it), so a glance at any of them says the same. That holds while they'd all show the same line: Tern

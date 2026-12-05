@@ -476,7 +476,7 @@ describe("Display, On the line", function()
 		local model = data.build_model(settings, F.dock("Opus 5.5", OTHER), data.read_cache(data.now_ms()))
 		eq({ #model.groups, model.others }, { 0, { OTHER } }, "only another extension's status")
 		eq(render.sheet(model, settings, nil, "hint"), "", "no sheet")
-		eq(data.redrawn_facts(F.dock("Opus 5.5", OTHER, { hide = { "hook-0" }, texts = { ["hook-0"] = OTHER } }), settings), {}, "and the status stays in omp's bar")
+		eq(data.redrawn_facts(F.dock("Opus 5.5", OTHER, { hide = { "hook-0" }, texts = { ["hook-0"] = OTHER } }), settings, model), {}, "and the status stays in omp's bar")
 	end)
 end)
 

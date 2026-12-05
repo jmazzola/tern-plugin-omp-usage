@@ -73,6 +73,9 @@ Switch any part of the line on or off: **Provider logo** (off by default), **Pro
   like the card's.
 - With **Other statuses** off, what omp's other extensions set stays in omp's own bar instead of moving up to the
   line.
+- omp's own usage segment (part of omp's `full` and `nerd` status line presets since 19.4.1) says what the line
+  does, so it leaves omp's bar while the line shows numbers, whatever **Other statuses** says. When the line has
+  none to show, it's back.
 
 The card and the quota details show everything either way. With **Provider logo** on, the card puts each
 provider's logo before its name too; the quota details always do.

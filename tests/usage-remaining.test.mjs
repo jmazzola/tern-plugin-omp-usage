@@ -253,6 +253,44 @@ test("a provider omp reports with no windows stays, with a quiet row instead of 
   assert.deepEqual(cache.providers["openai-codex"].details.filter((d) => d.text === quiet.text), [{ ...quiet, account: "bob" }]);
 });
 
+test("accounts omp can't read usage for, or turned off, show with why instead of vanishing", async (t) => {
+  const weekly = {
+    id: "anthropic:7d",
+    scope: { provider: "anthropic", windowId: "7d", shared: true },
+    window: { id: "7d", durationMs: 604800000, resetsAt: Date.now() + 86400000 },
+    amount: { remainingFraction: 0.5, usedFraction: 0.5, unit: "percent" },
+  };
+  const usage = {
+    reports: [{ provider: "anthropic", metadata: { email: "alice@example.com" }, limits: [weekly] }],
+    accountsWithoutUsage: [
+      { provider: "muse-code", type: "oauth", email: "solo@example.com", usageAuthRejected: 403 },
+      { provider: "kimi-code", type: "api_key" },
+      // also turned off: the disabled entry says why, once
+      { provider: "anthropic", type: "oauth", email: "bob@example.com" },
+    ],
+    disabledCredentials: [{ id: 7, provider: "anthropic", type: "oauth", email: "bob@example.com", cause: "refresh token revoked." }],
+    capacity: {},
+  };
+  const cache = await nativeCache(t, usage, [
+    { provider: "muse-code", id: "muse-ember", name: "Muse Ember" },
+    { provider: "anthropic", id: "claude-opus-5-5", name: "Opus 5.5" },
+  ]);
+  // the provider refused omp's sign-in: Muse stays, saying so in the warning tone
+  assert.equal(cache.providers["muse-code"].line, "Muse quota details");
+  assert.deepEqual(cache.providers["muse-code"].details, [
+    { text: "Usage unavailable: the provider refused omp's sign-in (403). Log in again with /login", kind: "error" },
+  ]);
+  assert.equal(cache.models["Muse Ember"].line, "Muse quota details");
+  // nothing reported, no reason given: the quiet row
+  assert.deepEqual(cache.providers["kimi-code"].details, [{ text: "No usage windows reported right now" }]);
+  // a second account turned off: it keeps its name beside the one that reports, which draws as before
+  assert.deepEqual(cache.providers.anthropic.accounts, ["alice", "bob"]);
+  assert.match(cache.providers.anthropic.line, /^Claude alice 7d █+░+ 50% left/);
+  assert.deepEqual(cache.providers.anthropic.details.filter((d) => d.account === "bob"), [
+    { text: "Turned off in omp: refresh token revoked. Log in again with /login", kind: "error", account: "bob" },
+  ]);
+});
+
 test("the cache names each model's chip by its id, for a chip that shows the id", async (t) => {
   const usage = {
     reports: [{

@@ -13,6 +13,8 @@
 local DOCK_ROOT = "dock"
 local EXTRAS_SUFFIX = "bar/extras"
 local FACT_PATTERNS = { "/status$", "/hook%-%d+$" }
+-- omp's own usage segment among the bar's facts (`…/bar/extras~1/usage`)
+local OMP_USAGE_SUFFIX = "/usage"
 -- In the same tree: the row omp adds while a subagent's transcript is viewed, and the model chip, whose text
 -- node (id ending `/name`) is the chip name the cache is keyed by.
 local FOCUS_ROLE = "omp.composer.focus"
@@ -301,7 +303,9 @@ export type Model = {
 	trouble: string?,
 }
 -- `hide`: the ids of the status facts the line redraws, to hide in the bar; `texts`: every status fact's text, by
--- id; `remote`: the pane is on another machine (its omp writes no cache here); `seen`: its surface could be read.
+-- id; `remote`: the pane is on another machine (its omp writes no cache here); `seen`: its surface could be read;
+-- `omp_usage`: the id of omp's own usage segment in the bar (omp 19.4.1's `full` and `nerd` presets show it), which
+-- says what the line does: hidden while the line shows numbers (see `redrawn_facts`).
 export type Dock = {
 	status: string?,
 	chip: string?,
@@ -310,6 +314,7 @@ export type Dock = {
 	texts: { [string]: string },
 	remote: boolean,
 	seen: boolean,
+	omp_usage: string?,
 }
 -- `windows`: every window the provider's accounts report, its plan's and those only some of its models have.
 -- `accounts`: with several, their names in omp's order (as the line's labels start); else empty.
@@ -472,6 +477,8 @@ local function dock_facts(tree: any): Dock
 						table.insert(dock.hide, child.id)
 					end
 				end
+			elseif type(child) == "table" and type(child.id) == "string" and string.sub(plain_id(child.id), -#OMP_USAGE_SUFFIX) == OMP_USAGE_SUFFIX then
+				dock.omp_usage = child.id
 			end
 		end
 		dock.status = table.concat(parts, SEPARATOR)
@@ -2508,16 +2515,17 @@ local function own_fact(text: string): boolean
 end
 
 -- The status facts to hide in the focused pane's bar: those the line redraws. With Other statuses off (Display's On
--- the line) it redraws only this extension's own, so the others stay where omp draws them.
-local function redrawn_facts(dock: Dock, settings: Settings): { string }
-	if settings.parts.others then
-		return dock.hide
-	end
+-- the line) it redraws only this extension's own, so the others stay where omp draws them. omp's own usage segment
+-- goes too while the line shows numbers (`model`'s groups): else it stays, the pane's only usage.
+local function redrawn_facts(dock: Dock, settings: Settings, model: Model): { string }
 	local ids: { string } = {}
 	for _, id in dock.hide do
-		if own_fact(dock.texts[id] or "") then
+		if settings.parts.others or own_fact(dock.texts[id] or "") then
 			table.insert(ids, id)
 		end
+	end
+	if dock.omp_usage and #model.groups > 0 then
+		table.insert(ids, dock.omp_usage :: string)
 	end
 	return ids
 end
@@ -2528,6 +2536,7 @@ end
 -- (`…/hook-1`) depend on the order a session set its statuses in, and a pane can't be told apart in CSS, so an
 -- id is hidden only when every agent pane that has it holds this extension's status there and reads its numbers
 -- from the cache: where the status is the line's fallback (a remote or WSL pane, no usable cache entry), it stays.
+-- omp's own usage segment likewise, where every pane that has it shows numbers on the line.
 -- Nil when a pane's surface can't be read (then nothing is hidden beyond the focused pane).
 local function shared_hidden(cx: WindowCx, settings: Settings, cache: Cache?): { string }?
 	local ok, panes = pcall(function(): any
@@ -2543,12 +2552,14 @@ local function shared_hidden(cx: WindowCx, settings: Settings, cache: Cache?): {
 			if not dock.seen then
 				return nil
 			end
-			local cached = false
-			if not dock.remote then
-				cached = build_model(settings, dock, cache).source ~= "status"
-			end
+			local model = build_model(settings, dock, cache)
+			local cached = not dock.remote and model.source ~= "status"
 			for id, text in dock.texts do
 				verdict[id] = verdict[id] ~= false and cached and own_fact(text)
+			end
+			if dock.omp_usage then
+				local id = dock.omp_usage :: string
+				verdict[id] = verdict[id] ~= false and #model.groups > 0
 			end
 		end
 	end

@@ -180,8 +180,9 @@ local function show_pane(cx: WindowCx, pane: number, settings: Settings, cache: 
 	set_warning(warning_of(model))
 	local hint = settings_hint(shortcut(cx))
 	local running = if pulse and tern.now() < pulse.until_ms then pulse.seq else 0
-	-- the facts the line redraws (with Other statuses off, only the extension's own: the rest stay in omp's bar)
-	local redrawn = data.redrawn_facts(dock, settings)
+	-- the facts the line redraws (with Other statuses off, only the extension's own: the rest stay in omp's bar), and
+	-- omp's own usage segment while the line shows numbers
+	local redrawn = data.redrawn_facts(dock, settings, model)
 	local hidden = table.concat(redrawn, "\n")
 	local key = table.concat({ model.signature, colors_key(settings), settings.backdrop, tostring(settings.card_rows), settings.pace, data.display_key(settings), hint, tostring(running), hidden, line_pane() }, "\n")
 	if key ~= sheet_key then

@@ -23,7 +23,8 @@ end
 
 -- The same dock as omp 19.2 draws it (Tern 0.9.36's surface read): ids from the `dock` root, `~N` marks on some
 -- segments, and the status line's own facts (hostname, session, time) before the statuses' `hook-N` ones.
-local function dock_tree_19(chip: string, facts: { string }): any
+-- `omp_usage`: the text of omp's own usage segment (omp 19.4.1's `full` and `nerd` presets), after them.
+local function dock_tree_19(chip: string, facts: { string }, omp_usage: string?): any
 	local base = "dock/composer/0/bar/extras~1"
 	local extras = { id = base, k = "status", p = { role = "omp.composer.extras", grow = 1, transparent = true }, c = {} :: { any } }
 	for _, seg in { { "hostname", "" }, { "session", "01a21aa0" }, { "time", "20:30:25" } } do
@@ -31,6 +32,9 @@ local function dock_tree_19(chip: string, facts: { string }): any
 	end
 	for i, text in facts do
 		table.insert(extras.c, { id = base .. "/hook-" .. tostring(i - 1), k = "seg", p = { role = "omp.composer.fact", spans = { { t = text } } } })
+	end
+	if omp_usage then
+		table.insert(extras.c, { id = base .. "/usage", k = "seg", p = { role = "omp.composer.fact", actions = { click = "status.usage" }, spans = { { t = omp_usage } } } })
 	end
 	local chip_node = {
 		id = "dock/composer/0/bar/model~1",
@@ -322,6 +326,24 @@ describe("status facts in omp's bar", function()
 		w:write_cache(F.doc(w.epoch_ms, { observed = w.epoch_ms - 31 * F.M }))
 		w:advance(6000)
 		eq(w.sheets["usage-facts"], "", "the status is the line's fallback again: shown")
+	end)
+
+	it("hides omp's own usage segment while the line shows numbers, and keeps it when the line has none", function()
+		local OMP_USAGE = "Max 20x · 7d 16% (1d 15h) · ✦ 1 exp 5d 3h"
+		local SEG = "[data-id=\"dock/composer/0/bar/extras~1/usage\"]"
+		local panes = { { pane = 1, kind = "agent", tab = 1, cwd = "C:\\work" }, { pane = 2, kind = "agent", tab = 1, cwd = "C:\\work" } }
+		local surfaces = { [1] = dock_tree_19("Opus 5.5", { CONTEXT, OTHER }, OMP_USAGE), [2] = dock_tree_19("Opus 5.5", { CONTEXT }, OMP_USAGE) }
+		local w = agent_window({ panes = panes, surfaces = surfaces })
+		w:write_cache(F.doc(NOW))
+		w:advance(6000)
+		ok(string.find(w.sheets.usage or "", SEG, 1, true) ~= nil, "hidden in the focused pane's bar")
+		ok(string.find(w.sheets["usage-facts"] or "", SEG, 1, true) ~= nil, "and in every agent pane's")
+		T.matches(line_text(w), "demo: other extension$", "its text is never read as another status")
+		-- 31 minutes on, with no usage status to fall back to, the line shows no numbers: omp's segment is the usage
+		w:write_cache(F.doc(w.epoch_ms, { observed = w.epoch_ms - 31 * F.M }))
+		w:advance(6000)
+		ok(string.find(w.sheets.usage or "", SEG, 1, true) == nil, "shown again in the focused pane")
+		ok(string.find(w.sheets["usage-facts"] or "", SEG, 1, true) == nil, "and in the others")
 	end)
 end)
 
