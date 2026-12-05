@@ -1194,7 +1194,10 @@ $HOST:hover {
 		0 8px 20px -12px light-dark(rgba(0, 0, 0, 0.28), rgba(0, 0, 0, 0.8)),
 		inset 0 1px 0 var(--glass-hi);
 }
-/* and comes up to full strength: the copy fades in over it, the capsule hiding the line beneath */
+/* and comes up to full strength: the copy shows over it at once, the capsule hiding the line beneath. Never faded
+   in: the target goes over the line the moment it's hovered, and a copy still fading in would leave the line all but
+   gone for a moment, every time the pointer comes back onto it. Hovered no more, the target drops under the line
+   again, so the copy fades out unseen */
 $HOST::before {
 	position: absolute;$HOVER_BOX
 	left: 6px;
@@ -1215,6 +1218,7 @@ $HOST::before {
 }
 $HOST:hover::before {
 	opacity: 1;
+	transition-duration: 0s;
 }
 ]==]
 
