@@ -61,6 +61,8 @@ local SPINE_ROOM_PX = ROOM_PX + SPINE_UNDER - 9
 -- the column, so its copy of the line lands on the line only with this right (at 12 it sat a px low, and the line
 -- jumped when hovered).
 local METER_ABOVE = 13
+-- Spine's padding over its composer column in Tern 0.9.45 (`.sf-chat-spine.sf-dock > .sf-col`), and while folded.
+local SPINE_PAD_TOP, SPINE_FOLDED_PAD_TOP = 12, 5
 -- A single line too wide for its box ends in three dots, in DOTS_PX it keeps free for them at its end.
 local DOTS_PX = 12
 -- The slack in a test of a box's width against a threshold (see `within`).
@@ -1565,6 +1567,19 @@ local function room_css(line: Line, settings: Settings): string
 		rule({ ".sf-dock " .. EDITOR }, room)
 		rule({ ".sf-dock.sf-chat-spine:not(.sf-tray-ctx) " .. EDITOR }, spine_room)
 		rule({ other_above({ ".sf-dock:not(.sf-chat-spine)" }) }, "margin-bottom: 12px;")
+	end
+	-- With attachments Tern puts its expand button in the chips row, which then (`:has(> .sf-expand)`) holds the
+	-- target, the first chip's end slot, in place of the column: it sat `--sp-side` further right and as much lower as
+	-- the row starts under the column's top (Tern's padding and the room above the input), on the attachment instead
+	-- of under the line. A `--sp-side` of its own of 0 and that much less top put it back. (Over the agents tray the
+	-- tray's cards come between too, and that height isn't known here.)
+	local slot = CHIPS .. ":has(> .sf-expand) > .sf-card:first-child > .sf-card-head > .sf-card-end:is(.sf-hidden, .sf-void)"
+	local input_room = if settings.place == "stack" then 0 else SPINE_ROOM_PX
+	for _, pad in { { dock = ":not(.sf-folded)", px = SPINE_PAD_TOP }, { dock = ".sf-folded", px = SPINE_FOLDED_PAD_TOP } } do
+		rule(
+			{ ".sf-dock.sf-chat-spine:not(.sf-tray-ctx)" .. pad.dock .. " " .. slot },
+			"--sp-side: 0px;\n\tmargin-top: " .. num(-(pad.px + input_room)) .. "px !important;"
+		)
 	end
 	return table.concat(rules, "\n")
 end
