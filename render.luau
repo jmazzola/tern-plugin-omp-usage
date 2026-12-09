@@ -1516,6 +1516,14 @@ local function room_css(line: Line, settings: Settings): string
 		{ ".sf-dock.sf-chat-spine " .. EDITOR .. "::after" },
 		"content: '';\n\tdisplay: block;\n\tposition: absolute;\n\tleft: -100vw;\n\ttop: -100vh;\n\twidth: 1px;\n\theight: 1px;\n\tpointer-events: none;"
 	)
+	-- Tern raises a picker anchored at the composer (omp's @ mentions) from those same bounds, so with the box it
+	-- opened a whole window above the composer, out of sight. While one is open the box reaches only over the line
+	-- (as far as its hover target, and the capsule's 1px more, and as much higher as Tern lifts the meter over its
+	-- agents tray): the picker opens right above the line, which stays whole under it.
+	rule(
+		{ ".tv:has(> .tv-layer .sf-picker.at-composer) .sf-dock.sf-chat-spine " .. EDITOR .. "::after" },
+		"top: calc(" .. num(-(METER_ABOVE + 1 + LIFT_PX + line_height(line) + 1)) .. "px - var(--sf-tray-lift, 0px));"
+	)
 	-- Over the tray, Tern's rule for the lifted meter sets its width to auto, which in Console (where the meter sits in
 	-- the column's flow) shrinks it to nothing: its labels fall on each other and the line, drawn across it, vanishes.
 	-- As wide as the tray's sides again, as in the other styles.
