@@ -158,8 +158,10 @@ local function plan_items(settings: Settings, providers: { Provider }): { PickIt
 	return items
 end
 
--- What Alerts do, for the menu and the panel.
-local ALERTS_DETAIL = "a toast at 25%, 10% and 0% left, and before a saved reset expires"
+-- What Alerts do, for the panel, and the same in short for the pickers, whose rows are a fixed width: Tern cuts a
+-- detail past about 400 px (`a toast … before a sav…`).
+local ALERTS_DETAIL = "a toast at 25%, 10% and 0% left, and 3 days, 1 day and 2 hours before a saved reset expires"
+local ALERTS_SHORT = "toasts at 25%, 10%, 0% left, and 3d, 1d, 2h before a saved reset expires"
 
 local function menu_items(settings: Settings, providers: { Provider }, keys: string?): { PickItem }
 	local details = mode_details(settings, providers)
@@ -239,7 +241,7 @@ local function menu_items(settings: Settings, providers: { Provider }, keys: str
 		end
 	end
 	table.insert(items, { label = "Widget bar gauge…", detail = "a click opens the " .. string.lower(opens) .. "; it warns while a window runs ahead of its pace", group = "Widget bar", pick = "usage-opens" })
-	table.insert(items, { label = "Alerts…", detail = if alerts.enabled() then "on: " .. ALERTS_DETAIL else "off", group = "Alerts", pick = "alerts" })
+	table.insert(items, { label = "Alerts…", detail = if alerts.enabled() then "on: " .. ALERTS_SHORT else "off", group = "Alerts", pick = "alerts" })
 	table.insert(items, { label = "Check for updates…", detail = "fetch the plugin's repository and offer what's new", group = "Updates", icon = "download", pick = "update" })
 	local every = update.interval()
 	table.insert(items, {
@@ -484,7 +486,7 @@ end
 local function open_alerts(cx: WindowCx)
 	local on = alerts.enabled()
 	local items: { PickItem } = {
-		{ label = "On", detail = ALERTS_DETAIL, current = on, on = true },
+		{ label = "On", detail = ALERTS_SHORT, current = on, on = true },
 		{ label = "Off", detail = "no toasts; the line and card still turn warning colors", current = not on, on = false },
 	}
 	cx:pick({ items = items, placeholder = "Toast when a window runs low?", icon = "gauge" })

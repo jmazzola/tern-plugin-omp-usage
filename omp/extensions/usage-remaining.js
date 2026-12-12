@@ -188,6 +188,16 @@ function windowOf(limit) {
   return id ? { key: id, label: id, ms: Infinity } : undefined;
 }
 
+// A limit whose window lasts no time isn't a limit: Codex's usage API has
+// started sending its second window with a length of 0 (omp names it `1h`,
+// with no reset time and nothing used), which would show as a full `1H`
+// window. A real window always comes with its length.
+function withoutTimelessWindows(report) {
+  if (!report || typeof report !== "object" || !Array.isArray(report.limits)) return report;
+  const limits = report.limits.filter((limit) => limit?.window?.durationMs !== 0);
+  return limits.length === report.limits.length ? report : { ...report, limits };
+}
+
 // Claude's windows that aren't running: omp leaves a window out of a report when Claude's usage API says null
 // for it, which it does for a window no request has started yet, and lists the shared ones it left out in
 // `metadata.inactiveSharedGates` (`["5h", "7d"]`). Right after a limit reset every window is like that, and a
@@ -1248,7 +1258,7 @@ function startNative(state, ctx) {
       if (data && Array.isArray(data.reports) && startedAt > n.fetchedAt) {
         const end = state.deps.now();
         // (an unread account's empty report stays empty: withIdleWindows is for a report omp sent)
-        const reports = [...data.reports.map(withIdleWindows), ...unreadReports(data)];
+        const reports = [...data.reports.map((r) => withIdleWindows(withoutTimelessWindows(r))), ...unreadReports(data)];
         for (const report of reports) {
           if (!report || typeof report !== "object") continue;
           const at = finite(report.fetchedAt);

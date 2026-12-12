@@ -418,3 +418,17 @@ test("the cache lists each line's windows with their numbers", async (t) => {
   assert.equal(cache.models["Opus 5.5"].observedAt, T0);
   assert.equal(cache.providers.anthropic.line, "Claude 5h ████░░░░ 45% left (2h) · 7d ███████░ 90% left (3d)");
 });
+
+test("a window omp reports with no length is left out", async (t) => {
+  const clock = createClock();
+  const omp = createOmp(clock);
+  // as omp 19.5 reports Codex's second window when Codex's API gives it a length of 0
+  const timeless = { id: "openai-codex:secondary", label: "1 hour", scope: { provider: "openai-codex", windowId: "1h", shared: true }, window: { id: "1h", label: "1 hour", durationMs: 0 }, amount: { unit: "percent", usedFraction: 0, remainingFraction: 1 } };
+  const report = { provider: "openai-codex", metadata: { email: "solo@example.com" }, limits: [limit("openai-codex", "7d", 7 * DAY, 0.99, T0 + 3 * DAY), timeless] };
+  omp.auto = (call) => call.reply({ reports: [report] });
+  const { file } = await cacheDir(t);
+  await createSession({ clock, omp, file, models: [OPUS] }).start();
+  const codex = readCache(file).providers["openai-codex"];
+  assert.deepEqual(codex.windows.map((w) => w.key), ["7d"]);
+  assert.doesNotMatch(codex.line, /1h/);
+});

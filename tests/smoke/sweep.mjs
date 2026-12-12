@@ -29,9 +29,12 @@ export const EDITOR_SEL = ".tn-pane.on .sf-col[data-role^='omp.editor']";
 
 // The overlay's extension, driven by ctl.json beside it: the usage status (status.txt), another extension's status
 // (`other`), a widget above the editor (`widget`: lines), omp's working message (`working`), a notification
-// (`notify`: [text, type], sent when it changes), a never-finishing background job for Tern's agents tray (`job`:
-// its label; registered straight with omp's job manager and watched, so no turn ever starts; omp 19.2.1's bundle),
-// and a beat (`beat`: ms) that keeps the headless window's plugin timers running.
+// (`notify`: [text, type], sent when it changes), never-finishing background jobs for the rows under omp's working
+// row (`job`: their label, `jobs`: how many; `ctx.startAsyncJob`, omp 19.4.9+, each reporting `jobOut` as its output,
+// done after `jobDone` ms when set), a never-finishing external subagent for Tern's agents tray and its chat
+// (`agent`: its name; `ctx.startAgent`), and a beat (`beat`: ms) that keeps the headless window's plugin timers
+// running. Without `jobDone` nothing they start finishes, so no result reaches the agent; `quit` ends them with the
+// session.
 const DEMO = `import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -54,24 +57,31 @@ export default function demoStatus(pi) {
       const working = want.working ?? "";
       if (working !== last.working) { last.working = working; try { ctx.ui.setWorkingMessage(working || undefined); } catch {} }
       if (want.job && !last.job) {
-        last.job = "starting";
-        import("B:/~BUN/root/chunks/packages/coding-agent/src/cli-zyfwkjsq.js").then((jm) => {
-          const mgr = jm.nh?.instance?.();
-          globalThis.__qaJobs = mgr;
-          const ids = [];
-          const run = () => (want.jobDone ? new Promise((done) => setTimeout(() => done("qa done"), Number(want.jobDone))) : new Promise(() => {}));
-          for (let i = 0; i < Number(want.jobs ?? 1); i += 1) ids.push(mgr.register("bash", String(want.job) + (i ? " " + i : ""), run, { ownerId: "Main" }));
-          mgr.watchJobs(ids);
+        const ids = [];
+        try {
+          for (let i = 0; i < Number(want.jobs ?? 1); i += 1) {
+            ids.push(ctx.startAsyncJob(String(want.job) + (i ? " " + i : ""), async (job) => {
+              let n = 0;
+              const tick = setInterval(() => { n += 1; void job.reportProgress(String(want.jobOut ?? "qa job output") + " " + n); }, 1000);
+              await new Promise((done) => {
+                job.signal.addEventListener("abort", done, { once: true });
+                if (want.jobDone) setTimeout(done, Number(want.jobDone));
+              });
+              clearInterval(tick);
+              return "qa job done";
+            }));
+          }
           last.job = ids.join(",");
-          const names = new Set();
-          for (let p = mgr; p && p !== Object.prototype; p = Object.getPrototypeOf(p)) for (const n of Object.getOwnPropertyNames(p)) names.add(n);
-          ctx.ui.setStatus("qa-job", "\\u25eb jobs " + last.job + " [" + [...names].join(" ") + "]");
-        }, (err) => ctx.ui.setStatus("qa-job", "\\u25eb job import failed: " + err)).catch((err) => ctx.ui.setStatus("qa-job", "\\u25eb job failed: " + err));
+        } catch (err) { last.job = "failed"; ctx.ui.setStatus("qa-job", "\\u25eb job failed: " + err); }
       }
-      if (want.cancel && last.job && last.job !== "starting" && !last.cancelled) {
-        last.cancelled = true;
-        const mgr = globalThis.__qaJobs;
-        for (const id of last.job.split(",")) { try { (mgr.cancel ?? mgr.kill ?? mgr.abort)?.call(mgr, id); } catch (err) { ctx.ui.setStatus("qa-cancel", "\\u25eb cancel failed: " + err); } }
+      if (want.agent && !last.agent) {
+        last.agent = "starting";
+        Promise.resolve(ctx.startAgent({ name: String(want.agent), agent: "qa", description: "QA subagent for the line", task: "Stay running." }, async (agent) => {
+          agent.setActivity("working on nothing");
+          agent.append({ role: "assistant", content: [{ type: "text", text: "Running." }], api: "qa", provider: "qa", model: "qa", usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, stopReason: "stop", timestamp: Date.now() });
+          await new Promise((done) => agent.signal.addEventListener("abort", done, { once: true }));
+          return "qa agent stopped";
+        })).then((started) => { last.agent = started.id; }, (err) => { last.agent = "failed"; ctx.ui.setStatus("qa-agent", "\\u25eb agent failed: " + err); });
       }
       const every = Number(want.beat ?? 0);
       if (every > 0 && Date.now() - beatAt >= every) { beatAt = Date.now(); beat += 1; ctx.ui.setStatus("qa-beat", "\\u25eb " + beat); }

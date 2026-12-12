@@ -442,7 +442,7 @@ end)
 tern.timer(300, tick)
 
 -- Settings, two ways: the panel (a canvas beside the focused pane: `omp Usage: Settings panel`,
--- Ctrl+Alt+U) and pickers (`omp Usage: Settings…`). Native quota details open from Shift+Alt+U,
+-- Ctrl+Alt+O) and pickers (`omp Usage: Settings…`). Native quota details open from Shift+Alt+U,
 -- `omp Usage: Quota details` or the panel's bottom bar. The gauge in Plugin segments opens either, as set.
 -- Both settings views store choices in `tern.kv` and redraw the line at once.
 

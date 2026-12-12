@@ -2974,10 +2974,11 @@ end
 
 -- The settings panel's action (the `panel` command) and its default shortcut; the quota details' action.
 local PANEL_ACTION = "plugin." .. tern.plugin.id .. ".panel"
-local PANEL_KEYS = "ctrl+alt+u"
+-- (Tern 0.9.53 took Ctrl+Alt+U, the panel's shortcut before 0.12.6, for its Peek next waiting.)
+local PANEL_KEYS = "ctrl+alt+o"
 local DETAILS_ACTION = "plugin." .. tern.plugin.id .. ".details"
 
--- A chord as the keymap spells it (`ctrl+alt+u`) for people (`Ctrl+Alt+U`); a sequence's steps are spaced.
+-- A chord as the keymap spells it (`ctrl+alt+o`) for people (`Ctrl+Alt+O`); a sequence's steps are spaced.
 local function chord_label(chord: string): string
 	local steps: { string } = {}
 	for step in string.gmatch(chord, "[^>]+") do

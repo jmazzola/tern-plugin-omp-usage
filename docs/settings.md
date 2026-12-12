@@ -2,7 +2,8 @@
 
 Open the panel with:
 
-- Ctrl+Alt+U (rebind `plugin.omp-usage.panel`)
+- Ctrl+Alt+O (rebind `plugin.omp-usage.panel`; before 0.12.6 it was Ctrl+Alt+U, which Tern 0.9.53 took for **Peek
+  next waiting**)
 - the gauge in the widget bar, unless you set it to open the quota details instead (**Widget bar** below)
 - **Settings** in the quota details
 - **omp Usage: Settings panel** in the palette
@@ -28,7 +29,7 @@ Their accounts show up under Providers like omp's own.
 
 Further down, the Widget bar and Alerts sections, here with alerts on:
 
-<img src="images/settings-alerts.png" alt="The settings panel's Widget bar section, which says its Plugin segments widget shows a gauge, and a warning like Claude 1.4× pace while a window in the focused omp pane runs ahead, and where a click opens the Settings panel (picked) or the Quota details; and its Alerts section with Toast when a window runs low switched On and what it toasts" width="605">
+<img src="images/settings-alerts.png" alt="The settings panel's Widget bar section, which says its Plugin segments widget shows a gauge, and a warning like Claude 1.4× pace while a window in the focused omp pane runs ahead, and where a click opens the Settings panel (picked) or the Quota details; and its Alerts section with Toast when a window runs low switched On: a toast at 25%, 10% and 0% left, and 3 days, 1 day and 2 hours before a saved reset expires, each once until the window resets, in only one Tern window" width="605">
 
 Prefer the keyboard? **omp Usage: Settings…** in the palette has all the same options as menus. **Plans…** and
 **Reorder providers…** only show when there's something to pick or reorder.

@@ -29,9 +29,10 @@
 | A provider's card says "Usage unavailable: the provider refused omp's sign-in" or "Turned off in omp" | omp can't read that account's usage, or turned the account off. Log in to it again with `/login` in omp; `omp usage` says the same |
 | omp's own usage segment left omp's bar | omp Usage hides it while the line shows numbers, since the line says the same. It's back whenever the line has none |
 | No pace in the card | With **Show pace** on **When ahead**, a window under 1.1× has nothing to say: pick **Always** to see every window's pace. Either way there's none in the first tenth of a window, once it's used up, or when omp gives no length or reset time for it. Or **Show pace** is **Off** |
-| No alert toasts | Alerts are off by default (**Alerts** in the panel). They toast only crossings, not what was already low when you turned them on, and only numbers less than 30 minutes old |
+| No alert toasts | Alerts are off by default (**Alerts** in the panel). They toast only crossings, not what was already low when you turned them on (a saved reset within 3 days of expiring is still said), and only numbers less than 30 minutes old |
 | Clicking the line does nothing | That's expected: Tern doesn't give plugins clicks on omp's composer. Use the shortcuts, or the gauge in the widget bar |
-| Alt+Shift+U or Ctrl+Alt+U does nothing | Another binding took it. Bind `plugin.omp-usage.details` or `plugin.omp-usage.panel` to something else |
+| Alt+Shift+U or Ctrl+Alt+O does nothing | Another binding took it. Bind `plugin.omp-usage.details` or `plugin.omp-usage.panel` to something else |
+| Ctrl+Alt+U brings up a waiting pane instead of the settings | Tern 0.9.53 took Ctrl+Alt+U for **Peek next waiting**. Update to 0.12.6 or later: the panel is on Ctrl+Alt+O |
 | Esc doesn't close the quota details or the update card | Tern's footer under them says `press esc to close`, but Tern passes no keys to a plugin's view and keeps Esc for itself, so the plugin can't act on it. Click outside, use **Close** or **Not Now**, or press Ctrl+Shift+W (Tern's **Close block**, or whatever you bound `close_pane` to) |
 | No update pill, or no gauge | Add the **Plugin segments** widget to Tern's widget bar (palette › Edit widgets…), or use the panel's Updates section. Checks might also be Off. The gauge only shows while an omp pane has focus |
 | The gauge in the widget bar never warns | It only warns while a window in the focused omp pane is at 1.1× its [pace](the-line.md#pace) or more, and never while **Show pace** is Off |

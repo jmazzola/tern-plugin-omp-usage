@@ -2380,11 +2380,11 @@ end
 
 -- What alerts could be raised now, from every provider and account in the cache whose numbers aren't too old
 -- (shown or not): each window that hasn't reset yet (`window`: its share left, alerts.luau decides how low is worth
--- a toast) and each saved reset expiring within a day. A window's `id` (`<provider>/<label>`) is the same in every
+-- a toast) and each saved reset expiring within 3 days. A window's `id` (`<provider>/<label>`) is the same in every
 -- period: its `resets_at` (`stated` when the cache says it, else a countdown's estimate) tells periods apart, so a
 -- reset time stated a second off from one fetch to the next is still the same period. A saved reset's id
 -- (`<provider>/<window>@<expiry>`) is its own. Either way the caller can claim each once.
-local SAVED_RESET_ALERT_MS = 24 * 3600 * 1000
+local SAVED_RESET_ALERT_MS = 3 * 24 * 3600 * 1000 -- alerts.luau's first saved-reset toast
 export type AlertCandidate = {
 	id: string,
 	provider_label: string,

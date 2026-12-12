@@ -128,12 +128,12 @@ scenarios.panel = async () => {
   profile.writeCache(await build("multi"));
   kvReset();
   await sleep(3000);
-  serve.ctl("key", "ctrl+alt+u");
+  serve.ctl("key", "Meta+Alt+o"); // Ctrl+Alt+O, as a headless serve takes Ctrl (see closeCanvas)
   const byKey = await waitFor(() => canvasText(/Display|Card height/), 6_000, 300);
   const text = byKey ?? (await openPanel());
   await sleep(1500);
   const problems = [];
-  if (!byKey) problems.push("Ctrl+Alt+U didn't open the panel headless (the palette did)");
+  if (!byKey) problems.push("Ctrl+Alt+O didn't open the panel headless (the palette did)");
   if (!text) problems.push("the settings panel didn't open from the palette either");
   // the line stays drawn in the agent pane beside the focused panel (its composer folds, so it has no hover target)
   const sheet = profile.view().css;

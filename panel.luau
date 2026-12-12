@@ -1,5 +1,5 @@
 --!strict
--- omp Usage's settings panel (`omp Usage: Settings panel`, Ctrl+Alt+U, or Settings in the quota details).
+-- omp Usage's settings panel (`omp Usage: Settings panel`, Ctrl+Alt+O, or Settings in the quota details).
 local data = require("./data")
 local render = require("./render")
 local pickers = require("./pickers")

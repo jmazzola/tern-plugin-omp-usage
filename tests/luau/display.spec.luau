@@ -348,14 +348,14 @@ describe("Display, shares left or used", function()
 	it("keeps the hover card inside its pane: capped at the target's room, its text shrinking to fit", function()
 		local _, data, render = setup()
 		local line, model, settings = drawn(data, render, nil)
-		local sheet = render.sheet(model, settings, nil, "details Alt+Shift+U · settings Ctrl+Alt+U")
+		local sheet = render.sheet(model, settings, nil, "details Alt+Shift+U · settings Ctrl+Alt+O")
 		ok(has(sheet, "\n\tmax-width: calc(100% + 12px);\n\toverflow: hidden;\n\ttext-fit: shrink consistent;"), "a line longer than its card: the target is as wide as the pane's room when that is less")
 		ok(has(sheet, "\twidth: min(624px, calc(100% - 32px));"), "(its target, as before)")
 		-- a line shorter than its card: in a pane too narrow for the card its target takes the room, so the card can tell
 		local _, data2, render2 = setup({ ["omp-usage.style"] = "compact", ["omp-usage.line-parts"] = { provider = false, reset = false, saved = false } })
 		local short_line, model2, settings2 = drawn(data2, render2, nil)
 		eq(plain(short_line.text), "5H 62% · 7D 41% · FABLE 7D 83%")
-		local sheet2 = render2.sheet(model2, settings2, nil, "details Alt+Shift+U · settings Ctrl+Alt+U")
+		local sheet2 = render2.sheet(model2, settings2, nil, "details Alt+Shift+U · settings Ctrl+Alt+O")
 		ok(
 			has(sheet2, "\twidth: calc(min(max(192px, clamp(0px, calc((282.35px - calc(100% - 32px)) * 100000), 282.35px)), calc(100% - 32px)) - clamp(0px, calc((1px - max(calc(100% - 32px) - 192px, 192px - calc(100% - 32px))) * 1000), 2px));"),
 			"the target: its line's width, or the room in a pane with less than the card needs"

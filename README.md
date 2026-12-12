@@ -14,7 +14,7 @@ Your omp usage limits, right above the omp composer's context bar in [Tern](http
 
 2. **Restart your omp sessions** when the toast says it's installed.
 3. Click into an omp pane. Within a few seconds the line shows above the context bar (`2% ──── 1M`). Hover it for
-   the card, press Alt+Shift+U for the quota details and Ctrl+Alt+U for the settings.
+   the card, press Alt+Shift+U for the quota details and Ctrl+Alt+O for the settings.
 
 You need Tern with plugins on, and omp signed in to an account with limits (`omp usage` should list them) or an
 [external quota source](docs/quota-sources.md). [Install](docs/install.md) has the details and what to do when it
@@ -46,12 +46,12 @@ looking while you work: above the composer, every time you glance down, without 
 - [a hover card that fits](docs/settings.md): you set how many rows it can take, and past that, accounts sum up
   instead of running off the screen
 - [quota details](docs/quota-details.md) (Alt+Shift+U): every account and window in full, in a view of its own
-- [a settings panel](docs/settings.md) (Ctrl+Alt+U) for all of the above, each provider's windows and colors, and
+- [a settings panel](docs/settings.md) (Ctrl+Alt+O) for all of the above, each provider's windows and colors, and
   each account's plan (`Ultra`, `Pro 200`)
 - [the widget bar](docs/widget-bar-and-alerts.md#widget-bar): a gauge that stays quiet until a window in the focused
   omp pane runs ahead of its pace, then warns (`Claude 1.4× pace`)
 - [alerts](docs/widget-bar-and-alerts.md#alerts), if you turn them on: one toast when a window falls to 25%, 10% or
-  0% left, and before a saved reset expires
+  0% left, and 3 days, 1 day and 2 hours before a saved reset expires
 - [CLIProxyAPI and CPA Usage Keeper](docs/quota-sources.md), if you use them: their accounts next to omp's own, and
   from Keeper, the tokens and API-equivalent cost each window has used and roughly what's left
 - [the same numbers in every pane](docs/the-line.md), even though every omp session checks usage on its own clock,

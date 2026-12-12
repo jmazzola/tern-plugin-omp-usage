@@ -1,9 +1,11 @@
 --!strict
 -- Alerts, opt-in (off until switched on in the settings panel or `omp Usage: Settings…`): a toast when a window
--- falls to 25%, 10% or nothing left, once per window, threshold and reset period, and one when a saved reset is
--- about to expire. Every Tern window runs this, so what each event has toasted is kept in `tern.kv`, which every
--- window shares, and only the window whose claim sticks toasts (as update.luau's automatic check claims its run).
--- Switching alerts on marks what is low already as said: alerts are about crossings, not a list of what is low.
+-- falls to 25%, 10% or nothing left, once per window, threshold and reset period, and as a saved reset's expiry
+-- comes near: 3 days, 1 day and 2 hours before it. Every Tern window runs this, so what each event has toasted is
+-- kept in `tern.kv`, which every window shares, and only the window whose claim sticks toasts (as update.luau's
+-- automatic check claims its run).
+-- Switching alerts on marks what is low already as said: alerts are about crossings, not a list of what is low. Saved
+-- resets are the exception: one already within 3 days of expiring toasts at the check after the one that marks.
 local data = require("./data")
 
 local store = data.store
@@ -18,7 +20,9 @@ local KV_CLAIM = "omp-usage.alerts-claim" -- the window that toasts what is due 
 local POLL_MS = 15000
 local CLAIM_SETTLE_MS = 2000 -- long enough for every window checking with this one to write its claim
 local KEEP_S = 40 * 86400 -- an event older than every window's period is forgotten
-local EXPIRY_NOTICE_MS = 24 * 3600 * 1000 -- a saved reset's toast comes within its last day
+-- A saved reset's toasts, like a window's thresholds: at 3 days, 1 day and 2 hours before it expires (data.luau's
+-- SAVED_RESET_ALERT_MS lists it from the first)
+local EXPIRY_NOTICE_MS = { 3 * 24 * 3600 * 1000, 24 * 3600 * 1000, 2 * 3600 * 1000 }
 local WARN_EVERY_MS = 60000
 -- How far a window's reset time can move and still be the same period: omp states some resets from a countdown at
 -- fetch time, so the same reset comes a second or so apart from one fetch to the next (and a countdown's estimate,
@@ -48,12 +52,21 @@ local function set_enabled(on: boolean)
 	store.set(data.KV_ALERTS, on)
 end
 
--- How far a candidate has gone: 1 at 25% or less, 2 at 10% or less, 3 with nothing left; a saved reset within its
--- last day is 1. 0: nothing to say.
+-- How far a candidate has gone: 1 at 25% or less, 2 at 10% or less, 3 with nothing left; a saved reset within 3
+-- days, 1 day, 2 hours of expiring is 1, 2, 3. 0: nothing to say.
 local function level_of(candidate: Candidate, now: number): number
 	if candidate.kind == "saved_reset_expiring" then
 		local at = candidate.expires_at
-		return if at and at > now and at - now <= EXPIRY_NOTICE_MS then 1 else 0
+		if at == nil or at <= now then
+			return 0
+		end
+		local level = 0
+		for i, within in EXPIRY_NOTICE_MS do
+			if at - now <= within then
+				level = i
+			end
+		end
+		return level
 	elseif candidate.kind ~= "window" then
 		return 0
 	end
@@ -123,19 +136,48 @@ local function back_text(resets_at: number?, now: number): string?
 	return "Resets in " .. span_to(resets_at :: number, now) .. (if at then ", at " .. at else "")
 end
 
+-- How a due event toasts: an error at 10% left or less, used up, or a saved reset in its last 2 hours.
+local function toast_level(item: Due): ToastLevel
+	local red = if item.candidate.kind == "saved_reset_expiring" then 3 else 2
+	return if item.level >= red then "error" else "info"
+end
+
+-- Whether `a` is said before `b` in a toast: the more severe first (an error before information, then the further
+-- threshold), then the more urgent (a window, which is low now, before a saved reset; the lower share; the sooner
+-- expiry). The first sets the toast's level, so nothing is said more mildly than it would be on its own.
+local function sooner(a: Due, b: Due): boolean
+	local ea, eb = toast_level(a) == "error", toast_level(b) == "error"
+	if ea ~= eb then
+		return ea
+	elseif a.level ~= b.level then
+		return a.level > b.level
+	end
+	local ca, cb = a.candidate, b.candidate
+	local wa, wb = ca.kind == "window", cb.kind == "window"
+	if wa ~= wb then
+		return wa
+	elseif wa and ca.remaining ~= cb.remaining then
+		return ca.remaining < cb.remaining
+	elseif not wa and ca.expires_at ~= cb.expires_at then
+		return (ca.expires_at or 0) < (cb.expires_at or 0)
+	end
+	return ca.id < cb.id
+end
+
 -- A due event as a toast's level, headline and second line: `Claude 5h is down to 9% left` / `Resets in 2h 11m, at
 -- 3:41 AM`; `Claude 5h is used up`; `Your saved Claude 7d reset expires in 5h` / `Use it before 6:32 AM`.
 local function says(item: Due, now: number): (ToastLevel, string, string?)
 	local c = item.candidate
 	local name = c.provider_label .. " " .. c.label
+	local level = toast_level(item)
 	if c.kind == "saved_reset_expiring" then
 		local at = c.expires_at or now
 		local clock = data.clock_of(at, true)
-		return "info", "Your saved " .. name .. " reset expires in " .. span_to(at, now), if clock then "Use it before " .. clock else nil
+		return level, "Your saved " .. name .. " reset expires in " .. span_to(at, now), if clock then "Use it before " .. clock else nil
 	elseif item.level >= 3 then
-		return "error", name .. " is used up", back_text(c.resets_at, now)
+		return level, name .. " is used up", back_text(c.resets_at, now)
 	end
-	return if item.level >= 2 then "error" else "info", name .. " is down to " .. data.share_text(c.remaining) .. " left", back_text(c.resets_at, now)
+	return level, name .. " is down to " .. data.share_text(c.remaining) .. " left", back_text(c.resets_at, now)
 end
 
 -- How a further event reads after the first: `Claude 7d 24% left`, `Claude 5h used up`, `saved Claude 7d reset`.
@@ -164,7 +206,7 @@ local function remember(seen: Seen, list: { Due })
 end
 
 -- Toasts what this window claimed, if its claim stuck. Events due together make one toast (toasts shown back to
--- back can replace each other): the most pressing first, the others under it.
+-- back can replace each other): the most severe and urgent first, setting the toast's level, the others under it.
 local function deliver(cx: WindowCx, claim: string)
 	if store.get(KV_CLAIM) ~= claim or not enabled() then
 		return
@@ -176,11 +218,7 @@ local function deliver(cx: WindowCx, claim: string)
 		return
 	end
 	remember(seen, list)
-	table.sort(list, function(a: Due, b: Due): boolean
-		local ka = if a.candidate.kind == "window" then a.level else 0
-		local kb = if b.candidate.kind == "window" then b.level else 0
-		return if ka ~= kb then ka > kb else a.candidate.remaining < b.candidate.remaining
-	end)
+	table.sort(list, sooner)
 	local level: ToastLevel, text: string, sub: string? = says(list[1], now)
 	if #list > 1 then
 		local rest: { string } = {}

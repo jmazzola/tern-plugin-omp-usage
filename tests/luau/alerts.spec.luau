@@ -96,6 +96,77 @@ describe("alerts", function()
 		T.matches(w.toasts[1].sub, "Also Claude 7d 20%% left$", "the others under it")
 	end)
 
+	it("say a saved reset expires 3 days, 1 day and 2 hours before it does, once each", function()
+		local kv = H.kv_store({ [KV_ALERTS] = true })
+		local w = window(kv)
+		local expires = NOW + 4 * 24 * F.H
+		-- the clock jumps to `before` the expiry; the cache is fetched again then, so its numbers stay fresh
+		local function at(before: number)
+			w.epoch_ms = expires - before
+			w:write_cache(F.doc(w.epoch_ms, { resets = { { expiresAt = expires, count = 1, window = "7d" } } }))
+			w:advance(20000)
+		end
+		at(3 * 24 * F.H + 10 * F.M)
+		eq(#w.toasts, 0, "more than 3 days out: quiet")
+		at(3 * 24 * F.H - 10 * F.M)
+		eq(#w.toasts, 1, "within 3 days")
+		T.matches(w.toasts[1].text, "^Your saved Claude 7d reset expires in 2d 23h$", "3 days")
+		eq(w.toasts[1].level, "info", "3 days: info")
+		at(2 * 24 * F.H)
+		eq(#w.toasts, 1, "nothing new between thresholds")
+		at(24 * F.H - 10 * F.M)
+		eq(#w.toasts, 2, "within a day")
+		eq(w.toasts[2].level, "info", "1 day: info")
+		at(2 * F.H - 10 * F.M)
+		eq(#w.toasts, 3, "within 2 hours")
+		T.matches(w.toasts[3].text, "^Your saved Claude 7d reset expires in 1h 50m$", "2 hours")
+		eq(w.toasts[3].level, "error", "2 hours: an error toast, like a window at 10%")
+		at(30 * F.M)
+		eq(#w.toasts, 3, "said once each")
+	end)
+
+	it("switched on, still say a saved reset within 3 days, while marking what's low already", function()
+		local kv = H.kv_store()
+		local w, alerts = window(kv)
+		local claude = F.claude(NOW, { r5 = 0.2 })
+		w:write_cache(F.doc(NOW, { claude = claude, resets = { { expiresAt = NOW + 48 * F.M, count = 1, window = "7d" } } }))
+		alerts.set_enabled(true)
+		w:advance(40000)
+		eq(#w.toasts, 1, "one toast")
+		eq(w.toasts[1].level, "error", "the reset, red")
+		T.matches(w.toasts[1].text, "^Your saved Claude 7d reset expires in 4%dm$", "the reset")
+		T.matches(w.toasts[1].sub, "^Use it before [^.]*$", "not the 20% window, marked when switched on")
+		w:advance(60000)
+		eq(#w.toasts, 1, "said once")
+	end)
+
+	it("lead with the most severe event, then the most urgent, so an expiry in 1h is never said as information", function()
+		local kv = H.kv_store({ [KV_ALERTS] = true })
+		local w = window(kv)
+		local claude = F.claude(NOW, { r7 = 0.2 })
+		w:write_cache(F.doc(NOW, {
+			claude = claude,
+			resets = {
+				{ expiresAt = NOW + 60 * F.H, count = 1, window = "7d" },
+				{ expiresAt = NOW + F.H, count = 1, window = "7d" },
+			},
+		}))
+		w:advance(20000)
+		eq(#w.toasts, 1, "one toast")
+		eq({ w.toasts[1].level, w.toasts[1].text }, { "error", "Your saved Claude 7d reset expires in 1h" }, "the 1h reset first, red")
+		T.matches(w.toasts[1].sub, "%. Also Claude 7d 20%% left, saved Claude 7d reset expiring$", "the others under it")
+	end)
+
+	it("lead with a window at 10% over a saved reset a day out, and keep the toast red", function()
+		local kv = H.kv_store({ [KV_ALERTS] = true })
+		local w = window(kv)
+		local claude = F.claude(NOW, { r5 = 0.09 })
+		w:write_cache(F.doc(NOW, { claude = claude, resets = { { expiresAt = NOW + 20 * F.H, count = 1, window = "7d" } } }))
+		w:advance(20000)
+		eq({ w.toasts[1].level, w.toasts[1].text }, { "error", "Claude 5h is down to 9% left" })
+		T.matches(w.toasts[1].sub, "%. Also saved Claude 7d reset expiring$", "the reset under it")
+	end)
+
 	it("say when a saved reset expires within a day", function()
 		local kv = H.kv_store({ [KV_ALERTS] = true })
 		local w = window(kv)

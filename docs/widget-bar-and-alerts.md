@@ -24,11 +24,15 @@ widgets…**), and the gauge shows there while an omp pane has focus.
 ## Alerts
 
 Off until you turn them on: **Alerts** in the panel, or **omp Usage: Settings… › Alerts…**. Then a toast says when a
-window falls to 25%, 10% or 0% left, once for each in a reset period, and when a saved reset expires within a day:
+window falls to 25%, 10% or 0% left, once for each in a reset period, and as a saved reset's expiry comes near: 3 days,
+1 day and 2 hours before it expires, once each (the last one red, like a window at 10%):
 
 <img src="images/toast-alert.png" alt="The error toast Claude Fable 7d is used up, Resets in 2h 14m, at 5:42 AM" width="454">
 
-- Turning them on doesn't toast what's already low, only what crosses a threshold from then on.
-- One toast for each, however many Tern windows are open. Several at once share a toast (`Also Claude 7d 24% left`).
+- Turning them on doesn't toast what's already low, only what crosses a threshold from then on. Saved resets are
+  the exception: one already within 3 days of expiring is still said, about half a minute after you turn them on.
+- One toast for each, however many Tern windows are open. Several at once share a toast, the most pressing first:
+  anything red leads (and makes the toast red), then the further threshold, the lower share or the sooner expiry
+  (`Also Claude 7d 24% left`).
 - They watch every provider and account omp Usage has numbers for, shown on the line or not, as long as the numbers
   are less than 30 minutes old.

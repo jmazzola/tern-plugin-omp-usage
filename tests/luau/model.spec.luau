@@ -417,12 +417,12 @@ describe("alert_candidates", function()
 		eq(by_id(list, "anthropic/7d").remaining, 0.41, "7d")
 	end)
 
-	it("lists a saved reset expiring within a day, not one further off or gone", function()
+	it("lists a saved reset expiring within 3 days, not one further off or gone", function()
 		local now = NOW
 		local data = setup(F.doc(now, {
 			resets = {
 				{ expiresAt = now + 5 * F.H, count = 1, window = "7d" },
-				{ expiresAt = now + 25 * F.H, count = 1, window = "7d" },
+				{ expiresAt = now + 73 * F.H, count = 1, window = "7d" },
 				{ expiresAt = now - F.H, count = 1, window = "7d" },
 			},
 		}))
