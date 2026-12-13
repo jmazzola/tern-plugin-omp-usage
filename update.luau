@@ -79,8 +79,9 @@ local FIRST_CHECK_MS = 20 * 1000 -- after a load, past Tern's own startup work
 local CLAIM_SETTLE_MS = 2000 -- long enough for every window ticking with this one to write its claim
 local TICK_MS = 60 * 60 * 1000 -- how often each window looks whether a check is due: the shortest interval
 local BADGE_POLL_MS = 10 * 1000 -- how soon a window shows (or drops) the status button another window decided
-local CARD_COMMITS = 100 -- commits the update card shows in full
-local BODY_MAX = 4000 -- characters of one commit's message body the card shows
+-- Bytes of commit notes the update card takes. Commits are shown whole, newest first, and the newest always: the
+-- ones past this are named in a link to the rest instead, so a card is never cut mid-message (or mid-character).
+local CARD_TEXT_MAX = 256 * 1024
 local RELOAD_FALLBACK_MS = 5000 -- after an update, how long Tern's folder watch gets to reload the plugin
 local APPLY_WAIT_MS = 1500 -- before an update lands, for every window's once-a-second poll to see it coming
 local APPLYING_STALE_S = 60 -- an announced update that never reloaded this window stops counting
@@ -1180,21 +1181,25 @@ local function unwrap(body: string): string
 	return table.concat(out, "\n")
 end
 
--- Every new commit, newest first: its subject, hash, age, author and web link, then its message.
+-- Every new commit, newest first: its subject, hash, age, author and web link, then its message in full, until
+-- CARD_TEXT_MAX; the commits past it, or that the log didn't list, are counted in a link to the rest.
 local function commits_md(offer: Offer): string
 	local parts: { string } = {}
+	local size = 0
 	for _, commit in offer.commits do
 		local meta = "`" .. commit.short .. "` · " .. md_escape(commit.when) .. " · " .. md_escape(commit.author)
 		if offer.web then
 			meta ..= " · [on the web](" .. offer.web .. "/commit/" .. commit.sha .. ")"
 		end
 		local body = unwrap(commit.body)
-		if #body > BODY_MAX then
-			body = string.sub(body, 1, BODY_MAX) .. "…"
+		local part = "### " .. md_escape(commit.subject) .. "\n\n" .. meta .. (if body ~= "" then "\n\n" .. body else "")
+		if #parts > 0 and size + #part > CARD_TEXT_MAX then
+			break
 		end
-		table.insert(parts, "### " .. md_escape(commit.subject) .. "\n\n" .. meta .. (if body ~= "" then "\n\n" .. body else ""))
+		size += #part
+		table.insert(parts, part)
 	end
-	local rest = offer.behind - #offer.commits
+	local rest = offer.behind - #parts
 	local compare = if offer.web then offer.web .. "/compare/" .. offer.head .. "..." .. offer.tip else nil
 	if rest > 0 then
 		local more = "…and " .. plural(rest, "earlier commit")
@@ -1445,8 +1450,6 @@ function M.check(cx: WindowCx, manual: boolean)
 					local log_args = {
 						"log",
 						"--first-parent",
-						"-n",
-						tostring(CARD_COMMITS),
 						"--format=%H%x1f%h%x1f%cr%x1f%an%x1f%s%x1f%b%x1e",
 						src.head .. ".." .. src.tip,
 					}

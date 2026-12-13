@@ -145,14 +145,14 @@ aren't shown. With the default `maxAgeSeconds` of 600, a source's quota goes sta
 
 | Information | How it shows |
 | --- | --- |
-| Share left, scopes and reset times | Meters on the line, the card and the details, including separate model/group windows. A missing share never becomes 0% or 100% |
+| Share left, scopes and reset times | Meters on the line, the card and the details, including separate model/group windows. A missing share never becomes 0% or 100%. A window the source says lasts no time (Codex sends its unused second window with a length of 0) isn't a window and doesn't show. When CPA's primary or secondary window comes without a length, it still shows on the line and the card, under the name the source gives it (`primary`), also in a pane whose numbers come from omp's status alone (an SSH or WSL pane, or a cache gone stale). Keeper's windows of unknown length show in the quota details only |
 | Reported amounts | Remaining/used/limit in the details, with whatever unit and currency the source gives. Credits aren't relabeled as tokens |
 | Observed usage | The tokens and API-equivalent cost a window has used, for that exact account and window. Keeper can work it out from the requests it recorded and its price catalog |
 | Estimated remaining | `tokens used × share left ÷ share used`, only for windows with usage and a share used above 0%. In the card (tokens and value) and the details |
 | API-equivalent value | Paired with observed cost, in the same currency. It's not cash, a subscription price, or a spending allowance |
 | Stale, missing or rolled-over data | Notes and the observation time. Stale data gets no meters or estimates, and missing numbers are left out, never shown as 0. Combined, an account without current numbers is left out of the averages, a note names it (`9 of 10 accounts · no current numbers for bob`), and its source's stale or error note still shows under its name |
 | Allowed / limit reached | Shown wherever the source says so, even without a share |
-| Saved resets | Codex credits and Claude grants, where the source gives them, read-only |
+| Saved resets | Codex credits and Claude grants, where the source gives them, read-only: their count and soonest expiry on the account's weekly window. Without a weekly window, the details say the count (`Reported saved reset credits: 2`). A grant that clears several windows counts once, on the general one |
 | Provider and plugin summaries | Labeled, with units, in the details. No made-up percentage without a limit to divide by |
 | Request history and billing | Not here. Use CPA's or Keeper's own pages. omp Usage collects no history and makes no extra requests |
 
@@ -164,8 +164,9 @@ Estimates assume you keep using the account the same way you have been. Differen
 weights, requests Keeper missed and rounded shares all make them less accurate, and with no usage or a share used of
 0%, there's no estimate at all.
 
-All and Selected providers show every window a source reports, even for models omp doesn't list. Current model
-applies a window's scope to the model id, and `modelMappings` only picks the pool.
+All and Selected providers show every window a source reports, even for models omp doesn't list, except Keeper's
+windows of unknown length, which only the quota details show. Current model applies a window's scope to the model id,
+and `modelMappings` only picks the pool.
 
 ## Troubleshooting
 

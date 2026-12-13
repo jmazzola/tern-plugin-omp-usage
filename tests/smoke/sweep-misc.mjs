@@ -91,7 +91,8 @@ scenarios.details = async () => {
     ["single-left", "single", {}, (t) => /62% left/.test(t)],
     ["single-used", "single", { "omp-usage.metric": "used" }, (t) => /38% used/.test(t)],
     ["multi-only-bob", "multi", { "omp-usage.account": { anthropic: "bob" } }, (t) => /bob/.test(t)],
-    ["multi-hidden-5h", "multi", { "omp-usage.hidden": { anthropic: ["5h"] } }, (t) => /Weekly/.test(t)],
+    // hidden windows are keyed by account where a provider has several (`alice 5h`)
+    ["multi-hidden-5h", "multi", { "omp-usage.hidden": { anthropic: ["alice 5h", "bob 5h", "carol 5h"] } }, (t) => /Weekly/.test(t)],
     ["sources-all", "sources", { "omp-usage.mode": "all" }, (t) => /dashboard/.test(t)],
     // D7: the stale Keeper account says so in the details (and the card, checked in the data plan)
     ["keeper-stale-bob", "sources", { "omp-usage.mode": "selected", "omp-usage.selected": ["keeper:dashboard:anthropic"] }, (t) => /bob[\s\S]*stale/i.test(t)],
@@ -101,7 +102,8 @@ scenarios.details = async () => {
     kvReset();
     profile.writeKv(kv);
     profile.writeCache(await build(cache, Date.now(), age));
-    await sleep(4000);
+    // the line takes 2–4s to redraw from a new cache
+    await sleep(6000);
     const v = profile.view();
     serve.ctl("key", "shift+alt+u");
     const text = await waitFor(() => canvasText(/usage|window|left|used/i), 15_000, 300);
@@ -112,7 +114,8 @@ scenarios.details = async () => {
       // every share on the line is in the details too
       const missing = nums(v.line).filter((n) => !nums(text).includes(n));
       if (missing.length) problems.push(`line shares ${JSON.stringify(missing)} not in the details`);
-      if (kv["omp-usage.account"]?.anthropic === "bob" && /alice|carol/.test(text)) problems.push("details show accounts the line leaves out (only bob picked)");
+      // a picked account in full, the others a summary row each, as the card (the text joins each element's with its
+      // parent's, so it can't count windows: the shot shows them)
       if (kv["omp-usage.hidden"] && /5-hour|5h window/i.test(text)) problems.push("details show a hidden window");
     }
     const png = shot(`details-${name}`, null);
@@ -211,8 +214,9 @@ scenarios.light = async () => {
 
 // What a pair of 2x shots (at rest, hovered) show of the line and its card, measured in CSS px: where the three dots
 // that end a cut line are (2px squares 1px apart on rows 9-10 of the line's 13px box, whose top is 1px under the
-// target's, with nothing right above them, unlike a letter), and the box of what the hover added above the target:
-// the card. A pseudo-element's text and box aren't in `ctl tree`, so the pixels are the measure.
+// target's, with nothing right above them, unlike a letter), and the box of what the hover added outside the target's
+// own rows (the line's highlight copy changes those): the card, above the line, or, taller than the room there, down
+// over it from under the pane's top. A pseudo-element's text and box aren't in `ctl tree`, so the pixels are the measure.
 const MEASURE = `
 import sys, json
 from PIL import Image, ImageChops
@@ -241,7 +245,13 @@ def dots(im):
             return round(hx + s / 2, 1)
     return None
 diff = ImageChops.difference(a, b).convert("L").point(lambda v: 255 if v > 24 else 0)
-box = diff.crop((0, 0, diff.size[0], max(1, int((hy - 2) * 2)))).getbbox()
+# the line's own rows change on hover too (its highlight copy): blank them, so only the card is left
+diff.paste(0, (0, max(0, int((hy - 2) * 2)), diff.size[0], min(diff.size[1], int((hy + hh + 2) * 2))))
+# the card: the rows where much changes. Tern's pane grab handle (24px wide at the pane's top) shows too once the pointer
+# is in the pane: too narrow to count
+rows = [y for y in range(diff.size[1]) if diff.crop((0, y, diff.size[0], y + 1)).histogram()[255] >= 80]
+box = diff.crop((0, rows[0], diff.size[0], rows[-1] + 1)).getbbox() if rows else None
+if box: box = (box[0], box[1] + rows[0], box[2], box[3] + rows[0])
 print(json.dumps({"dotsRest": dots(a), "dotsHover": dots(b), "card": [v / 2 for v in box] if box else None}))
 `;
 function measure(rest, hover, host) {
@@ -297,8 +307,12 @@ scenarios.narrow = async () => {
       const m = measure(rest, hover, host);
       rows.push(`${cell}: pane ${pane[2]} meter ${meter[2]} target ${host[2]} · ${shows}${single ? ` (copy under ${under})` : ""} · dots at ${m.dotsRest ?? "none"} / hovered ${m.dotsHover ?? "none"} · card x ${m.card ? `${m.card[0]}..${m.card[2]}` : "none"} in pane ${pane[0]}..${pane[0] + pane[2]}`);
       if (m.error) problems.push(`${cell}: couldn't measure the shots: ${m.error}`);
+      // a card taller than the room above the line comes down over it from 8px under the pane's top (its title always
+      // shows), covering the dots: hovered dots are only owed while the card sits above the line
+      const covers = m.card && m.card[1] <= pane[1] + 12 && m.card[3] >= host[1] - 3;
       if (single && m.dotsRest == null) problems.push(`${cell}: windows are missing from the line and no dots say so`);
-      if (single && m.dotsHover == null) problems.push(`${cell}: hovered, no dots`);
+      if (single && !covers && m.dotsHover == null) problems.push(`${cell}: hovered, no dots`);
+      if (m.card && m.card[1] < pane[1] + 4) problems.push(`${cell}: the card's top (${m.card[1]}) is cut off at the pane's top (${pane[1]})`);
       if (!m.card) problems.push(`${cell}: no card opened`);
       else if (m.card[0] < pane[0] + 1 || m.card[2] > pane[0] + pane[2] - 1) problems.push(`${cell}: the card (${m.card[0]}..${m.card[2]}) reaches the pane's edge (${pane[0]}..${pane[0] + pane[2]}): cut off there`);
     }
@@ -313,18 +327,28 @@ scenarios.narrow = async () => {
 scenarios.hookstatus = async () => {
   const overlay = join(profile.root, "overlay.yml");
   const before = readFileSync(overlay, "utf8");
+  // the demo's beat is a status, which omp drops with its statuses off: it beats as a widget meanwhile
+  const ctlFile = join(profile.root, "ctl.json");
+  const ctlBefore = readFileSync(ctlFile, "utf8");
+  writeFileSync(ctlFile, JSON.stringify({ ...JSON.parse(ctlBefore || "{}"), beatWidget: true }));
   writeFileSync(overlay, before.replace("showHookStatus: true", "showHookStatus: false"));
-  kvReset();
-  profile.writeCache(await build("single"));
-  await sleep(9000);
-  const facts = () => serve.tree(".tn-pane.on [data-role='omp.composer.bar'] [data-id*='/hook-'], .tn-pane.on [data-role='omp.composer.bar'] [data-id$='/status']").map((n) => n.text ?? "");
-  const off = facts();
-  const fresh = await line((v) => /62% left/.test(v.line));
-  profile.writeCache(await build("single", Date.now(), 31));
-  const stale = await waitFor(() => (profile.view().css.trim() === "" || !/content:/.test(profile.view().css) ? true : null), 30_000, 300);
-  const staleView = profile.view();
-  const pngStale = shot("hookstatus-off-stale", null);
-  writeFileSync(overlay, before);
+  let off, fresh, stale, staleView, pngStale;
+  // a failure in here must not leave omp's statuses off for the scenarios after it
+  try {
+    kvReset();
+    profile.writeCache(await build("single"));
+    await sleep(9000);
+    const facts = () => serve.tree(".tn-pane.on [data-role='omp.composer.bar'] [data-id*='/hook-'], .tn-pane.on [data-role='omp.composer.bar'] [data-id$='/status']").map((n) => n.text ?? "");
+    off = facts();
+    fresh = await line((v) => /62% left/.test(v.line));
+    profile.writeCache(await build("single", Date.now(), 31));
+    stale = await waitFor(() => (profile.view().css.trim() === "" || !/content:/.test(profile.view().css) ? true : null), 30_000, 300);
+    staleView = profile.view();
+    pngStale = shot("hookstatus-off-stale", null);
+  } finally {
+    writeFileSync(overlay, before);
+    writeFileSync(ctlFile, ctlBefore);
+  }
   await sleep(9000);
   const back = await line((v) => /33% left/.test(v.line), 30_000);
   profile.writeCache(await build("single"));
@@ -336,8 +360,8 @@ scenarios.hookstatus = async () => {
   record("omp statuses off: cache-only line; none once it's old; fallback again with statuses on", problems.length === 0, `${problems.join("; ") || "ok"}\nbar facts with statuses off: ${JSON.stringify(off)}\nfresh: ${fresh?.line}\nback on, old cache: ${back?.line}`, [pngStale]);
 };
 
-// Alerts in one window: two quota windows crossing together share one toast (`Also …`), an expiring saved reset
-// toasts once, and nothing toasts again on the next polls.
+// Alerts in one window: two quota windows crossing together and an expiring saved reset take a toast each, a check
+// apart, the first counting the others (`2 more to follow`), and nothing toasts again on the next polls.
 scenarios.alerts = async () => {
   kvReset();
   const t = Date.now();
@@ -358,17 +382,21 @@ scenarios.alerts = async () => {
   const t2 = Date.now();
   // 5h and 7d both fall to 20% at once, and a saved reset expires in 6 hours
   profile.writeCache(F.doc(t2, { claude: F.claude(t2, { r5: 0.2, r7: 0.2 }), resets: [{ expiresAt: t2 + 6 * F.H, count: 1, window: "7d" }] }));
-  await watch(45_000);
+  await watch(60_000);
   const first = [...seen];
   const png = shot("alerts-together", null);
   await watch(35_000);
   const problems = [];
-  if (first.length === 0) problems.push("no toast for two windows crossing 25%");
-  if (first.length > 2) problems.push(`${first.length} toasts for one check (two windows and a saved reset): ${JSON.stringify(first)}`);
-  if (!first.some((t) => /Also/.test(t))) problems.push(`the second window isn't in the same toast (no "Also"): ${JSON.stringify(first)}`);
+  const all = first.join(" | ");
+  for (const event of [/Claude 5h is down to 20% left/, /Claude 7d is down to 20% left/, /saved Claude 7d reset expires in/]) {
+    const times = first.filter((t) => event.test(t)).length;
+    if (times !== 1) problems.push(`${event.source} toasted ${times} times: ${all}`);
+  }
+  if (!/2 more to follow/.test(first[0] ?? "")) problems.push(`the first toast doesn't count the two that follow: ${first[0]}`);
+  if (/Also/.test(all)) problems.push(`a toast says more than its own event: ${all}`);
   if (seen.length !== first.length) problems.push(`more toasts on later polls: ${JSON.stringify(seen.slice(first.length))}`);
   profile.writeKv({ "omp-usage.alerts": undefined });
-  record("alerts: two windows crossing together share a toast; nothing repeats", problems.length === 0, `${problems.join("; ") || "ok"}\ntoasts: ${JSON.stringify(seen)}`, [png]);
+  record("alerts: events due together take a toast each, counting the rest; nothing repeats", problems.length === 0, `${problems.join("; ") || "ok"}\ntoasts: ${JSON.stringify(seen)}`, [png]);
 };
 
 for (const [name, fn] of Object.entries(scenarios)) {

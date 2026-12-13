@@ -23,22 +23,75 @@ comets run on Instrument's and Blocks' bars; Ring and Compact print the line aga
 ## Position
 
 - **Above the bar** (default): over the context bar, where it has always been (in Spine, just under it).
-- **Under the bar**: in the composer, over the input, in every chat style. The input moves down a line to make
-  room (in Console, inside its box), in every omp pane, so nothing jumps when focus moves. While Tern's agents tray
-  is open, the context bar moves up above the tray, but the line stays in the composer, where it is without one.
+- **Under the bar**: in the composer, over the input. The input moves down a line to make room (in Console, inside
+  its box), in every omp pane, so nothing jumps when focus moves. In Spine, where Above the bar already puts the line
+  under the context bar, the two look the same. While Tern's agents tray is open, the context bar moves up above the
+  tray, but the line stays in the composer, where it is without one (in Spine too: there Above the bar goes up with
+  the context bar).
 - **Stacked**: a block over the end of the chat, with a row per window and the columns lined up. It shows up to 4
-  rows; with more, the last row sums up the rest (`+2 more · lowest 7D 58%`).
+  rows; with more, the last row sums up the rest (`+2 more · lowest 7D 58%`), and fades with old numbers as the
+  rows it stands for would.
 
 <img src="images/display-stacked.png" alt="Stacked, at the composer's right edge: a block of three rows over the end of a chat, Claude's weekly window, its Fable weekly window in amber at 18% left with Claude repeated faintly before it, and Codex's weekly window, each with its bar, share, countdown and saved resets in lined-up columns" width="748">
 
 A provider with several windows is named on its first row and repeated, faintly, on the others, so every row starts
-at the same column (an account, too). A stacked row takes one color (its window's warning tone), so the provider's
-colors go to the bars. Whatever omp shows right above the composer (its working status, a progress row, an
-extension's widget) moves up to stay clear of the block, so only the chat itself scrolls under it. In a pane
-narrower than its longest row, the rows are cut off at the right (see [Troubleshooting](troubleshooting.md)).
+at the same column (an account, too; a name in East Asian characters or with an emoji keeps the columns lined up
+like any other). A stacked row takes one color (its window's warning tone), so the provider's
+colors go to the bars. Whatever omp shows right above the composer (its working status, its job rows, a progress
+row, an extension's widget, the agents tray's `1 agent in the background` in a short pane) moves up to stay clear of
+the block, so only the chat itself scrolls under it. On Reader's opening screen, in a pane too short to hold the
+line over the composer, the composer comes down under it instead, whole, as far as its pane's foot, so the line
+stays in the pane (with omp's job rows or the agents tray's row above the composer, the block lies over those and
+then folds, see below). In a window too short for omp's own opening composer (about 215px and under), the composer
+is squeezed as it is without the plugin, and the line's top edge is at the pane's top. In a pane narrower than its
+longest row, the rows are cut off at the right (see [Troubleshooting](troubleshooting.md)).
+
+The composer always wins the room. In a pane too short for the block, those rows and the composer together (around
+300px tall and under), the block gives its room back and lies over the rows above it, and omp's input and bottom
+bar stay in the pane as they do without the plugin. Above the bar does the same with its one line (in panes around
+220px tall and under, 275px with omp's job rows above the composer). Reader keeps 20px free under its composer:
+there the composer comes down into them first, so a pane up to 18px too short covers nothing. Where the line does
+lie over omp's rows, its capsule covers them, so their text doesn't run through the line's: Liquid Glass, which
+otherwise lets what is behind it show through, is opaque while anything shows above the composer in a pane under
+about 330px tall. (With **Line background** on Clear there is no capsule, and the two texts overlap.) In Console,
+where the line sits under a draft's attachments, it lies over the attachments instead (and in a pane too short
+even for omp's own composer, the input moves up over them, where omp's bottom bar would leave the pane). Under the
+bar the line is part of the composer, which is a line taller for it: in a pane that short, omp's bottom bar leaves
+the pane about 20px sooner than it does without the plugin.
+
+In a pane too short for the composer and the whole block, the block folds: it shows as many rows as fit, its
+first ones and a last row that sums up the rest (`+2 more · lowest 7D 99%`), down to that row alone, which then
+counts every row (`4 rows · lowest FABLE 7D 32%`). Hovering still opens the card with all of them. In Tern's Tiles
+layout, four rows start to fold in windows under about 200px tall in Console and Spine, 230px in Reader and 260px
+on Reader's opening screen (50px more with attachments in Spine's or Reader's draft), a row for every 15px less.
+What Tern keeps of the window around the pane counts too: the block folds 30px sooner under a pane header and 26px
+sooner while the widget bar shows, 20px sooner in the Dock layout, whose bar under the panes takes more than Tiles'
+tab bar does, and 46px later in Rail, which has no bar over its panes. In a pane too short even for the last row,
+45px under that, it runs past the pane's top.
+
+While omp's job rows or the agents tray's row show above the composer, the block lies over them before it folds,
+and it never folds further than they leave it room for, however short the pane: over two job rows it keeps at
+least three of its rows, all four in Spine and in Reader's conversations. The plugin can tell those rows; it can't
+tell how tall anything else above the composer is (an extension's widget, a progress row, omp's working status on
+its own) or, in Console, a draft's attachments. With one of those, in a pane too short even for omp's own composer
+(where omp's bottom bar is out of the pane without the plugin too), the block goes on folding by the window's
+height and can show fewer rows than would fit, down to its last row alone. In Console with an attachment in the
+draft, two job rows, the agents tray's row and the widget bar, four rows fit: a window 220px tall shows three of
+them, one 200px tall two, and one 185px tall only the last. It is never cut off for it.
+
+<img src="images/display-stacked-folded.png" alt="Stacked in a Console window 190px tall: the block folded to three rows right under the tab bar, Claude's weekly window, its Fable weekly window with Claude repeated faintly before it, and +2 more · lowest 7D 99% where its last two rows would be" width="760">
+
+Tern tells a plugin how tall the window is, not a pane, so the block folds by the window's height, less what
+Tern's layout takes of it. That is right for an omp pane as tall as its window lets it be (alone in its tab, or
+beside other panes, with or without pane headers). In the upper or lower of two panes, one above the other, the
+block keeps its rows, and its first ones can run past the pane's top.
 
 Above and Under the bar keep to one line. In a pane too narrow for it, the windows that don't fit are left out
-whole, and three dots after the last one that fits say there are more (the card has them all). A pane too narrow
+whole, and three dots after the last one that fits say there are more (the card has them all). Another extension's
+status goes the same way: all of it, or the dots. East Asian text and emoji count as wide as Tern draws them
+(kana and half-width forms included), and an emoji made of several (`👩‍💻`, a flag, a skin tone) stays one symbol,
+as in the card. So does a character spelled with its mark apart, as macOS has file names: `き` and a voicing mark
+count as the `ぎ` they draw as. A pane too narrow
 even for the first window's share gets a shorter line instead: the shares alone, without bars, countdowns or
 names (`5H 62% · 7D 41% +1…`), so a share is the last thing a narrow pane loses.
 
@@ -84,8 +137,9 @@ provider's logo before its name too; the quota details always do.
 
 **Left** (default) says what's left of each window (`40% left`), **Used** what's gone (`60% used`): on the line, in
 the card and in the quota details, and bars and dials fill to match. Used is always 100 minus what Left would show,
-so the two add up: `>99% used` where Left reads `<1%`, and `100% used` at `0% left`. Warning colors, alerts and the
-widget bar still go by what's left.
+so the two add up: `>99% used` where Left reads `<1%`, and `100% used` at `0% left`. Where the line drops the word
+`left` (Compact, several providers, a narrow pane), it keeps `used`, so a bare share always means what's left.
+Warning colors, alerts and the widget bar still go by what's left.
 
 ## Motion
 

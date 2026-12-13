@@ -418,39 +418,56 @@ function appliesTo(bare, bares) {
 
 // Anthropic's Fable reset credits clear the Fable meter alone: omp's limit id,
 // or (older omp) the API meter. A full reset that also clears the Fable meter
-// counts on the general 7d window only, so each credit shows once.
+// counts on the general 7d window only, so each credit shows once; so does any
+// credit that clears the general window and a scoped one (Opus 7d) of the
+// report's both.
 // A later Fable credit can be unavailable until the preceding one is used;
 // remainingCount and the report's availableCount still include it.
 const FABLE_METERS = ["anthropic:7d:fable", "anthropic:reset:seven_day_overage_included"];
 
-function creditApplies(c, report, limit, general) {
+// A credit past its expiry at `now` counts nowhere, whatever its status still
+// says: a source's status can lag its own expiry (a cached grant).
+function creditApplies(c, report, limit, general, now) {
+  if (Date.parse(c?.expiresAt) <= now) return false;
   if ((report.metadata?.baseProvider ?? report.provider) === "anthropic" && limit.id === "anthropic:7d:fable") {
     const clears = Array.isArray(c?.clears) ? c.clears : [];
     return clears.some((id) => FABLE_METERS.includes(id)) && !clears.includes("anthropic:7d")
       && c.remainingCount > 0 && (c.status === "available" || c.status === "unavailable");
   }
   if (c?.status !== "available" || c.usable === false || c.remainingCount <= 0) return false;
-  return Array.isArray(c.clears) ? c.clears.includes(limit.id) : general;
+  if (!Array.isArray(c.clears)) return general;
+  return c.clears.includes(limit.id) && (general || !c.clears.some((id) => generalWeekly(report, id)));
 }
 
-function stashFor(report, limit, wc, general) {
+// Whether `id` is one of the report's general weekly limits (counting toward every model).
+function generalWeekly(report, id) {
+  return (report.limits ?? []).some((l) => l.id === id && windowOf(l)?.key === "7d" && scopeOf(l, undefined).kind === "plan");
+}
+
+// The saved resets a window's count shows: its listed credits that apply now
+// (see creditApplies), and on the general window those of its availableCount
+// the list leaves out. A source may list only some (CPA lists Codex credits
+// with an expiry date and counts the rest, as omp counts them all when it
+// lists none): those count, undated. A listed credit counts in availableCount
+// until it has expired by its source's word, so one past its date by this
+// clock is out of both.
+function stashFor(report, limit, general, now) {
   const rc = report?.resetCredits;
-  if (!rc || wc === "monthly") return 0;
+  if (!rc) return 0;
   const credits = Array.isArray(rc.credits) ? rc.credits : [];
-  if (!credits.some((c) => Array.isArray(c?.clears))) {
-    return general && typeof rc.availableCount === "number" ? rc.availableCount : 0;
-  }
-  return credits.reduce((n, c) => n + (creditApplies(c, report, limit, general)
-    ? (typeof c.remainingCount === "number" ? c.remainingCount : 1) : 0), 0);
+  const count = (c) => (typeof c?.remainingCount === "number" ? c.remainingCount : 1);
+  const listed = credits.reduce((n, c) => n + (creditApplies(c, report, limit, general, now) ? count(c) : 0), 0);
+  if (!general || typeof rc.availableCount !== "number") return listed;
+  const known = credits.reduce((n, c) => n + (c?.status === "expired" ? 0 : Math.max(0, count(c))), 0);
+  return listed + Math.max(0, rc.availableCount - known);
 }
 
 // Find the earliest applicable saved-reset expiry within the warning window.
-function expiringResetLeft(report, limit, wc, now, general) {
-  if (wc === "monthly") return undefined;
+function expiringResetLeft(report, limit, now, general) {
   const credits = Array.isArray(report?.resetCredits?.credits) ? report.resetCredits.credits : [];
   let soonest = Infinity;
   for (const c of credits) {
-    if (!creditApplies(c, report, limit, general)) continue;
+    if (!creditApplies(c, report, limit, general, now)) continue;
     const expiresAt = Date.parse(c.expiresAt);
     if (!Number.isFinite(expiresAt)) continue;
     const left = expiresAt - now;
@@ -471,9 +488,9 @@ function savedResets(report, applies, bares, account, now) {
     const scoped = scope ? `${scope[0].toUpperCase()}${scope.slice(1)} ${w.label}` : w.label;
     const label = account ? `${account} ${scoped}` : scoped;
     for (const c of credits) {
-      if (!creditApplies(c, report, limit, !scope)) continue;
+      if (!creditApplies(c, report, limit, !scope, now)) continue;
       const expiresAt = Date.parse(c.expiresAt);
-      if (!Number.isFinite(expiresAt) || expiresAt <= now) continue;
+      if (!Number.isFinite(expiresAt)) continue;
       out.push({ expiresAt, count: typeof c.remainingCount === "number" ? c.remainingCount : 1, window: label });
     }
   }
@@ -534,8 +551,8 @@ function windowParts(report, applies, bares, account, bare, now) {
           : undefined;
     if (!Number.isFinite(remainingFrac)) continue;
     const remaining = Math.min(1, Math.max(0, remainingFrac));
-    const stash = w.key === "7d" ? stashFor(report, limit, w.key, !scope) : 0;
-    const expiryLeft = stash > 0 ? expiringResetLeft(report, limit, w.key, now, !scope) : undefined;
+    const stash = w.key === "7d" ? stashFor(report, limit, !scope, now) : 0;
+    const expiryLeft = stash > 0 ? expiringResetLeft(report, limit, now, !scope) : undefined;
     const extra = stash <= 0
       ? ""
       : expiryLeft === undefined
@@ -716,6 +733,25 @@ function drawn(view, provider, bare) {
   return { line, windows: parts.flat().map(({ window }) => window), observedAt: line ? observedFor(accounts) : undefined };
 }
 
+// The windows only some models have (Codex Spark 5h) that a provider's own line
+// leaves out (`accounts`: accountsFor with no model), each as `windows` lists
+// them. Whether or not this session's model list has such a model: All
+// providers and alerts show every window omp reports.
+function modelWindows(accounts, now) {
+  return accounts.flatMap((a) => windowParts(a.report, modelOnly(a), a.bares, a.account, "", now).map(({ window }) => window));
+}
+
+// The saved resets of the windows modelWindows lists, as savedResets lists
+// them: All providers counts them down and alerts on them as on any window's.
+function modelResets(accounts, now) {
+  return accounts.filter((a) => !a.report.stale).flatMap((a) => savedResets(a.report, modelOnly(a), a.bares, a.account, now));
+}
+
+// The test for an account's limits that modelWindows lists.
+function modelOnly(a) {
+  return (limit) => !a.applies(limit) && scopeOf(limit, a.bares).kind === "model";
+}
+
 // Extra facts use the same account/window labels as the status, but never its percent grammar.
 // Every row is { text, account?, window?, kind?, valueText? }, whole however long it is: the hover card and the
 // quota details each wrap a long note themselves, so a note keeps its kind (a stale or failed source reads as
@@ -748,7 +784,9 @@ function detailsFor(view, provider, bare) {
       const scoped = w ? (scope ? `${scope[0].toUpperCase()}${scope.slice(1)} ${w.label}` : w.label) : undefined;
       const window = scoped ? (account ? `${account} ${scoped}` : scoped) : undefined;
       const metered = !report.stale && w && (typeof limit.amount?.remainingFraction === "number" || typeof limit.amount?.usedFraction === "number");
-      for (const detail of limitDetails(limit, { estimates: !report.stale, includeShare: !metered })) {
+      // a window whose reset has passed starts over: estimates from its old numbers would promise what's gone
+      const rolled = Number.isFinite(limit.window?.resetsAt) && limit.window.resetsAt <= view.now;
+      for (const detail of limitDetails(limit, { estimates: !report.stale && !rolled, includeShare: !metered })) {
         // A quantity with no drawable window keeps its scope as plain text.
         if (metered) add(detail, account, window);
         else add({ text: `${scoped || cleanText(limit.displayLabel || limit.id)}: ${detail.text}` }, account);
@@ -805,9 +843,12 @@ function render(state, ctx) {
 //   make the file 15 MB.
 // - providers: every tracked provider with limits, keyed by provider id, in
 //   report order, as { label, line, resets, details, baseProvider, windows,
-//   observedAt?, accounts? } for the windows that count toward every model,
-//   tier meters included (see drawn; no model is given, so model-scoped
-//   windows are left out). `label` is unique among the providers (see
+//   observedAt?, accounts?, modelWindows? } for the windows that count toward
+//   every model, tier meters included (see drawn; no model is given, so
+//   model-scoped windows are left out of the line and `windows`, and listed
+//   apart in `modelWindows` as `windows` lists them: see modelWindows, which
+//   keeps them whatever models a session lists; their saved resets are in
+//   `resets`, each naming its window). `label` is unique among the providers (see
 //   providerLabels). A provider with several accounts also lists them, as its
 //   line names them and in omp's order: `accounts` ["alice", "bob"], which the
 //   plugin needs to tell an account (`alice 7d`) from a tier (`Fable 7d`) and
@@ -888,17 +929,19 @@ async function writeLines(state) {
     if (!isTrackedProvider(provider) || providers.has(provider)) continue;
     const { line, windows, observedAt } = drawn(view, provider, "");
     if (!line) continue;
+    const accounts = accountsFor(view, provider, "");
     const entry = {
       label: view.labels.get(provider) ?? shortProvider(provider),
       line,
-      resets: resetsFor(view, provider, ""),
+      resets: [...resetsFor(view, provider, ""), ...modelResets(accounts, view.now)].sort((a, b) => a.expiresAt - b.expiresAt),
       details: detailsFor(view, provider, ""),
       baseProvider: r.metadata?.baseProvider ?? provider,
       windows,
       ...(observedAt !== undefined ? { observedAt } : {}),
     };
-    const accounts = accountsFor(view, provider, "").map((a) => a.account);
-    if (accounts.length > 1) entry.accounts = accounts;
+    if (accounts.length > 1) entry.accounts = accounts.map((a) => a.account);
+    const only = modelWindows(accounts, view.now);
+    if (only.length) entry.modelWindows = only;
     providers.set(provider, entry);
   }
   const body = JSON.stringify({ entries: [...entries], providers: [...providers], ids: [...named] });

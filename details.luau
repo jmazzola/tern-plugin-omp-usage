@@ -395,7 +395,7 @@ local function accounts_of(rows: { Row }): { Account }
 			end
 			current.color = row.color
 			window = nil
-		elseif row.right ~= nil and row.share ~= nil then
+		elseif row.right ~= nil then
 			window = { row = row, notes = {}, used = {}, estimated = {} }
 			table.insert(current.windows, window :: Window)
 		else
@@ -493,10 +493,13 @@ local function view(rows: { Row }, logos: { [number]: boolean }?): (Node, string
 						ui.el("span", { class = "oud-share-u", text = unit or "" }),
 					}),
 				}),
-				ui.el("div", { class = "oud-track", attrs = { role = "meter", ["aria-label"] = row.text .. (if unit == "used" then " used" else " remaining"), ["aria-valuenow"] = tostring((row.share or 0) * 100), ["aria-valuemin"] = "0", ["aria-valuemax"] = "100" } }, {
-					ui.el("div", { class = "oud-fill" }),
-				}),
 			}
+			-- a window that has reset since it was measured has no share yet (`reset`): no meter, as on the line
+			if row.share then
+				table.insert(content, ui.el("div", { class = "oud-track", attrs = { role = "meter", ["aria-label"] = row.text .. (if unit == "used" then " used" else " remaining"), ["aria-valuenow"] = tostring((row.share :: number) * 100), ["aria-valuemin"] = "0", ["aria-valuemax"] = "100" } }, {
+					ui.el("div", { class = "oud-fill" }),
+				}))
+			end
 			if #window.notes > 0 then
 				local notes: { Node } = {}
 				for _, item in window.notes do table.insert(notes, note(item, lit)) end

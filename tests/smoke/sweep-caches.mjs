@@ -3,7 +3,7 @@
 // CPA/Keeper source reports, at the real time. Usage: node tests/smoke/sweep-caches.mjs KIND OUT.json [ageMin]
 // KIND: single | multi | many | zai | sources | nolimits | edge | six. `ageMin` moves every observedAt (and the
 // file's generatedAt/fetchedAt) back that many minutes, as an old cache would read.
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -141,6 +141,8 @@ export async function build(kind, now = Date.now(), ageMin = 0) {
     // clash: a Codex model whose display name is the Claude chip's
     const models = kind === "clash" ? [...MODELS, { provider: "openai-codex", id: "gpt-opus-lookalike", name: "Opus 5.5" }] : MODELS;
     await createSession({ clock, omp, file, models, sources: sourcesFor(kind, now) }).start();
+    // under load the extension's write can land a moment after start() returns
+    for (let waited = 0; !existsSync(file) && waited < 10_000; waited += 100) await new Promise((done) => setTimeout(done, 100));
     const doc = JSON.parse(readFileSync(file, "utf8"));
     if (ageMin) {
       const delta = ageMin * MIN;

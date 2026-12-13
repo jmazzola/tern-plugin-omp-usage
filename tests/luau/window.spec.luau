@@ -406,6 +406,33 @@ describe("omp panes beside the focused one", function()
 		ok(line_text(w) ~= nil, "on the focused pane")
 	end)
 
+	it("follow a change of the account a provider shows, within the minute", function()
+		local panes = { { pane = 1, kind = "agent", tab = 1, cwd = "C:\\work" }, { pane = 2, kind = "agent", tab = 1, cwd = "C:\\work" } }
+		local surfaces = { [1] = dock_tree("Opus 5.5", {}), [2] = dock_tree("Opus 5.5", {}) }
+		local w = agent_window({ panes = panes, surfaces = surfaces })
+		local seats = {
+			F.win({ label = "alice 5h", key = "5h", ms = 5 * F.H, r = 0.55, at = NOW + 2 * F.H, account = "alice" }),
+			F.win({ label = "bob 5h", key = "5h", ms = 5 * F.H, r = 0.2, at = NOW + 2 * F.H, account = "bob" }),
+		}
+		local doc = F.doc(NOW)
+		doc.providers.anthropic = F.provider("anthropic", "Claude", seats, NOW, { accounts = { "alice", "bob" } })
+		doc.models["Opus 5.5"] = F.model("anthropic", "Claude", seats, NOW)
+		w:write_cache(doc)
+		w:advance(1000)
+		T.matches(unfocused_text(w), "alice", "both accounts")
+		-- each account setting the line follows: which account it shows, their order, which are on
+		for _, change in {
+			{ "omp-usage.account", { anthropic = "bob" }, function(text: string): boolean return not string.find(text, "alice", 1, true) end },
+			{ "omp-usage.account", {}, function(text: string): boolean return string.find(text, "alice", 1, true) ~= nil end },
+			{ "omp-usage.account-order", { anthropic = { "bob", "alice" } }, function(text: string): boolean return (string.find(text, "bob", 1, true) or math.huge) < (string.find(text, "alice", 1, true) or 0) end },
+			{ "omp-usage.account-hidden", { anthropic = { "bob" } }, function(text: string): boolean return not string.find(text, "bob", 1, true) end },
+		} do
+			w.kv.set(change[1], change[2])
+			w:advance(1000)
+			ok((change[3] :: any)(unfocused_text(w) or ""), change[1] .. " followed: " .. tostring(unfocused_text(w)))
+		end
+	end)
+
 	it("hold still with Motion Reduced, as the focused pane's line does", function()
 		local panes = { { pane = 1, kind = "agent", tab = 1, cwd = "C:\\work" }, { pane = 2, kind = "agent", tab = 1, cwd = "C:\\work" } }
 		local surfaces = { [1] = dock_tree("Opus 5.5", {}), [2] = dock_tree("Opus 5.5", {}) }
@@ -426,7 +453,7 @@ describe("omp panes beside the focused one", function()
 		w:write_cache(F.doc(NOW))
 		w:advance(1000)
 		local mine, theirs = w.sheets.usage or "", w.sheets["usage-unfocused"] or ""
-		local working = ".sf-dock:not(.sf-chat-spine) > .sf-row[data-role='omp.hud.activity']"
+		local working = ".sf-dock:not(.sf-chat-spine):not(:has(> [data-role='omp.hud.jobs']:not(.sf-void):not(.sf-hidden))) > .sf-row[data-role='omp.hud.activity']"
 		ok(string.find(theirs, ".tn-pane.agent:not(.on) " .. working, 1, true) ~= nil, "their working row's room, over their panes")
 		ok(string.find(theirs, "\n" .. working, 1, true) == nil, "none over every pane")
 		ok(string.find(mine, "@keyframes omp-usage-fill {", 1, true) ~= nil, "the focused card fills by its keyframes")

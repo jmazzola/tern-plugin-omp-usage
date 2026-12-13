@@ -141,6 +141,29 @@ test("codex keeps explicit zeros, drops missing percentages and a meter's copy o
   assert.deepEqual(report.resetCredits, { availableCount: 0 });
 });
 
+test("a window of length 0 is no window, and one that names no length stays one", async () => {
+  const usage = {
+    rate_limit: {
+      primary_window: { used_percent: 4, reset_after_seconds: 3600 },
+      secondary_window: { used_percent: 0, limit_window_seconds: 0, reset_at: 0, reset_after_seconds: 0 },
+    },
+  };
+  const kimi = {
+    limits: [
+      { name: "burst", title: "Burst", used: 1, limit: 10, window: { duration: 0, timeUnit: "TIME_UNIT_MINUTE" } },
+      { window: { duration: 300, timeUnit: "TIME_UNIT_MINUTE" }, detail: { limit: "100", remaining: "85" } },
+    ],
+  };
+  const reports = await poll({
+    credentials: [{ auth_index: "cx", provider: "codex" }, { auth_index: "k1", provider: "kimi" }],
+    upstream: (call) => ok(call.url.endsWith("/wham/usage") ? usage : call.url.includes("kimi") ? kimi : {}),
+  });
+  const codex = account(reports, "cx");
+  assert.deepEqual(codex.limits.map((entry) => [entry.id, entry.window.id, entry.window.durationMs]), [["openai-codex:primary", "primary", undefined]]);
+  close(codex.limits[0].amount.remainingFraction, 0.96);
+  assert.deepEqual(account(reports, "k1").limits.map((entry) => entry.id), ["kimi-code:5h"]);
+});
+
 test("claude reads utilization percents, skips empty windows and converts extra usage from minor units", async () => {
   const upstream = (call) => {
     const usage = call.url.includes("/api/oauth/usage");

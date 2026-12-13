@@ -25,8 +25,12 @@ import {
 import { homedir, hostname } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { crc32, deflateSync } from "node:zlib";
 
 export const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
+// The plugin a profile loads: this repo, or QA_PLUGIN_SRC, another checkout of it (e.g. the last release, as the
+// baseline a sweep compares against). The harness itself always comes from this repo.
+export const PLUGIN_SRC = process.env.QA_PLUGIN_SRC ? resolve(process.env.QA_PLUGIN_SRC) : REPO;
 export const TERN = process.env.TERN_CLI ?? (process.platform === "win32" ? "tern.com" : "tern");
 export const OMP = process.env.OMP_EXE ?? join(process.env.LOCALAPPDATA ?? "", "Tern", "omp", "bin", "omp.exe");
 export const AGENT_DIR = process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".omp", "agent");
@@ -82,19 +86,20 @@ export class Profile {
   // A fresh profile: the plugin snapshot (with the scaffold), its settings, and omp's wrapper and overlay. `beatMs`:
   // the overlay also sets a status that counts every beatMs ms (see demoStatus).
   prepare(kv = {}, { beatMs = 0 } = {}) {
-    rmSync(this.root, { recursive: true, force: true });
+    // a serve that was just quit can still hold omp's native module for a few seconds (EPERM on Windows)
+    rmSync(this.root, { recursive: true, force: true, maxRetries: 60, retryDelay: 500 });
     for (const dir of [this.cfg, this.local, dirname(this.cachePath), this.omphome, this.work, this.shots, this.data]) {
       mkdirSync(dir, { recursive: true });
     }
     mkdirSync(join(this.fx, "crates", "tern", "goldens"), { recursive: true });
     mkdirSync(join(this.fx, "crates", "plugins", "fixtures"), { recursive: true });
     mkdirSync(this.plugin, { recursive: true });
-    for (const name of readdirSync(REPO)) {
+    for (const name of readdirSync(PLUGIN_SRC)) {
       if (name.endsWith(".luau") || name === "plugin.toml" || name === "bar.css") {
-        cpSync(join(REPO, name), join(this.plugin, name));
+        cpSync(join(PLUGIN_SRC, name), join(this.plugin, name));
       }
     }
-    cpSync(join(REPO, "omp"), join(this.plugin, "omp"), { recursive: true });
+    cpSync(join(PLUGIN_SRC, "omp"), join(this.plugin, "omp"), { recursive: true });
     mkdirSync(join(this.plugin, ".git"));
     let render = readFileSync(join(this.plugin, "render.luau"), "utf8");
     for (const [from, to] of SCAFFOLDS) {
@@ -191,11 +196,12 @@ export class Profile {
     return existsSync(path) ? readFileSync(path, "utf8") : null;
   }
 
-  // The line and the hover card's text, from the last `usage` sheet (no-break spaces read as spaces).
+  // The line and the hover card's text, from the last `usage` sheet (no-break spaces read as spaces, and without the
+  // word joiners that keep a part of the line from wrapping).
   view() {
     const css = this.sheet("usage") ?? "";
     const contents = [...css.matchAll(/content: "((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]).filter((s) => s !== "");
-    const decode = (s) => s.replace(/\\A ?/g, "\n").replace(/\\(["\\])/g, "$1").replaceAll("\u00a0", " ");
+    const decode = (s) => s.replace(/\\A ?/g, "\n").replace(/\\(["\\])/g, "$1").replaceAll("\u00a0", " ").replaceAll("\u2060", "");
     return {
       line: contents.length ? decode(contents[0]) : null,
       card: contents.length > 1 ? decode(contents[contents.length - 1]) : null,
@@ -250,7 +256,9 @@ export class Serve {
       stdio: ["ignore", out, out],
       windowsHide: true,
     });
-    const until = Date.now() + 90_000;
+    // generous: with several serves starting at once (a QA sweep) or a game on the GPU, the control endpoint can take
+    // minutes to come up
+    const until = Date.now() + 300_000;
     while (Date.now() < until) {
       // a ctl that can't connect comes back without `ok`: only a reply counts
       if (this.ctl("stats").ok === true) return this;
@@ -297,7 +305,7 @@ export class Serve {
     return this;
   }
 
-  async waitForChip(timeout = 120_000) {
+  async waitForChip(timeout = 300_000) {
     const until = Date.now() + timeout;
     while (Date.now() < until) {
       const chip = this.tree(".tn-pane.on [data-role='omp.composer.model']")[0];
@@ -331,6 +339,33 @@ export class Serve {
       // gone already
     }
   }
+}
+
+// A 64×48 picture to drop into the composer as an attachment, written into `dir` when it isn't there yet, so a fresh
+// QA_SWEEP_DIR has one. Returns its path with forward slashes, as `ctl drop` takes it.
+export function attachPng(dir) {
+  const path = join(dir, "qa-attach.png");
+  if (!existsSync(path)) {
+    const [w, h] = [64, 48];
+    const raw = Buffer.alloc((w * 3 + 1) * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) raw.set([70 + x, 110 + y, 200], y * (w * 3 + 1) + 1 + x * 3);
+    const chunk = (type, data) => {
+      const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
+      const head = Buffer.alloc(4);
+      head.writeUInt32BE(data.length);
+      const tail = Buffer.alloc(4);
+      tail.writeUInt32BE(crc32(body));
+      return Buffer.concat([head, body, tail]);
+    };
+    const ihdr = Buffer.alloc(13);
+    ihdr.writeUInt32BE(w, 0);
+    ihdr.writeUInt32BE(h, 4);
+    ihdr.set([8, 2, 0, 0, 0], 8);
+    mkdirSync(dir, { recursive: true });
+    const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    writeFileSync(path, Buffer.concat([signature, chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]));
+  }
+  return path.replaceAll("\\", "/");
 }
 
 // Waits until `test()` returns something truthy (polling every `every` ms); returns it, or null at the timeout.

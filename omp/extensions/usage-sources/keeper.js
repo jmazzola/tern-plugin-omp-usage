@@ -285,6 +285,8 @@ function quotaLimits(account, rows, observedAt) {
   const limits = [];
   const ids = new Set();
   for (const row of Array.isArray(rows) ? rows : []) {
+    // a window that lasts no time isn't one (Codex sends its unused second window so)
+    if (isRecord(row) && rowTiming(row, observedAt).durationMs === 0) continue;
     let limit = isRecord(row) ? MAPPERS[account.family](row, context) : undefined;
     if (isRecord(row) && (typeof row.allowed === "boolean" || typeof row.limitReached === "boolean")) {
       limit ??= meter({ id: `${account.provider}:${text(row.key) || "status"}`, displayLabel: text(row.label) || text(row.key) || "Quota status", scope: {}, ...windowTiming(row, observedAt), amount: {} });
@@ -506,7 +508,8 @@ function meter({ id, displayLabel, label, scope, windowId, durationMs: ms, reset
 function rowTiming(row, observedAt) {
   const window = isRecord(row.window) ? row.window : {};
   const seconds = finite(window.seconds);
-  let ms = seconds > 0 ? seconds * 1000 : undefined;
+  // 0: the row's window has no length (no window at all); undefined: Keeper doesn't know it
+  let ms = seconds >= 0 ? seconds * 1000 : undefined;
   // Keeper leaves seconds empty for units it does not convert; read those only when named.
   if (ms === undefined && typeof window.unit === "string" && window.unit.trim()) {
     ms = durationMs(window.duration, window.unit.trim().toLowerCase().replace(/^time_unit_/, ""));

@@ -364,6 +364,9 @@ function codexWindows(info, now) {
     const window = child(info, ...keys);
     if (!window) continue;
     const seconds = num(window, "limit_window_seconds", "limitWindowSeconds");
+    // A window that lasts no time isn't one (Codex sends its unused second window so); one that names no length
+    // at all is still a window, which keeps its role for a name.
+    if (seconds === 0) continue;
     const span = seconds > 0 ? seconds * 1000 : undefined;
     const resetAt = num(window, "reset_at", "resetAt");
     const resetAfter = num(window, "reset_after_seconds", "resetAfterSeconds");
@@ -941,6 +944,8 @@ function report(credential, { limits = [], plan, observedAt, summary, resetCredi
 // `provider:window[:scope]`; a window of unknown length goes by `key`.
 // `label` names a scoped meter, never the window's length.
 function limit(provider, spec) {
+  // a window of no length isn't a window at all; one of unknown length (undefined) is
+  if (spec.durationMs === 0) return undefined;
   const amount = spec.amount ?? {};
   const counted = ["remainingFraction", "usedFraction", "used", "remaining", "limit"].some((key) => typeof amount[key] === "number");
   if (!counted && !spec.usage && !spec.breakdown?.length && typeof spec.allowed !== "boolean" && typeof spec.limitReached !== "boolean") return undefined;

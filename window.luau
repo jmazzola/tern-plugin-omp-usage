@@ -191,20 +191,22 @@ local function show_pane(cx: WindowCx, pane: number, settings: Settings, cache: 
 	end
 end
 
--- What the line's settings are, for telling whether any changed.
+-- What the line's settings are, for telling whether any changed: every one of them (which account a provider shows,
+-- the accounts' order, which accounts and plans are shown change the line as much as its mode does), each table's
+-- items in a fixed order.
+local function stamp_of(value: any): string
+	if type(value) ~= "table" then
+		return tostring(value)
+	end
+	local parts: { string } = {}
+	for key, item in value do
+		table.insert(parts, tostring(key) .. "=" .. stamp_of(item))
+	end
+	table.sort(parts)
+	return "{" .. table.concat(parts, ";") .. "}"
+end
 local function settings_stamp(settings: Settings): string
-	return table.concat({
-		settings.mode,
-		table.concat(settings.selected, ","),
-		table.concat(settings.order, ","),
-		colors_key(settings),
-		data.hidden_key(settings),
-		settings.backdrop,
-		tostring(settings.card_rows),
-		settings.pace,
-		settings.metric,
-		data.display_key(settings),
-	}, "\n")
+	return stamp_of(settings)
 end
 
 -- The line in the agent panes beside the focused one (`panes`): one sheet for all of them (render.luau's
@@ -321,9 +323,11 @@ local function live_shown(cx: WindowCx): number?
 	return nil
 end
 
--- Shows the focused agent's usage; a focused non-agent pane keeps the last line (no composer shows it there),
--- but while the settings panel has focus the line it last showed follows the settings, for the panel's preview,
--- and is drawn on the agent pane beside the panel when that is its tab's only one (see `line_pane`).
+-- Shows the focused agent's usage. While another kind of pane has focus no composer shows the line's sheet, but
+-- the room it keeps above every agent pane's composer still applies: the sheet stays the last agent's, drawn again as
+-- the settings and its numbers change, so that room never differs from what the panes beside draw (a Position picked
+-- from a shell pane left the old one's room under their line). While the settings panel has focus that line is also
+-- its preview, and is drawn on the agent pane beside the panel when that is its tab's only one (see `line_pane`).
 -- Then redraws the panel if what it shows changed.
 refresh = function(cx: WindowCx)
 	sync_status()
@@ -344,8 +348,8 @@ refresh = function(cx: WindowCx)
 			end
 		end
 	end
-	if scope ~= line_pane() and target == nil then
-		target = live_shown(cx) -- redraw the last line in its usual place, the focused pane
+	if target == nil then
+		target = live_shown(cx)
 	end
 	set_line_pane(scope)
 	-- the other agent panes in the tab, unless the line's own scope already takes in every agent pane

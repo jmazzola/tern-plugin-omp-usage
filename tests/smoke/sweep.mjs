@@ -31,10 +31,12 @@ export const EDITOR_SEL = ".tn-pane.on .sf-col[data-role^='omp.editor']";
 // (`other`), a widget above the editor (`widget`: lines), omp's working message (`working`), a notification
 // (`notify`: [text, type], sent when it changes), never-finishing background jobs for the rows under omp's working
 // row (`job`: their label, `jobs`: how many; `ctx.startAsyncJob`, omp 19.4.9+, each reporting `jobOut` as its output,
-// done after `jobDone` ms when set), a never-finishing external subagent for Tern's agents tray and its chat
-// (`agent`: its name; `ctx.startAgent`), and a beat (`beat`: ms) that keeps the headless window's plugin timers
-// running. Without `jobDone` nothing they start finishes, so no result reaches the agent; `quit` ends them with the
-// session.
+// cancelled after `jobDone` ms when set), a never-finishing external subagent for Tern's agents tray and its chat
+// (`agent`: its name; `ctx.startAgent`), and a beat (`beat`: ms; also as a widget with `beatWidget`, for when omp's
+// extension statuses are off) that keeps the headless window's plugin timers
+// running. Nothing they start ever delivers a result to the agent, which would start a real model turn: a job only
+// ends by `ctx.cancelAsyncJob` (`jobDone`), and omp delivers nothing for a cancelled job; `quit` ends the rest with
+// the session.
 const DEMO = `import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -63,14 +65,13 @@ export default function demoStatus(pi) {
             ids.push(ctx.startAsyncJob(String(want.job) + (i ? " " + i : ""), async (job) => {
               let n = 0;
               const tick = setInterval(() => { n += 1; void job.reportProgress(String(want.jobOut ?? "qa job output") + " " + n); }, 1000);
-              await new Promise((done) => {
-                job.signal.addEventListener("abort", done, { once: true });
-                if (want.jobDone) setTimeout(done, Number(want.jobDone));
-              });
+              await new Promise((done) => job.signal.addEventListener("abort", done, { once: true }));
               clearInterval(tick);
-              return "qa job done";
+              return "qa job cancelled";
             }));
           }
+          // never let a job finish on its own: a finished job's result reaches the agent and starts a model turn
+          if (want.jobDone) setTimeout(() => { for (const id of ids) ctx.cancelAsyncJob?.(id); }, Number(want.jobDone));
           last.job = ids.join(",");
         } catch (err) { last.job = "failed"; ctx.ui.setStatus("qa-job", "\\u25eb job failed: " + err); }
       }
@@ -84,8 +85,14 @@ export default function demoStatus(pi) {
         })).then((started) => { last.agent = started.id; }, (err) => { last.agent = "failed"; ctx.ui.setStatus("qa-agent", "\\u25eb agent failed: " + err); });
       }
       const every = Number(want.beat ?? 0);
-      if (every > 0 && Date.now() - beatAt >= every) { beatAt = Date.now(); beat += 1; ctx.ui.setStatus("qa-beat", "\\u25eb " + beat); }
+      if (every > 0 && Date.now() - beatAt >= every) {
+        beatAt = Date.now(); beat += 1; ctx.ui.setStatus("qa-beat", "\\u25eb " + beat);
+        // with omp's extension statuses off the status never reaches the bar: a widget beats instead (\`beatWidget\`)
+        if (want.beatWidget) ctx.ui.setWidget("qa-beat-w", ["\\u25eb " + beat]);
+      }
       else if (every <= 0 && last.beat !== 0) { ctx.ui.setStatus("qa-beat", undefined); }
+      if (!want.beatWidget && last.beatWidget) ctx.ui.setWidget("qa-beat-w", undefined);
+      last.beatWidget = !!want.beatWidget;
       last.beat = every;
     };
     apply();
@@ -158,6 +165,14 @@ if (cmd === "start") {
   profile.writeCache(await build("single"));
   await serve.start();
   await serve.openAgent({ width: Number(w), height: Number(h) });
+  // the first omp session after an omp update opens on its "What's New" card, not the opening screen; a second
+  // session doesn't (omp has noted the version by then)
+  if (!/\bsf-fresh\b/.test(serve.tree(".tn-pane.on .sf-dock")[0]?.class ?? "")) {
+    serve.ctl("block", "agent");
+    serve.ctl("focus", "left");
+    serve.ctl("close");
+    await serve.waitForChip();
+  }
   serve.ctl("appearance", "dark");
   if (chat !== "reader" && chat !== "default") {
     serve.ctl("palette", `chat style: ${chat}`);

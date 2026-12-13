@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // QA sweep only: every layout state for one chat style, each in a serve of its own (sweep.mjs start), its cells run
 // by sweep-run.mjs.   node tests/smoke/sweep-chat.mjs reader|spine|console BASEPORT [phases]
-// Serves: A (agents tray on, no job: fresh, then a conversation, then a finished job's quiet dots), C (agents tray
-// on, a running job: the dots and working row in a fresh composer, then the full tray once there's a conversation).
+// Serves: A (agents tray on, no job: fresh, then a conversation, then an ended (cancelled) job's dots), C (agents tray
+// on, a running job: the dots and working row in a fresh composer, then the full tray once there's a conversation),
+// D (a conversation, then an agent in the tray and no job: `1 agent in the background` is the row right above the
+// line).
 // B (agents tray off) isn't run by default: a headless serve doesn't read the setting from settings.json, and with
 // the tray off an idle running job shows no row at all, so it adds nothing over A.
 import { spawn, spawnSync } from "node:child_process";
@@ -11,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { display, layout } from "./sweep-plans.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const [chat, baseArg, phasesArg = "A,C"] = process.argv.slice(2);
+const [chat, baseArg, phasesArg = "A,C,D"] = process.argv.slice(2);
 const base = Number(baseArg);
 const phases = new Set(phasesArg.split(","));
 const node = process.execPath;
@@ -34,7 +36,8 @@ async function start(port, extra) {
   let out = "";
   child.stdout.on("data", (d) => (out += d));
   child.stderr.on("data", (d) => (out += d));
-  const until = Date.now() + 240_000;
+  // the serve's own waits (lib.mjs: control endpoint, then the composer) and then some
+  const until = Date.now() + 660_000;
   while (Date.now() < until && !/READY|Error/.test(out)) await sleep(500);
   console.log(`[${chat}] serve ${port}: ${out.trim().split("\n").slice(-1)[0]}`);
   if (!/READY/.test(out)) throw new Error(out);
@@ -92,6 +95,20 @@ if (phases.has("C")) {
     console.log(run("bang", port, "!echo qa-sweep"));
     await settle(5000);
     runPlan(port, `${chat}-C2-full-tray`, lay({}));
+    console.log(run("log", port));
+  } finally {
+    await stop(port, child);
+  }
+}
+if (phases.has("D")) {
+  const port = base + 3;
+  const child = await start(port, {});
+  try {
+    console.log(run("bang", port, "!echo qa-sweep"));
+    await settle(4000);
+    run("ctl2", port, "agent=QA Scout");
+    await settle(6000);
+    runPlan(port, `${chat}-D1-agent-tray`, lay({}));
     console.log(run("log", port));
   } finally {
     await stop(port, child);

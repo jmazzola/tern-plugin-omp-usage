@@ -1,6 +1,6 @@
 # The line and its card
 
-<img src="images/line-current.png" alt="The usage line above the omp composer, on its strip of Liquid Glass: Claude's 7-day window at 39% left with a 3d 9h countdown and a saved reset (+1), then the Fable 7-day window at 26% left" width="748">
+<img src="images/line-current.png" alt="The usage line above the omp composer in a new session, on its strip of Liquid Glass over omp's opening art: Claude's 7-day window at 75% left with a 2d 6h countdown, then the Fable 7-day window at 60% left" width="760">
 
 Each provider gets its label, then each window gets its label, a bar filled to the share left, the share, and a
 countdown to its reset. Saved resets come after as `+N` (`+NF` for Claude's Fable resets). While omp shows extension
@@ -47,7 +47,11 @@ Hover the line and after a beat the card opens: a row and a meter per window, it
 pace, then when each saved reset expires, and the other statuses. The last row names the shortcuts for the quota
 details and the settings:
 
-<img src="images/card-current.png" alt="The hover card over a chat: Claude usage with a gold Ultra pill, the weekly window at 35% left resetting in 3d 5h, an amber row 1.2× pace · empty ~2d under it, a saved reset expiring Dec 10, and the Fable weekly window at 0% left in red" width="748">
+<img src="images/card-current.png" alt="The hover card over a chat: Claude usage with a gold Ultra pill, the weekly window at 35% left resetting in 3d 5h, an amber row 1.2× pace · empty ~2d under it, a saved reset expiring Dec 31, and the Fable weekly window at 0% left in red" width="748">
+
+The card opens above the line. Where the pane has less room there than the card is tall (a short window, the lower
+of two panes, Tern's agents tray open under the line, Reader's opening screen), it comes down over the line and the
+composer by just as much as it lacks, so its title and first rows always show.
 
 The card can take up to the number of rows you set in the panel (26 by default). Past that, accounts sum up to a row
 each, and then the last few fold into one (`+4 more accounts · lowest 7D 5%`). With several providers or accounts,

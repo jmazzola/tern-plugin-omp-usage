@@ -137,4 +137,97 @@ describe("a clone at load", function()
 	end)
 end)
 
+local TIP = "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4"
+
+-- The notes (the Markdown) on the update card a manual check of a clone opens, when its upstream has `commits`
+-- (newest first), every one changing the plugin.
+local function card_notes(commits: { { subject: string, body: string } }): string
+	local records: { string } = {}
+	for i, commit in commits do
+		local sha = string.format("%040x", i)
+		table.insert(records, sha .. "\31" .. string.sub(sha, 34) .. "\31" .. "2 hours ago\31Tester\31" .. commit.subject .. "\31" .. commit.body .. "\30\n")
+	end
+	local store = H.kv_store()
+	store.set("omp-usage.update-every", "off")
+	local w = H.world({ now = NOW, kv = store, files = { [DIR .. "/.git"] = true } })
+	w.tern.plugin.dir = DIR
+	w.processes = function(argv: { string }, _opts: any): any
+		local verb = argv[2]
+		if verb == "rev-parse" then
+			return { status = 0, stdout = if argv[3] == "--abbrev-ref" then "origin/main\n" elseif argv[3] == "--short" then "a1a1a1a\n" else TIP .. "\n" }
+		elseif verb == "rev-list" then
+			local n = tostring(#commits)
+			return { status = 0, stdout = if table.find(argv, "--left-right") then "0\t" .. n .. "\n" else n .. "\n" }
+		elseif verb == "log" then
+			return { status = 0, stdout = table.concat(records) }
+		elseif verb == "show" then
+			return { status = 0, stdout = 'version = "9.1.0"\n' }
+		elseif verb == "ls-remote" then
+			return { status = 0, stdout = "https://github.com/owner/omp-usage.git\n" }
+		end
+		return { status = 0, stdout = "" }
+	end
+	local opened: any = nil
+	w.cx.canvas.open = function(_self: any, spec: any): number
+		opened = spec
+		return 7
+	end
+	w:load("update").check(w.cx, true)
+	ok(opened ~= nil, "the card opened")
+	local function md(node: any): string?
+		if type(node) ~= "table" then
+			return nil
+		end
+		if node.ui == "md" then
+			return node.args[1]
+		end
+		for _, child in node.args or node do
+			local found = md(child)
+			if found then
+				return found
+			end
+		end
+		return nil
+	end
+	return md(opened.view) :: string
+end
+
+describe("the update card's notes", function()
+	it("show a long message in full, whatever character ends its first 4,000 bytes", function()
+		for _, character in { "é", "文" } do
+			local body = string.rep("x", 3999) .. character .. " Restart your omp sessions after updating."
+			local notes = card_notes({ { subject = "Long notes", body = body } })
+			ok(utf8.len(notes) ~= nil, "valid UTF-8 after " .. character)
+			ok(string.find(notes, body, 1, true) ~= nil, "the whole message after " .. character)
+		end
+	end)
+
+	it("list every new commit, past a hundred of them", function()
+		local commits = {}
+		for i = 150, 1, -1 do
+			table.insert(commits, { subject = "Change " .. i, body = "What change " .. i .. " does." })
+		end
+		local notes = card_notes(commits)
+		for i = 1, 150 do
+			ok(string.find(notes, "### Change " .. i .. "\n", 1, true) ~= nil, "change " .. i)
+		end
+		eq(string.find(notes, "earlier commit", 1, true), nil, "no link to the rest")
+	end)
+
+	it("end whole commits, the newest always, and link to the ones past 256 KB", function()
+		local big = string.rep("y", 300 * 1024)
+		local notes = card_notes({
+			{ subject = "Newest", body = big .. " end of the newest." },
+			{ subject = "Middle", body = big },
+			{ subject = "Oldest", body = big },
+		})
+		ok(string.find(notes, " end of the newest.", 1, true) ~= nil, "the newest in full")
+		eq(string.find(notes, "### Middle", 1, true), nil, "no part of the next")
+		ok(
+			string.find(notes, "[…and 2 earlier commits](https://github.com/owner/omp-usage/compare/a1a1a1a..." .. TIP .. ")", 1, true) ~= nil,
+			"a link to the other two"
+		)
+	end)
+end)
+
 return true -- run.mjs checks it: the Luau CLI's `require` returns a file's compile error instead of raising it

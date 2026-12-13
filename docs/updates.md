@@ -4,13 +4,15 @@ The plugin checks its repo every 6 hours (or Hourly, Daily, Weekly, or Off in th
 and an installed copy checks a copy of the repo it keeps in its data folder. When there's a new version, a toast says
 so once, and an **Update omp Usage** pill sits in the widget bar until you deal with it:
 
-<img src="images/update-status.png" alt="The settings panel's Updates section: omp Usage 0.8.0 is available, You have 0.7.10, with Download Update and What's New, the Check automatically pills on Every 6 hours, and in the widget bar below, the Update omp Usage pill beside omp Usage's gauge, warning Claude 1.3× pace in amber" width="527">
+<img src="images/update-status.png" alt="The settings panel's Updates section: omp Usage 0.12.6 is available, You have 0.12.5, with Download Update and What's New, the Check automatically pills on Every 6 hours, the panel's bottom bar with Ctrl Alt O opens this panel, and in the widget bar below, the Update omp Usage pill beside omp Usage's gauge" width="527">
 
 The pill and the gauge are plugin segments, so they only show while the widget bar has its **Plugin segments** widget
 (palette › Edit widgets…).
 
 Click the pill (or **What's New**, or **Check for Updates**) for the update card: the version that's out, the one you
-have, and every new commit in full.
+have, and every new commit in full, newest first: its subject, hash, age, author and web link, then its message with
+git's line wraps joined. Only past 256 KB of notes does it stop, after a whole commit (the newest always shows), and
+end with how many older commits it left out (a link to them, for a repo on the web).
 
 <img src="images/update-card.png" alt="The update card: omp Usage 0.8.0 is available, You have 0.7.10 · 1 new commit, and under What's new the commit 0.8.0: Show pace, fade old numbers and update safely, with its list of changes (pace in the hover card and quota details, shown when you're ahead, for every window or not at all; the widget bar's warning when a window runs ahead of its pace; opt-in alerts; fading old numbers; reset times; the line no longer running into omp's own rows above the composer; safe updates; fewer omp usage runs; no extension statuses to turn on) and Restart your omp sessions after updating, then Download Update, Skip This Version and Not Now" width="926">
 

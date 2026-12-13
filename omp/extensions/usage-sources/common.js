@@ -45,9 +45,10 @@ export function timestamp(value) {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
+// A length in ms; 0 for a length of zero (no window at all), undefined when none is known.
 export function durationMs(value, unit = "second") {
   const amount = finite(value);
-  if (amount === undefined || amount <= 0) return undefined;
+  if (amount === undefined || amount < 0) return undefined;
   const units = {
     ms: 1, millisecond: 1, milliseconds: 1,
     s: 1000, second: 1000, seconds: 1000,

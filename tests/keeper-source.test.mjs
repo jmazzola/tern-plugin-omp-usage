@@ -106,6 +106,22 @@ test("reads Keeper's cache only and reports a missing snapshot as missing", asyn
   assert.equal(primary.amount.remainingFraction, 0.75);
 });
 
+test("a row whose window lasts no time is no window, even with a status; one with no length stays", async () => {
+  const now = Date.now();
+  const server = fakeKeeper({
+    identities: [credential("codex-1", "codex")],
+    items: [
+      snapshot("codex-1", now - 60_000, [
+        { key: "rate_limit.primary_window", label: "5h", scope: "window", usedPercent: 4, window: { seconds: 18_000 } },
+        { key: "rate_limit.secondary_window", label: "Weekly", scope: "window", usedPercent: 0, allowed: true, window: { seconds: 0 } },
+        { key: "code_review_rate_limit.primary_window", label: "Code Review", scope: "code_review", usedPercent: 12, window: {} },
+      ]),
+    ],
+  });
+  const [report] = await source(server).poll();
+  assert.deepEqual(report.limits.map((limit) => limit.id), ["openai-codex:primary", "openai-codex:code-review:primary"]);
+});
+
 test("an old snapshot keeps Keeper's observation time and its reset clock", async () => {
   const refreshedAt = Date.now() - 3 * DAY;
   const server = fakeKeeper({

@@ -17,6 +17,8 @@ local OTHER = "demo: other extension"
 local function plain(s: string): string
 	return (string.gsub(s, "\194\160", " "))
 end
+-- U+2060, the word joiner that keeps a part of the line from breaking where it stands.
+local WJ = "\226\129\160"
 
 -- A world with render.luau (and so data.luau) loaded, `kv` stored and `doc` read by the poll.
 local function setup(kv: { [string]: any }?, doc: any?): (any, any, any)
@@ -183,6 +185,17 @@ describe("Display, shares left or used", function()
 		eq(text_of({ ["omp-usage.style"] = "compact" }, doc), "Claude  5H <1%  2h · 7D 0%  3d 4h  +1 · FABLE 7D 71%  3d 4h", "Compact, left: as it was")
 	end)
 
+	it("keeps `used` where several providers drop `left`, in every style", function()
+		local doc = two_providers(NOW, F.claude(NOW, { r7 = 0 }))
+		eq(
+			text_of(with(ALL, { ["omp-usage.metric"] = "used", ["omp-usage.style"] = "compact" }), doc),
+			"Claude  5H 38% used  7D 100% used +1  FABLE 7D 17% used · Codex  5H 9% used  7D 42% used",
+			"Compact: no share without its word"
+		)
+		T.matches(text_of(with(ALL, { ["omp-usage.metric"] = "used" }), doc), "^Claude  5H ━━━━━━ 38%% used  7D ━━━━━━ 100%% used", "Instrument")
+		eq(text_of(with(ALL, { ["omp-usage.style"] = "compact" }), doc), "Claude  5H 62%  7D 0% +1  FABLE 7D 83% · Codex  5H 91%  7D 58%", "left: bare, as before")
+	end)
+
 	it("names an account that has no windows by what its source says about it, not a bare heading", function()
 		local alice = {
 			F.win({ label = "alice 5h", key = "5h", ms = 5 * F.H, r = 0.64, at = NOW + 2 * F.H, account = "alice" }),
@@ -246,7 +259,7 @@ describe("Display, shares left or used", function()
 		local short = line.short
 		eq(plain(short.text), "5H 62% · 7D 41% +1", "the shares alone, unnamed, up to the last window that could show")
 		eq({ line.from, short.to }, { 180, 180 }, "the line from the width its share needs (with the dots' room), the copy under it")
-		eq(short.marks, { { at = 6, ends = 18 }, { at = 18, ends = 33 } }, "its windows wrap away whole, and dots follow the last")
+		eq(short.marks, { { at = 6, bytes = 7, ends = 18 }, { at = 18, bytes = 23, ends = 33 } }, "its windows wrap away whole, and dots follow the last")
 		ok(has(short.text, "5H\194\16062% ·\194\1607D"), "its first window stays whole")
 		local sheet = render.sheet(model, settings, nil, "hint")
 		ok(has(sheet, "\tbackground-size: clamp(0px, calc((100% - 179.75px) * 1000000), 100000px) 100%;"), "the line's paint goes under that width")
@@ -283,14 +296,130 @@ describe("Display, shares left or used", function()
 		doc.models["Opus 5.5"].details = json.array({ { text = note, kind = "stale" } })
 		local _, data, render = setup(nil, doc)
 		local line, model, settings = drawn(data, render, status)
-		ok(has(plain(line.text), " · " .. status), "the status on the line as it came")
+		ok(has(plain((string.gsub(line.text, WJ, ""))), " · " .. status), "the status on the line as it came")
 		local sheet = render.sheet(model, settings, nil, "hint")
-		ok(has(sheet, 'lint:\194\1602\194\160errors;\194\160\\"strict\\"\194\160{x}\194\160/*\194\160y\194\160*/\194\160a\\\\b"'), "in the line's string: only the quote and the backslash escaped")
+		ok(has(sheet, 'lint:\194\1602\194\160errors;\194\160\\"strict\\"\194\160{x}\194\160/' .. WJ .. '*\194\160y\194\160*/\194\160a\\\\b"'), "in the line's string: only the quote and the backslash escaped (and no break after the slash)")
 		ok(has(sheet, "\\A   refreshed this quota recently; turn on its\\A "), "the note's `;` in the card's string")
 		ok(has(sheet, '\\A lint: 2 errors; \\"strict\\" {x} /* y */ a\\\\b\\A '), "and the status's")
 		table.insert(model.others, "one\ntwo\tthree")
 		ok(has(render.line_of(model, settings).text, "one\ntwo"), "(a line break in a status)")
 		ok(has(render.sheet(model, settings, nil, "hint2"), "one two three"), "a control character reads as a space: it would end the string")
+	end)
+
+	it("keeps a status that could break inside whole, and counts wide characters as wide as they draw", function()
+		local _, data, render = setup()
+		local short = drawn(data, render, "ci: ok")
+		local line, model, settings = drawn(data, render, "ci: build-status 日本 🙂")
+		ok(has(line.text, "build-" .. WJ .. "status"), "no break after a hyphen")
+		ok(has(line.text, "日" .. WJ .. "本"), "nor between East Asian characters")
+		-- 18 characters a glyph each, and three an em wide (10px, of the line's 6px glyphs), against `ci: ok`'s six
+		eq(line.glyphs - short.glyphs, 18 + 3 * 10 / 6 - 6, "an East Asian character or an emoji takes an em")
+		eq(line.marks[#line.marks].ends, line.glyphs, "the status is the line's last part: all of it fits, or the dots stand for it")
+		ok(has(render.sheet(model, settings, nil, "hint"), string.format("width: min(%spx, ", tostring(line.glyphs * 6 + 12))), "the capsule as wide as the text draws")
+		-- the card too: a row of 45 East Asian characters is 75 of its glyphs wide, and the shares stay at its right edge
+		local wide = string.rep("完", 45)
+		local _, model2, settings2 = drawn(data, render, wide)
+		ok(
+			has(render.sheet(model2, settings2, nil, "hint"), "5-hour window" .. string.rep(" ", 75 - 13 - 8) .. "62% left\\A "),
+			"a window's share right-aligned to the card's real width"
+		)
+	end)
+
+	it("keeps a symbol several characters make up whole, and counts it once", function()
+		local woman, tech = "\u{1F469}", "\u{1F469}\u{200D}\u{1F4BB}" -- a woman; with a joiner and a laptop, a technologist
+		local keycap, thumb, heart = "1\u{FE0F}\u{20E3}", "\u{1F44D}\u{1F3FD}", "\u{2764}\u{FE0F}"
+		local japan, usa = "\u{1F1EF}\u{1F1F5}", "\u{1F1FA}\u{1F1F8}"
+		local england = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}"
+		local _, data, render = setup()
+		-- how much wider than `ci: ok` a status makes the line, in px: a glyph is 6, an em 10
+		local short = drawn(data, render, "ci: ok").glyphs
+		local function px(text: string): number
+			return math.round((drawn(data, render, text).glyphs - short) * 6 * 1000) / 1000
+		end
+		local status = "Build: " .. tech .. tech .. " " .. keycap .. " " .. japan .. usa .. " " .. thumb .. " " .. heart .. " " .. england
+		local line = drawn(data, render, status)
+		ok(has(line.text, tech .. WJ .. tech), "a joined emoji whole, and no break between two of them")
+		ok(has(line.text, japan .. WJ .. usa), "a flag's two letters together, and no break between two flags")
+		for _, whole in { keycap, thumb, heart, england } do
+			ok(has(line.text, whole), "nothing put inside " .. whole)
+		end
+		eq(select(2, string.gsub(line.text, WJ, "")), 2, "a word joiner only between the symbols: one inside draws it in pieces")
+		-- `Build: ` and five spaces a glyph each, and eight symbols an em each, against `ci: ok`'s six glyphs
+		eq(px(status), 12 * 6 + 8 * 10 - 6 * 6, "each symbol counted once, an em wide")
+		-- what isn't an emoji without its selector, and what a text selector makes text again
+		eq({ px("ci: \u{2764}"), px("ci: " .. heart) }, { -6, -2 }, "an emoji selector makes a symbol an em wide")
+		eq({ px("ci: \u{26A1}"), px("ci: \u{26A1}\u{FE0E}") }, { -2, -6 }, "a text selector, a glyph")
+		eq({ px("ci: " .. tech), px("ci: " .. woman .. woman) }, { -2, 8 }, "two emoji a joiner doesn't tie are two")
+		eq({ px("ci: \u{1F1EF}"), px("ci: " .. japan .. "\u{1F1FA}") }, { -2, 8 }, "a flag's letter alone draws too, and a third starts another")
+		-- Hangul spelled out in its letters, and kana with its voicing mark apart, are one symbol each
+		eq({ px("ci: \u{D55C}"), px("ci: \u{1112}\u{1161}\u{11AB}") }, { -2, -2 }, "a syllable's letters")
+		eq({ px("ci: \u{65E5}"), px("ci: \u{65E5}\u{3099}") }, { -2, -2 }, "a voicing mark")
+	end)
+
+	it("counts half-width forms half an em, and kana as wide as Tern draws them on Windows", function()
+		-- (the other tests' world isn't Windows: kana an em there, as East Asian fonts usually have them)
+		local _, data, render = setup()
+		local base = drawn(data, render, "qa: extra").glyphs
+		local function px(render_: any, data_: any, status: string, from: number): number
+			return math.round((drawn(data_, render_, status).glyphs - from) * 6 * 1000) / 1000
+		end
+		eq(px(render, data, "qa: extra ｶﾀｶﾅ", base), 6 + 4 * 5, "half-width katakana: 5px each of the line's 10px")
+		eq(px(render, data, "qa: extra ｶﾞ｡￨", base), 6 + 4 * 5, "their marks and the half-width symbols too")
+		eq(px(render, data, "qa: extra Ａ１￥", base), 6 + 3 * 10, "full-width forms an em")
+		eq(px(render, data, "qa: extra ステータス", base), 6 + 5 * 10, "kana an em off Windows")
+		local w = H.world({ now = NOW, kv = H.kv_store(nil) })
+		eq(w.tern.runtime.os, "windows", "the harness's world is Windows")
+		local render2, data2 = w:load("render"), w:load("data")
+		w:write_cache(F.doc(NOW))
+		local base2 = drawn(data2, render2, "qa: extra").glyphs
+		eq(base2, base, "(the same line)")
+		-- ス 1595, テ 1575, ー 1350 and タ 1575 of the font's 2048 units an em: 37.55px, and a text counts whole px
+		eq(px(render2, data2, "qa: extra ステータス", base2), 6 + 38, "kana as wide as their font has each")
+		eq(px(render2, data2, "qa: extra ｶﾀｶﾅ", base2), 6 + 4 * 5, "half-width forms as anywhere")
+		-- what Tern draws 156.47px wider than `extra`: 日本語 30, の 8.36, ステータス 37.55, 表示 20, テスト 22.55, 🙂🙂 20, three spaces 18
+		eq(px(render2, data2, "qa: 日本語のステータス表示 テスト 🙂🙂 extra", base2), 157, "kanji, kana and emoji together: the next whole px")
+		local line, model, settings = drawn(data2, render2, "qa: ステータス")
+		local wide = math.round(line.glyphs * 6 * 1000) / 1000
+		eq(wide % 1, 0, "the line a whole number of px wide, as its box is")
+		ok(has(render2.sheet(model, settings, nil, "hint"), string.format("width: min(%dpx, ", wide + 12)), "and its capsule")
+	end)
+
+	it("counts a character and a mark spelled apart as Tern draws the two: as the one character they make, or side by side", function()
+		-- on Windows, where kana are as wide as their font has each (every width below was measured in a headless Tern)
+		local w = H.world({ now = NOW, kv = H.kv_store(nil) })
+		local render, data = w:load("render"), w:load("data")
+		w:write_cache(F.doc(NOW))
+		local base = drawn(data, render, "qa: extra").glyphs
+		-- how many px of the line `text` takes: what it and a space before it add to the status `qa: extra`
+		local function px(text: string): number
+			return math.round((drawn(data, render, "qa: extra " .. text).glyphs - base) * 6 * 1000) / 1000 - 6
+		end
+		local V, S = "\u{3099}", "\u{309A}" -- the voicing mark and the semi-voicing one, as characters of their own
+		-- き is 1583 and ぎ 1702 of the font's 2048 units an em: 19 of them are 146.86px and 157.90px
+		eq({ px(string.rep("き", 19)), px(string.rep("ぎ", 19)) }, { 147, 158 }, "(a kana and its voiced one aren't as wide)")
+		eq(px(string.rep("き" .. V, 19)), 158, "a kana and its voicing mark: as wide as the character the two make")
+		for _, pair in {
+			{ "は" .. S, "ぱ" }, { "ホ" .. S, "ポ" }, { "と" .. V, "ど" }, { "う" .. V, "ゔ" }, { "ウ" .. V, "ヴ" }, { "ヲ" .. V, "ヺ" },
+			{ "ゝ" .. V, "ゞ" }, { "か" .. V .. S, "が" }, { "あ" .. V, "あ" }, { "ん" .. S, "ん" },
+		} do
+			eq(px(string.rep(pair[1], 10)), px(string.rep(pair[2], 10)), pair[1] .. " as wide as " .. pair[2])
+		end
+		eq(px("か" .. S .. "セ" .. S .. "ト" .. S .. "ㇷ" .. S), 40, "a sound Unicode has no character for is one symbol, an em wide")
+		-- ㇷ is 1133 of the 2048: 55.32px for ten
+		eq(px(string.rep("ㇷ", 10)), 56, "the small katakana as wide as their font has each")
+		eq({ px("日" .. V), px("Ａ" .. V), px("ｶ" .. V), px("🙂" .. V) }, { 10, 10, 5, 10 }, "on any other East Asian character or emoji, the mark takes no room")
+		eq({ px("a" .. V), px("a" .. V .. V), px("1" .. S), px("e\u{0301}" .. V) }, { 12, 18, 12, 12 }, "after what the line's font draws, it takes a glyph")
+		-- accents: the line's font has them, the fonts East Asian characters are drawn from put them beside (あ is 8.36px)
+		eq({ px("e\u{0301}"), px("x\u{0301}\u{0302}"), px("a\u{20DD}") }, { 6, 6, 6 }, "an accent on a letter")
+		eq({ px("あ\u{0301}"), px("ｶ\u{0308}"), px("あ\u{0323}"), px("き" .. V .. "\u{0301}") }, { 14, 10, 19, 14 }, "after kana: half an em, or an em")
+		eq({ px("日\u{0301}"), px("Ａ\u{0301}") }, { 17, 17 }, "after another East Asian character: 6.97px")
+		eq(px("🙂\u{0301}"), 10, "on an emoji: none")
+		-- a joiner ties emoji only (あ and い are 8.36px each)
+		eq({ px("a\u{200D}b"), px("あ\u{200D}い"), px("🙂\u{200D}a"), px("日\u{200D}本") }, { 12, 17, 16, 20 }, "what a joiner doesn't make one symbol of is two")
+		eq({ px("\u{1F3F3}\u{FE0F}\u{200D}\u{26A7}\u{FE0F}"), px("\u{1F469}\u{1F3FD}\u{200D}\u{2695}\u{FE0F}") }, { 10, 10 }, "(an emoji joined to a symbol is one)")
+		-- selectors and a keycap's box make an emoji only of what has one
+		eq({ px("a\u{FE0F}"), px("\u{A9}\u{FE0F}"), px("7\u{FE0F}") }, { 6, 10, 10 }, "an emoji selector after a letter changes nothing")
+		eq({ px("a\u{20E3}"), px("#\u{20E3}"), px("7\u{FE0F}\u{20E3}") }, { 12, 10, 10 }, "a keycap's box after what isn't a key stands beside it")
 	end)
 
 	it("puts a source's long note on several rows of the card, and whole in the quota details", function()
@@ -350,14 +479,14 @@ describe("Display, shares left or used", function()
 		local line, model, settings = drawn(data, render, nil)
 		local sheet = render.sheet(model, settings, nil, "details Alt+Shift+U · settings Ctrl+Alt+O")
 		ok(has(sheet, "\n\tmax-width: calc(100% + 12px);\n\toverflow: hidden;\n\ttext-fit: shrink consistent;"), "a line longer than its card: the target is as wide as the pane's room when that is less")
-		ok(has(sheet, "\twidth: min(624px, calc(100% - 32px));"), "(its target, as before)")
+		ok(has(sheet, "\twidth: min(624px, calc(100% - 44px));"), "(its target, as before)")
 		-- a line shorter than its card: in a pane too narrow for the card its target takes the room, so the card can tell
 		local _, data2, render2 = setup({ ["omp-usage.style"] = "compact", ["omp-usage.line-parts"] = { provider = false, reset = false, saved = false } })
 		local short_line, model2, settings2 = drawn(data2, render2, nil)
 		eq(plain(short_line.text), "5H 62% · 7D 41% · FABLE 7D 83%")
 		local sheet2 = render2.sheet(model2, settings2, nil, "details Alt+Shift+U · settings Ctrl+Alt+O")
 		ok(
-			has(sheet2, "\twidth: calc(min(max(192px, clamp(0px, calc((282.35px - calc(100% - 32px)) * 100000), 282.35px)), calc(100% - 32px)) - clamp(0px, calc((1px - max(calc(100% - 32px) - 192px, 192px - calc(100% - 32px))) * 1000), 2px));"),
+			has(sheet2, "\twidth: calc(min(max(192px, clamp(0px, calc((282.35px - calc(100% - 44px)) * 100000), 282.35px)), calc(100% - 44px)) - clamp(0px, calc((1px - max(calc(100% - 44px) - 192px, 192px - calc(100% - 44px))) * 1000), 2px));"),
 			"the target: its line's width, or the room in a pane with less than the card needs"
 		)
 		ok(
@@ -395,6 +524,62 @@ describe("Display, shares left or used", function()
 		local used = data.build_model(settings, F.dock("Opus 5.5", nil), data.read_cache(data.now_ms()))
 		ok(left.signature ~= used.signature, "a change of Shares redraws the line, the card and the details")
 		eq({ data.share_word(left), data.share_word(used) }, { "left", "used" })
+	end)
+
+	it("lists a window's saved resets with no date after its dated ones, as many as the line counts", function()
+		local claude = F.claude(NOW)
+		claude[2].saved = 2
+		local _, data, render = setup(nil, F.doc(NOW, { claude = claude }))
+		local _, model, settings = drawn(data, render, nil)
+		local texts: { string } = {}
+		for _, row in render.card(model, "hint", settings.card_rows) do
+			if string.find(row.text, "saved reset", 1, true) then
+				table.insert(texts, (string.gsub(row.text, "^%s+", "")))
+			end
+		end
+		eq(#texts, 2, "two rows")
+		T.matches(texts[1], "^saved reset · in 10d", "the dated one")
+		eq(texts[2], "1 more saved reset", "the one with no date")
+	end)
+
+	it("draws no meter for a window that has reset, in the card or the quota details, left or used", function()
+		local function count(s: string, part: string): number
+			return select(2, string.gsub(s, part, "")) :: number
+		end
+		for _, metric in { "left", "used" } do
+			local w, data, render = setup({ ["omp-usage.metric"] = metric }, F.doc(NOW, { claude = F.claude(NOW, { in5 = -F.M }) }))
+			local _, model, settings = drawn(data, render, nil)
+			local rows = render.card(model, "hint", settings.card_rows)
+			eq({ rows[2].text, rows[2].right, rows[2].share == nil }, { "5-hour window", "reset", true }, metric .. ": the card's row")
+			local _, fresh_data, fresh_render = setup({ ["omp-usage.metric"] = metric })
+			local _, fresh, fresh_settings = drawn(fresh_data, fresh_render, nil)
+			local tracks = count(render.card_css(rows), "%(%-%-oc%-track%)")
+			local fresh_tracks = count(fresh_render.card_css(fresh_render.card(fresh, "hint", fresh_settings.card_rows)), "%(%-%-oc%-track%)")
+			eq(tracks, fresh_tracks * 2 // 3, metric .. ": the card's meters, but the reset window's")
+			local view: any = nil
+			w.cx.canvas.open = function(_self: any, spec: any): (number?, string?)
+				view = spec.view
+				return 7, nil
+			end
+			local details = w:load("details")
+			details.show(w.cx, render.card(model, "", settings.card_rows, "details"), "", "sig", true)
+			local windows, meters = 0, 0
+			local function walk(node: any)
+				if type(node) ~= "table" then
+					return
+				end
+				if node.ui == "el" and type(node.args[2]) == "table" then
+					local class = node.args[2].class
+					windows += if class == "oud-window" or class == "oud-window oud-low" then 1 else 0
+					meters += if class == "oud-track" then 1 else 0
+				end
+				for _, child in (if node.ui then node.args else node) do
+					walk(child)
+				end
+			end
+			walk(view)
+			eq({ windows, meters }, { 3, 2 }, metric .. ": the quota details' windows, a meter for the two with numbers")
+		end
 	end)
 end)
 
@@ -511,7 +696,11 @@ describe("Display, Stacked", function()
 			T.matches(line.hovered[2], "^Claude  %S", style .. ": the hover's copy has them in")
 			eq(line.hovered[1], line.rows[1].text, style .. ": the first row as it is")
 			local sheet = render.sheet(model, settings, nil, "hint")
-			ok(has(sheet, '::after {\n\tcontent: "\\A Claude\\A Claude\\A ";\n\toverflow: hidden;\n\twhite-space: pre;\n\tfont: 500 10px/15px var(--mono);\n\tcolor: var(--t4);'), style .. ": drawn faint on the tips' layer")
+			-- (after the block's four rows, in a string of their own, the blocks a short pane shows instead: three rows, two, one)
+			ok(has(sheet, '::after {\n\tcontent: "\\A Claude\\A Claude\\A " "\\A \\A Claude\\A \\A \\A \\A ";\n\toverflow: hidden;\n\tclip-path: inset('), style .. ": the tips' layer's text")
+			ok(has(sheet, ");\n\twhite-space: pre;\n\tfont: 500 10px/15px var(--mono);\n\tcolor: transparent;"), style .. ": a row a line, no color of its own")
+			ok(has(sheet, "\tbackground-image: linear-gradient(180deg, rgb(from var(--t4) r g b) 0px 15px, rgb(from var(--t4) r g b) 15px 30px, "), style .. ": drawn faint, a row at a time")
+			ok(has(sheet, "\n\tbackground-clip: text"), style .. ": that paint clipped to the repeats")
 			ok(has(sheet, "position: absolute;\n\tcontent: \"Claude  "), style .. ": the hover's copy")
 		end
 	end)
@@ -542,6 +731,67 @@ describe("Display, Stacked", function()
 		T.matches(line.rows[2].text, "^              7D", "alice's second window")
 		T.matches(line.rows[3].text, "^       bob    5H", "bob, under alice")
 		T.matches(line.hovered[3], "^Claude bob    5H", "hovered")
+	end)
+
+	it("lines its columns up after names with wide characters, the plan's pill and the bars where the text has them", function()
+		local IDEO = "\u{3000}" -- an ideographic space: an em of nothing
+		local function seats(first: string, second: string): any
+			local doc = F.doc(NOW)
+			doc.providers.anthropic = F.provider("anthropic", "Claude", {
+				F.win({ label = first .. " 5h", key = "5h", ms = 5 * F.H, r = 0.55, at = NOW + 2 * F.H, account = first }),
+				F.win({ label = first .. " 7d", key = "7d", ms = 7 * F.D, r = 0.38, at = NOW + 3 * F.D, account = first }),
+				F.win({ label = second .. " 5h", key = "5h", ms = 5 * F.H, r = 0.9, at = NOW + 2 * F.H, account = second }),
+			}, NOW, {
+				accounts = { first, second },
+				details = {
+					{ text = "Plan: Max", kind = "plan", valueText = "Max", account = first },
+					{ text = "Plan: Pro", kind = "plan", valueText = "Pro", account = second },
+				},
+			})
+			return doc
+		end
+		-- places in px: a glyph is 6, an East Asian character or an emoji 10
+		local function px(x: number): number
+			return math.round(x * 6 * 1000) / 1000
+		end
+		local function places(list: { any }): { any }
+			local out = {}
+			for _, item in list do
+				table.insert(out, { px(item.at), px(item.glyphs), item.row })
+			end
+			return out
+		end
+		local kv = with(STACK, { ["omp-usage.mode"] = "all", ["omp-usage.line-parts"] = { plan = true } })
+		local _, data, render = setup(kv, seats("田中太郎", "🦊fox"))
+		local line = drawn(data, render, nil)
+		eq(line.ghosts, { "", "Claude 田中太郎", "Claude" }, "what each row repeats")
+		-- `Claude ` 42px, 田中太郎 40, a space, then the pill; `Claude ` 42, 🦊fox 28, a space, then the pill
+		eq(places(line.pills), { { 88, 30, 0 }, { 76, 30, 2 } }, "each plan's pill starts where its text does, as wide as it")
+		-- the widest row's `Claude 田中太郎  Max ` is 118px: two glyphs on the windows start, then `5H ` and the bar
+		eq(places(line.bars), { { 148, 48, 0 }, { 148, 48, 1 }, { 148, 48, 2 } }, "every row's bar at the same px, over its blanks")
+		T.matches(line.rows[1].text, "^Claude 田中太郎  Max   5H ", "the first row")
+		-- under the name, blanks as wide as it draws: 40px is five spaces and an ideographic one
+		eq(string.sub(line.rows[2].text, 1, 12 + #IDEO + 8 + 2), string.rep(" ", 12) .. IDEO .. string.rep(" ", 8) .. "7D", "the second row's blanks as wide as the names above")
+		T.matches(line.rows[3].text, "^       🦊fox  Pro     5H ", "the third row padded to the first's width")
+		T.matches(line.hovered[2], "^Claude 田中太郎        7D ", "the hover's copy has the names in")
+		-- names 2px apart: no blanks are 2px wide, so the column is a little wider and both rows reach it to the px
+		local _, data2, render2 = setup(with(STACK, { ["omp-usage.mode"] = "all" }), seats("田中", "bob"))
+		local narrow = drawn(data2, render2, nil)
+		T.matches(narrow.rows[1].text, "^Claude 田中  " .. IDEO .. "5H ", "the wider name: an em more of blank after it")
+		T.matches(narrow.rows[3].text, "^       bob    5H ", "the other: two glyphs more")
+		eq(places(narrow.bars), { { 102, 48, 0 }, { 102, 48, 1 }, { 102, 48, 2 } }, "their bars in one column")
+		-- a name with its voicing marks spelled apart (as macOS has file names) draws as the name with them in: on
+		-- Windows, where kana are as wide as their font has each, 19 `ぎ` are 158px
+		local function windows(name: string): any
+			local w = H.world({ now = NOW, kv = H.kv_store(kv) })
+			local render3, data3 = w:load("render"), w:load("data")
+			w:write_cache(seats(name, "qa"))
+			return drawn(data3, render3, nil)
+		end
+		local whole, apart = windows(string.rep("ぎ", 19)), windows(string.rep("き\u{3099}", 19))
+		eq(places(whole.pills)[1], { 42 + 158 + 6, 30, 0 }, "a kana name's pill starts after the name as it draws")
+		eq({ places(apart.pills), places(apart.bars) }, { places(whole.pills), places(whole.bars) }, "the same name with its marks apart: every pill and bar at the same px")
+		eq((string.gsub(apart.rows[2].text, "%S.*", "")), (string.gsub(whole.rows[2].text, "%S.*", "")), "and the same blanks under it")
 	end)
 
 	it("draws each style's rows", function()
@@ -601,6 +851,38 @@ describe("Display, Stacked", function()
 		local _, data, render = setup(with(ALL, STACK), doc)
 		local line = drawn(data, render, nil)
 		eq({ line.rows[4].text, line.rows[4].color }, { "+2 more · lowest 5H <1%", "var(--ou-num-bad)" })
+		eq(line.rows[4].dim, nil, "new numbers: at full strength")
+	end)
+
+	it("takes an empty window for lower than one with under 1% left", function()
+		local doc = two_providers(NOW)
+		doc.providers["openai-codex"] = F.provider("openai-codex", "Codex", {
+			F.win({ label = "5h", key = "5h", ms = 5 * F.H, r = 0.004, at = NOW + 3 * F.H, provider = "openai-codex" }),
+			F.win({ label = "7d", key = "7d", ms = 7 * F.D, r = 0, at = NOW + 5 * F.D, provider = "openai-codex" }),
+		}, NOW)
+		local _, data, render = setup(with(ALL, STACK), doc)
+		local settings = data.load_settings()
+		local function stacked(): any
+			return render.line_of(data.build_model(settings, F.dock("Opus 5.5", nil), data.read_cache(data.now_ms())), settings)
+		end
+		local line = stacked()
+		eq(line.rows[4].text, "+2 more · lowest 7D 0%", "both read 0 as whole percents: `<1%` is the higher")
+		eq(line.folds.rows[10].text, "5 rows · lowest 7D 0%", "in a folded block too")
+		settings.metric = "used"
+		eq(stacked().rows[4].text, "+2 more · most used 7D 100%", "used: 100% over `>99%`")
+	end)
+
+	it("draws the last row faint while the numbers it sums up are old", function()
+		local doc = two_providers(NOW)
+		doc.providers["openai-codex"] = F.provider("openai-codex", "Codex", {
+			F.win({ label = "5h", key = "5h", ms = 5 * F.H, r = 0.004, at = NOW + 3 * F.H, provider = "openai-codex" }),
+			F.win({ label = "7d", key = "7d", ms = 7 * F.D, r = 0.58, at = NOW + 5 * F.D, provider = "openai-codex" }),
+		}, NOW, { observed = NOW - 11 * F.M })
+		local _, data, render = setup(with(ALL, STACK), doc)
+		local line = drawn(data, render, nil)
+		eq({ line.rows[4].text, line.rows[4].dim }, { "+2 more · lowest 5H <1%", true }, "Codex's numbers are 11 minutes old")
+		eq(line.rows[1].dim, nil, "Claude's rows, with new numbers, stay as they are")
+		ok(has(render.line_paint(line), "rgb(from var(--ou-num-bad) r g b / 45%) 45px 60px"), "the row keeps its tone, faint")
 	end)
 
 	it("keeps four rows as they are", function()
@@ -610,11 +892,66 @@ describe("Display, Stacked", function()
 		eq({ line.rows[4].text, line.rows[4].color }, { OTHER, "var(--ou-soft)" })
 	end)
 
+	it("has, for a pane too short for it, the blocks of fewer rows it folds to: its first rows and one that sums up the rest", function()
+		local _, data, render = setup(with(ALL, STACK), two_providers(NOW))
+		local line = drawn(data, render, nil)
+		local folds = line.folds
+		local texts = {}
+		for _, row in folds.rows do
+			table.insert(texts, row.text)
+		end
+		local first, second, third = line.rows[1].text, line.rows[2].text, line.rows[3].text
+		eq(texts, {
+			first, second, third, "+2 more · lowest 7D 58%",
+			first, second, "+3 more · lowest 7D 58%",
+			first, "+4 more · lowest 7D 41%",
+			"5 rows · lowest 7D 41%",
+		}, "the line's four rows, then three, two and one: the last row counts what the block leaves out, and its lowest window")
+		eq({ #line.rows, #line.bars, render.line_height(line) }, { 4, 3, 58 }, "the line itself is its own four rows")
+		eq(render.line_height(folds), 148, "ten rows in all")
+		local bars = {}
+		for _, bar in folds.bars do
+			table.insert(bars, { bar.row, bar.at })
+		end
+		eq(bars, { { 0, 17 }, { 1, 17 }, { 2, 17 }, { 4, 17 }, { 5, 17 }, { 7, 17 } }, "each row's bar comes with it")
+		eq(folds.ghosts, { "", "Claude", "Claude", "", "", "Claude", "", "", "", "" }, "and what it repeats")
+		eq({ folds.hovered[6], folds.hovered[10] }, { line.hovered[2], "5 rows · lowest 7D 41%" }, "hovered too")
+		ok(has(render.line_paint(folds), "rgb(from var(--ou-soft) r g b) 135px 150px"), "a row's color where it is drawn")
+	end)
+
+	it("tones and dims a folded block's last row as the rows it sums up, and says the count alone in a block too narrow for more", function()
+		local doc = two_providers(NOW)
+		doc.providers["openai-codex"] = F.provider("openai-codex", "Codex", {
+			F.win({ label = "5h", key = "5h", ms = 5 * F.H, r = 0.004, at = NOW + 3 * F.H, provider = "openai-codex" }),
+			F.win({ label = "7d", key = "7d", ms = 7 * F.D, r = 0.58, at = NOW + 5 * F.D, provider = "openai-codex" }),
+		}, NOW, { observed = NOW - 11 * F.M })
+		local _, data, render = setup(with(ALL, STACK), doc)
+		local rows = drawn(data, render, nil).folds.rows
+		eq({ rows[10].text, rows[10].color, rows[10].dim }, { "5 rows · lowest 5H <1%", "var(--ou-num-bad)", true }, "all of it: Codex's lowest, 11 minutes old")
+		local _, data2, render2 = setup(with(STACK, { ["omp-usage.line-parts"] = { provider = false, bar = false, reset = false, saved = false } }))
+		local narrow = drawn(data2, render2, nil)
+		eq(narrow.glyphs, 17, "rows of a label and a share")
+		eq({ narrow.folds.rows[5].text, narrow.folds.rows[6].text, narrow.folds.glyphs }, { "+2 more", "3 rows", 17 }, "the block keeps its width")
+		local _, data3, render3 = setup(STACK, (function()
+			local one = F.doc(NOW)
+			one.models["Opus 5.5"] = F.model("anthropic", "Claude", { F.win({ label = "5h", key = "5h", ms = 5 * F.H, r = 0.62, at = NOW + 2 * F.H }) }, NOW)
+			return one
+		end)())
+		eq(drawn(data3, render3, nil).folds, nil, "a block of one row has nothing to fold to")
+		local _, data4, render4 = setup()
+		eq(drawn(data4, render4, nil).folds, nil, "nor a single line")
+	end)
+
 	it("draws old numbers' rows faint", function()
 		local _, data, render = setup(STACK, F.doc(NOW, { observed = NOW - 11 * F.M }))
 		local line = drawn(data, render, nil)
 		eq({ line.rows[1].dim, line.bars[1].dim }, { true, true })
 		ok(has(render.line_paint(line), "rgb(from var(--ou-num-ok) r g b / 45%) 0px 15px"), "the first row's paint")
+		local _, model, settings = drawn(data, render, nil)
+		ok(
+			has(render.sheet(model, settings, nil, "hint"), "linear-gradient(180deg, rgb(from var(--t4) r g b / 45%) 0px 15px, rgb(from var(--t4) r g b / 45%) 15px 30px, "),
+			"and its provider's repeats on the rows under it fade with them"
+		)
 	end)
 end)
 
@@ -625,10 +962,46 @@ describe("Display, where the line sits", function()
 		local _, model, settings = drawn(data, render, nil)
 		return render.sheet(model, settings, nil, "hint")
 	end
+	-- The height of the view of a pane that fills its window, as the sheet writes it: the window's less what Tern's
+	-- chrome takes over the pane (a header's too) and under it.
+	local VIEW = "(100vh - var(--ou-top, 40px) - var(--ou-head, 0px) - var(--ou-foot, 6px))"
+	-- How many of a stacked block's `count` rows `sheet` shows in `dock` (the rule's selector) while the pane's view is
+	-- `view` px tall: a row goes for each height the dock's fold names that the view is under.
+	local function rows_shown(sheet: string, dock: string, count: number, view: number): number
+		local from = string.find(sheet, "\n" .. dock .. " {\n\t--ou-cut: ", 1, true)
+		ok(from ~= nil, "a fold for " .. dock)
+		local to = string.find(sheet, ";\n", from :: number, true) :: number
+		local shown = count
+		for px in string.gmatch(string.sub(sheet, from :: number, to), "([%d.]+)px %- %(100vh %- var%(%-%-ou%-top, 40px%) %- var%(%-%-ou%-head, 0px%) %- var%(%-%-ou%-foot, 6px%)%)") do
+			if (tonumber(px) :: number) > view then
+				shown -= 1
+			end
+		end
+		return shown
+	end
+	-- How many of them it shows at least, in a pane however short, while the block's origin stands `above` px under
+	-- its view's top (what shows above the composer holds it there): a row goes for each height the fold names that
+	-- is more than that.
+	local function rows_held(sheet: string, dock: string, count: number, above: number): number
+		local from = string.find(sheet, "\n" .. dock .. " {\n\t--ou-cut: ", 1, true)
+		ok(from ~= nil, "a fold for " .. dock)
+		local to = string.find(sheet, ";\n", from :: number, true) :: number
+		local shown = count
+		for px in string.gmatch(string.sub(sheet, from :: number, to), ", ([%d.]+)px %- var%(%-%-ou%-above, 0px%)%)") do
+			if (tonumber(px) :: number) > above then
+				shown -= 1
+			end
+		end
+		return shown
+	end
 
 	it("Above the bar: room over every composer, and the line lifted clear of the context bar's labels", function()
 		local sheet = sheet_of(nil)
-		ok(has(sheet, ".sf-dock " .. EDITOR .. " {\n\tmargin-top: 18px;\n}"), "the room")
+		-- the room is a box of the dock's, right above the composer, that a short pane takes back (see Stacked's)
+		ok(has(sheet, ".sf-dock:has(" .. EDITOR .. "):not(.sf-chat-spine):not(.sf-chat-reader):not(.sf-chat-console):not(.sf-tray-ctx)::after,\n"), "the room")
+		ok(has(sheet, "::after {\n\tcontent: '';\n\tdisplay: block;\n\tflex: 0 100000 18px;\n\tmin-height: 0;\n\tmargin-top: -4px;\n\tpointer-events: none;\n}"), "18px, first to give way")
+		ok(not has(sheet, ".sf-dock " .. EDITOR .. " {\n\tmargin-top: 18px;\n}"), "not a margin on the composer, which no pane could take back")
+		ok(has(sheet, ".sf-dock.sf-chat-spine:not(.sf-tray-ctx) " .. EDITOR .. " {\n\tmargin-top: 23px;\n}"), "Spine's is under its hairline, in the composer with the line")
 		ok(has(sheet, ":not(:last-child) {\n\tmargin-bottom: 12px;\n}"), "another block above keeps clear")
 		ok(has(sheet, "top: auto;\n\tbottom: 100%;\n\tmargin-bottom: 5px;"), "the line over the meter")
 		ok(has(sheet, "top: -32px;"), "the hover target over it, its copy on the line")
@@ -642,8 +1015,11 @@ describe("Display, where the line sits", function()
 		local sheet = sheet_of({ ["omp-usage.place"] = "below" })
 		ok(not has(sheet, ".sf-dock " .. EDITOR .. " {\n\tmargin-top"), "no room over every composer")
 		ok(has(sheet, ".sf-dock.sf-chat-spine " .. EDITOR .. " {\n\tmargin-top: 23px;\n}"), "Spine keeps its room under the hairline, over the tray too")
+		local rest = ":not(.sf-chat-spine):not(.sf-chat-console) " .. EDITOR .. " {\n\tpadding-top: "
+		ok(has(sheet, ".sf-dock.sf-chat-reader.sf-fresh:not(.sf-folded)" .. rest .. "32px;\n}"), "Reader's opening composer: a line more over Tern's 18px")
+		ok(has(sheet, ".sf-dock.sf-folded" .. rest .. "20px;\n}") and not has(sheet, ".sf-dock.sf-chat-reader.sf-fresh" .. rest), "folded, the opening composer's too: over Tern's 6px, not the 18 that made it 12px too tall")
 		ok(has(sheet, "top: calc(100% + 14px);"), "Spine's line under Tern's labels there")
-		T.matches(sheet, "%.sf%-chat%-spine:not%(%.sf%-tray%-ctx%) :is%([^\n]*%):hover::after {\n\tbottom: calc%(100%% %+ 18px%);\n}", "its card opens above the hairline")
+		T.matches(sheet, "%.sf%-chat%-spine :is%([^\n]*%) {\n\t%-%-ou%-gap: 18px;\n}", "its card opens above the hairline, as much further over the target")
 		ok(has(sheet, ".sf-dock.sf-chat-spine " .. EDITOR .. "::after {\n\tcontent: '';\n\tdisplay: block;"), "a box far up keeps Spine's column from cutting the line off at rest")
 		ok(has(sheet, ".tv:has(> .tv-layer .sf-picker.at-composer) .sf-dock.sf-chat-spine:not(.sf-tray-ctx) " .. EDITOR .. "::after {\n\ttop: -49px;\n}"), "but only over the line and the context bar's marks while a picker rises from the composer, which Tern places from the same bounds")
 		ok(has(sheet, ".tv:has(> .tv-layer .sf-picker.at-composer) .sf-dock.sf-chat-spine.sf-tray-ctx " .. EDITOR .. "::after {\n\ttop: calc(-49px - var(--sf-tray-lift, 0px));\n}"), "and as much higher as Tern lifts the context bar over its agents tray, the line staying under it")
@@ -651,19 +1027,30 @@ describe("Display, where the line sits", function()
 		-- under the meter as Tern lifted it
 		ok(not has(sheet, ".sf-col.sf-tray {\n\tpadding-top") and not has(sheet, ".sf-col.sf-tray {\n\tmargin-top"), "the tray keeps its own room")
 		ok(has(sheet, ".sf-tray-ctx .sf-meter[data-role='omp.composer.context']::after {\n\tleft: 0;\n\tright: 0;\n\ttop: calc(100% + 4px + var(--sf-tray-lift, 0px));\n\tbottom: auto;\n\tmargin-bottom: 0;\n}"), "the line back down in the composer")
-		T.matches(sheet, "%.sf%-tray%-ctx :is%([^\n]*%) {\n\tleft: calc%(var%(%-%-sf%-tray%-ctx%-l, 22px%) %- 6px%);\n\ttop: 4px;", "and its hover target with it")
-		ok(has(sheet, ".sf-chat-spine.sf-tray-ctx .sf-meter[data-role='omp.composer.context']::after {\n\ttop: calc(100% + 12px + var(--sf-tray-lift, 0px));\n}"), "Spine's: in its room under the hairline")
+		T.matches(sheet, "%.sf%-tray%-ctx :is%([^\n]*%) {\n\tleft: calc%(var%(%-%-sf%-tray%-ctx%-l, 22px%) %- 6px%);\n\ttop: calc%(4px %+ 1px%);", "and its hover target with it (Tern lifts the meter from 1px lower there)")
+		ok(has(sheet, ".sf-chat-spine.sf-tray-ctx .sf-meter[data-role='omp.composer.context']::after {\n\ttop: calc(100% + 13px + var(--sf-tray-lift, 0px));\n}"), "Spine's: in its room under the hairline, 1px under its target's top as without the tray")
 		T.matches(sheet, "%.sf%-chat%-spine%.sf%-tray%-ctx :is%([^\n]*%) {\n\ttop: 14px;\n}", "its target there too")
 		local above = sheet_of(nil)
-		ok(has(above, ".sf-dock.sf-tray-ctx > .sf-col.sf-tray {\n\tmargin-top: 18px;\n}") and has(above, "top: calc(-32px - var(--sf-tray-lift, 0px));"), "Above the bar: over the lifted meter, as before")
+		ok(has(above, ".sf-dock.sf-tray-ctx > .sf-col.sf-tray {\n\tmargin-top: 18px;\n}") and has(above, "top: calc(-32px + 1px - var(--sf-tray-lift, 0px));"), "Above the bar: over the lifted meter, as before")
 		ok(not has(above, ".sf-chat-spine.sf-tray-ctx .sf-meter") and not has(above, "16px + var(--sf-tray-lift"), "with no Spine or Console rule of its own")
-		ok(has(above, ".tv:has(> .tv-layer .sf-picker.at-composer) .sf-dock.sf-chat-spine.sf-tray-ctx " .. EDITOR .. "::after {\n\ttop: calc(-63px - var(--sf-tray-lift, 0px));\n}"), "a picker over the tray clears the line over the lifted bar, the tray's room for the input's")
+		ok(has(above, ".tv:has(> .tv-layer .sf-picker.at-composer) .sf-dock.sf-chat-spine.sf-tray-ctx " .. EDITOR .. "::after {\n\ttop: calc(-45px - var(--sf-tray-lift, 0px));\n}"), "a picker over the tray clears the line over the lifted bar; the composer keeps no room under the tray")
 		ok(has(sheet, ".sf-dock.sf-chat-reader:not(.sf-chat-spine):not(.sf-chat-console) " .. EDITOR .. " {\n\tpadding-top: 28px;\n}"), "Reader's input, a line lower, tray or not")
 		-- Console's meter is in the column's flow, on the input's box: the box grows instead, the line in it
-		ok(not has(sheet, ".sf-chat-console:not"), "Console's column keeps its padding")
-		ok(has(sheet, ".sf-dock.sf-chat-console " .. EDITOR .. " > [data-role='omp.composer.line'] {\n\tpadding-top: calc((40px - var(--sf-lh, 17px)) / 2 + 14px);\n}"), "Console's input box, a line taller at the top")
+		ok(not string.find(sheet, "%.sf%-dock%.sf%-chat%-console[^\n{]*omp%.editor'%] {\n\tpadding"), "Console's column keeps its padding")
+		ok(has(sheet, ".sf-dock.sf-chat-console " .. EDITOR .. " > [data-role='omp.composer.line'] {\n\tpadding-top: calc((40px - var(--sf-lh, 17px)) / 2 + 18px);\n}"), "Console's input box, a line taller at the top, the line inset from its border")
+		-- the inset's 4px made the dock that much taller than 0.12.5's, and put omp's bar out of a short pane that
+		-- much sooner: a box right above the composer holds Tern's gap there and gives way first
+		local console = ".sf-dock:has(" .. EDITOR .. ").sf-chat-console:not(.sf-tray-ctx)"
+		ok(has(sheet, console .. " > :last-child {\n\torder: 1;\n\tmargin-top: -4px;\n}"), "the composer starts the inset's 4px higher")
+		ok(has(sheet, console .. "::after {\n\tcontent: '';\n\tdisplay: block;\n\tflex: 0 100000 4px;\n\tmin-height: 0;\n\tmargin-top: -4px;\n\tpointer-events: none;\n}"), "under a box that holds them at rest, and that a pane too short for the dock takes back before anything else")
+		ok(not has(above, console .. " > :last-child {\n\torder: 1;\n\tmargin-top"), "only Under the bar, where the box is taller")
 		ok(has(sheet, ".sf-chat-console.sf-tray-ctx .sf-meter[data-role='omp.composer.context']::after {\n\ttop: calc(100% + 16px + var(--sf-tray-lift, 0px));\n}"), "over the tray too")
 		T.matches(sheet, "%.sf%-chat%-console :is%([^\n]*%) {\n\tz%-index: 1;\n}", "its target over the input's box, which would take its pointer")
+		T.matches(sheet, "%.sf%-dock%.sf%-chat%-console :is%([^\n]*%) {\n\tleft: calc%([^\n]*%+ 6px%);\n\tright: auto;\n\ttop: 4px;\n\twidth: min%(", "inset from the box's border by the capsule's pad, over the tray too")
+		ok(
+			has(sheet, ".sf-dock.sf-chat-console.sf-tray-ctx .sf-meter[data-role='omp.composer.context']::after {\n\tleft: calc(max(0px, (100% + var(--sf-tray-ctx-l, 22px) + var(--sf-tray-ctx-r, 22px) - 1040px) / 2) + var(--cn-gut) - var(--sf-tray-ctx-l, 22px));\n\tright: calc(max(0px, (100% + var(--sf-tray-ctx-l, 22px) + var(--sf-tray-ctx-r, 22px) - 1040px) / 2) + 12px - var(--sf-tray-ctx-r, 22px));\n\tmargin-top: 4px;\n}"),
+			"and the line at the same place in the box from the lifted meter, which runs between the tray's sides"
+		)
 		ok(has(sheet, ".sf-chat-console .sf-meter[data-role='omp.composer.context'] {\n\tz-index: 2;\n}"), "and the line over the target's capsule")
 		T.matches(above, "%.sf%-chat%-console%.sf%-tray%-ctx :is%([^\n]*%) {\n\ttop: calc%(%-32px %- var%(%-%-sf%-tray%-lift, 0px%) %- 12px%);\n}", "Above the bar, Console's target goes up with its meter over the tray")
 		for _, s in { sheet, above } do
@@ -675,23 +1062,338 @@ describe("Display, where the line sits", function()
 
 	it("Stacked: a block as tall as its rows, and what omp shows above the composer clear of all of it", function()
 		local sheet = sheet_of({ ["omp-usage.place"] = "stack" })
-		ok(has(sheet, "height: 43px;") and has(sheet, "white-space: pre;"), "three rows")
+		ok(has(sheet, "height: 88px;") and has(sheet, "white-space: pre;"), "three rows, and under them the two and the one a short pane shows instead")
 		ok(has(sheet, "62% left  2h\\A "), "a row a line")
 		ok(has(sheet, "left: auto;\n\tright: 0;\n\twidth: 270px;\n\tmax-width: 100%;"), "at the meter's right end, no wider than it")
-		ok(has(sheet, ":not(:last-child) {\n\tmargin-bottom: 42px;\n}"), "another block above: 12px and the two rows more")
-		ok(has(sheet, ".sf-dock:not(.sf-chat-spine) > .sf-row[data-role='omp.hud.activity'],"), "the working row too")
-		ok(has(sheet, "margin-bottom: 36px;"), "by the two rows more")
-		ok(has(sheet, ".sf-dock.sf-chat-spine:not(.sf-tray-ctx) > .sf-row[data-role='omp.hud.activity'] {\n\tmargin-bottom: 56px;\n}"), "Spine has no room above its hairline")
+		-- what shows above the line keeps what it keeps Above the bar; the rows' room is the dock's box (below)
+		ok(has(sheet, ":not(:last-child) {\n\tmargin-bottom: 12px;\n}"), "another block above: its 12px")
+		local no_jobs = ":not(:has(> [data-role='omp.hud.jobs']:not(.sf-void):not(.sf-hidden)))"
+		local working = " > .sf-row[data-role='omp.hud.activity']"
+		ok(has(sheet, ".sf-dock:not(.sf-chat-spine)" .. no_jobs .. working .. ",\n.sf-dock.sf-chat-spine.sf-tray-ctx" .. no_jobs .. working .. " {\n\tmargin-bottom: 6px;\n}"), "the working row 6px, while no job rows come after it")
+		ok(has(sheet, ".sf-dock.sf-chat-spine:not(.sf-tray-ctx)" .. no_jobs .. working .. " {\n\tmargin-bottom: 6px;\n}"), "Spine's too")
+		local jobs = " > [data-role='omp.hud.jobs']:not(.sf-void):not(.sf-hidden):not(:last-child)"
+		-- (Console without attachments, or folded, where their row has no height)
+		local attached = ":is(.sf-folded, :not(:has(" .. EDITOR .. " > .sf-row[data-role='omp.composer.chips']:not(.sf-void):not(.sf-hidden))))"
+		ok(has(sheet, ".sf-dock.sf-chat-spine:not(.sf-tray-ctx).sf-chat-console:not(.sf-tray-ctx)" .. attached .. jobs .. " {\n\tmargin-bottom: 15px;\n}"), "Spine's job rows: 3px over the block, not flush on it")
+		ok(has(sheet, ".sf-dock:not(.sf-chat-spine).sf-chat-console:not(.sf-tray-ctx)" .. attached .. jobs .. " {\n\tmargin-bottom: 17px;\n}"), "Console's job rows, a line tall: 7px over it, as over the tray")
+		ok(has(sheet_of(nil), ".sf-dock:not(.sf-chat-spine).sf-chat-console:not(.sf-tray-ctx)" .. attached .. jobs .. " {\n\tmargin-bottom: 17px;\n}"), "Above the bar too")
+		ok(not has(sheet_of({ ["omp-usage.place"] = "below" }), "margin-bottom: 17px;"), "Under the bar the line is in the composer")
 		ok(has(sheet, ".tv:has(> .tv-layer .sf-picker.at-composer) .sf-dock.sf-chat-spine:not(.sf-tray-ctx) " .. EDITOR .. "::after {\n\ttop: -75px;\n}"), "over all its rows and Tern's padding while a picker rises from the composer")
-		ok(has(sheet, ".tv:has(> .tv-layer .sf-picker.at-composer) .sf-dock.sf-chat-spine.sf-tray-ctx " .. EDITOR .. "::after {\n\ttop: calc(-93px - var(--sf-tray-lift, 0px));\n}"), "and over the tray, lifted with the bar, with the room the tray brings")
+		ok(has(sheet, ".tv:has(> .tv-layer .sf-picker.at-composer) .sf-dock.sf-chat-spine.sf-tray-ctx " .. EDITOR .. "::after {\n\ttop: calc(-75px - var(--sf-tray-lift, 0px));\n}"), "and over the tray, lifted with the bar: Spine's composer keeps no room there")
 		ok(has(sheet, ".sf-dock.sf-chat-spine:not(.sf-tray-ctx):not(.sf-folded) " .. EDITOR .. " > .sf-row[data-role='omp.composer.chips']:has(> .sf-expand) > .sf-card:first-child > .sf-card-head > .sf-card-end:is(.sf-hidden, .sf-void) {\n\t--sp-side: 0px;\n\tmargin-top: -12px !important;\n}"), "Spine with attachments: no room over the input, the target only under Tern's 12px")
 		ok(has(sheet_of(nil), ".sf-chat-spine :is(") and has(sheet_of(nil), "calc(100% - 2 * var(--sp-side) + 12px));\n\tz-index: 0;\n}"), "Spine's hover target takes the pointer at rest")
-		ok(has(sheet, "position: absolute;\n\tright: 0;\n\tbottom: calc(100% + 8px);"), "the card opens from the right")
+		ok(has(sheet, "position: sticky;\n\ttop: 5px;\n\tfloat: right;\n"), "the card opens from the right")
 		local left = sheet_of({ ["omp-usage.place"] = "stack", ["omp-usage.line-align"] = "left" })
 		ok(has(left, "left: 0;\n\tright: auto;\n\twidth: 270px;"), "at the left end")
-		ok(has(left, "position: absolute;\n\tleft: 0;\n\tbottom: calc(100% + 8px);"), "the card from the left")
+		ok(has(left, "position: sticky;\n\ttop: 5px;\n\tfloat: left;\n"), "the card from the left")
 		local kept = sheet_of({ ["omp-usage.place"] = "stack", ["omp-usage.align"] = "left" })
 		ok(has(kept, "left: 0;\n\tright: auto;\n\twidth: 270px;"), "0.9's Stacked at Left still places a stacked line")
+	end)
+
+	it("Stacked keeps its room in a box of the dock's, which a short pane takes back before the composer", function()
+		local sheet = sheet_of({ ["omp-usage.place"] = "stack" })
+		local shown = ":not(.sf-void):not(.sf-hidden)"
+		local function box(height: string, gap: string): string
+			return "::after {\n\tcontent: '';\n\tdisplay: block;\n\tflex: 0 100000 " .. height .. ";\n\tmin-height: 0;\n\tmargin-top: " .. gap .. ";\n\tpointer-events: none;\n}"
+		end
+		-- (a dock with omp's composer in it: another program's has no line to keep room for)
+		local omp = ".sf-dock:has(" .. EDITOR .. ")"
+		ok(has(sheet, omp .. " > :last-child {\n\torder: 1;\n}"), "right above the tray and the composer, which come last")
+		ok(
+			has(
+				sheet,
+				omp .. ":not(.sf-chat-spine):not(.sf-chat-reader):not(.sf-chat-console):not(.sf-tray-ctx)::after,\n"
+					.. omp .. ".sf-chat-console:not(.sf-tray-ctx):is(.sf-folded, :not(:has(" .. EDITOR .. " > .sf-row[data-role='omp.composer.chips']" .. shown .. ")))::after,\n"
+					.. omp .. ".sf-chat-reader:not(.sf-fresh):not(.sf-tray-ctx)::after,\n"
+					.. omp .. ".sf-chat-reader.sf-fresh:not(.sf-tray-ctx):has(> :not(:last-child)" .. shown .. ")::after,\n"
+					.. omp .. ".sf-chat-reader.sf-fresh:not(.sf-tray-ctx):has(> .sf-tray-dotted)"
+					.. box("calc(18px + var(--ou-rows, 0px))", "-4px")
+			),
+			"the first row's 18px and the rows past it, less the 4px Tern keeps between a dock's blocks; it shrinks 100000 times sooner than they do"
+		)
+		ok(has(sheet, omp .. ":not(.sf-chat-spine).sf-tray-ctx" .. box("var(--ou-rows, 0px)", "-4px")), "over the tray's cards the tray keeps the first row's room above itself")
+		ok(has(sheet, omp .. ".sf-chat-spine" .. box("var(--ou-rows, 0px)", "0px")), "Spine keeps none above its hairline, and no gap")
+		ok(not has(sheet, "\n.sf-dock.sf-chat-spine::after") and not has(sheet, "\n.sf-dock > :last-child"), "no dock without the composer gets the box")
+		local above = ":has(> :not(:first-child):not(:last-child):not(.sf-tray)" .. shown .. ")"
+		ok(has(sheet, ".sf-dock:not(.sf-chat-spine):not(.sf-chat-console)" .. above .. ",\n"), "the rows' room only while something shows above the line")
+		ok(has(sheet, ".sf-dock.sf-chat-spine.sf-tray-ctx:has(> .sf-tray-dotted) {\n\t--ou-rows: 30px;\n}"), "the two rows more")
+		ok(has(sheet, ".sf-dock.sf-chat-spine:not(.sf-tray-ctx)" .. above .. ",\n.sf-dock.sf-chat-spine:not(.sf-tray-ctx):has(> .sf-tray-dotted) {\n\t--ou-rows: 50px;\n}"), "Spine at rest: the first row too, and its capsule's 2px")
+		-- margins were room a pane too short for its dock could not take back: the composer left its foot instead
+		for _, px in { 42, 36, 56, 65, 47, 44, 60 } do
+			ok(not has(sheet, "margin-bottom: " .. px .. "px;"), "no row above keeps the rows' room as a margin (" .. px .. "px)")
+		end
+		-- Tern picks the tray's tier by where the composer's block starts: taller over the cards than over the dots
+		-- (Spine's), it made each tier call for the other, and the tray flickered in panes about 400px tall
+		ok(not has(sheet, ".sf-tray-ctx " .. EDITOR .. " {\n\tmargin-top"), "the composer's block is as tall over the tray's cards as over its dots")
+		ok(not has(sheet, ".sf-dock:not(.sf-chat-spine) " .. EDITOR .. " {\n\tmargin-top"), "in every chat style")
+		local above_bar = sheet_of(nil)
+		ok(not has(above_bar, "--ou-rows") and not has(above_bar, "--ou-cut"), "Above the bar has one row: its box is the line's room, and nothing folds")
+		ok(has(above_bar, omp .. " > :last-child {\n\torder: 1;\n}"), "in the same place")
+		local below = sheet_of({ ["omp-usage.place"] = "below" })
+		ok(not has(below, "flex: 0 100000 18px;") and not has(below, "--ou-rows"), "Under the bar the line is in the composer")
+		-- Tern keeps 20px under Reader's composer that nothing shows in: in a pane too short for its dock the composer
+		-- comes down into them, whole, before the line's room gives way (0.12.5 took those px off the composer)
+		local reader = omp .. ".sf-chat-reader:not(.sf-tray-ctx)"
+		for _, s in { sheet, above_bar } do
+			ok(has(s, reader .. " > :last-child {\n\tmargin-bottom: -18px;\n}"), "Reader's composer reaches 18px under its dock's box")
+			ok(
+				has(s, reader .. "::before {\n\tcontent: '';\n\tdisplay: block;\n\torder: 2;\n\tflex: 0 100000000 18px;\n\tmin-height: 0;\n\tmargin-top: -4px;\n\tpointer-events: none;\n}"),
+				"a box under it holds the dock's height at rest, and gives way a thousand times sooner than the line's room"
+			)
+		end
+		ok(not has(below, "::before {\n\tcontent: '';\n\tdisplay: block;\n\torder: 2;"), "not Under the bar, where the dock keeps no room of the line's")
+		-- Tern fades the chat out towards where Reader's composer's block starts. With the room above that block the
+		-- fade ended 18px lower than in 0.12.5, whose room was in the block, and the chat behind the line was brighter
+		local block = " > :last-child {\n\tmargin-top: -18px;\n\tpadding-top: 18px;\n}"
+		for _, s in { sheet, above_bar } do
+			ok(
+				has(
+					s,
+					omp .. ".sf-chat-reader:not(.sf-fresh):not(.sf-tray-ctx) > :last-child,\n"
+						.. omp .. ".sf-chat-reader.sf-fresh:not(.sf-tray-ctx):has(> :not(:last-child)" .. shown .. ") > :last-child,\n"
+						.. omp .. ".sf-chat-reader.sf-fresh:not(.sf-tray-ctx):has(> .sf-tray-dotted)" .. block
+				),
+				"Reader's composer's block starts over the box, 18px higher, and keeps as much empty at its top: the composer stands where it did"
+			)
+		end
+		ok(not has(below, "margin-top: -18px;\n\tpadding-top: 18px;"), "not Under the bar, which keeps no box")
+		ok(not has(sheet, ".sf-tray-ctx" .. block) and not has(sheet, ".sf-chat-console:not(.sf-tray-ctx)" .. block), "nor over the tray's cards, nor in Console, whose composer the chat doesn't fade under")
+		ok(not has(sheet, omp .. ".sf-chat-console:not(.sf-tray-ctx)::before") and not has(sheet, omp .. ".sf-chat-spine::before"), "nor in Console or Spine, whose composers end at their pane's foot")
+	end)
+
+	it("Console with attachments keeps the line's room under them, where a short pane takes it back; a folded composer is as it is without them", function()
+		local chips = EDITOR .. " > .sf-row[data-role='omp.composer.chips']:not(.sf-void):not(.sf-hidden)"
+		local slot = " > .sf-card:first-child > .sf-card-head > .sf-card-end:is(.sf-hidden, .sf-void)"
+		for place, room in { above = 18, stack = 48 } do
+			local sheet = sheet_of({ ["omp-usage.place"] = place })
+			-- a margin under the row was room a pane too short for its dock couldn't take back: omp's input and bar
+			-- left the pane's foot by as much (65px more than without the plugin, with a block of four rows). The row
+			-- holds it as a last line of its own, and shrinks before anything else in the composer does
+			local row = ".sf-dock.sf-chat-console:not(.sf-tray-ctx):not(.sf-folded) " .. chips
+			ok(has(sheet, row .. " {\n\tflex: 0 100000 auto;\n\tflex-wrap: wrap;\n\tmin-height: 0;\n}"), place .. ": the attachments' row gives way first")
+			ok(
+				has(sheet, row .. "::after {\n\tcontent: '';\n\tdisplay: block;\n\tflex: 0 0 100%;\n\theight: " .. room .. "px;\n\tmargin-top: calc(-0.5 * var(--sf-lh, 17px));"),
+				place .. ": by the line's room, a line of the row's own under the attachments"
+			)
+			ok(not has(sheet, chips .. " {\n\tmargin-bottom: " .. 20 + room .. "px;"), place .. ": which is no margin a short pane can't take back")
+			ok(
+				has(sheet, "\n\ttop: calc(100% + 20px + " .. (if place == "stack" then "calc(-62px + var(--ou-cut, 0px)));" else "-32px);")),
+				place .. ": the target from the row's foot, Tern's 20px over the context bar, so it stays on the line as the row gives way"
+			)
+			-- the line then lies over the attachments, which are drawn after its target: both go over them
+			local live = ".tn-pane.on .sf-chat-console:not(.sf-tray-ctx):not(.sf-folded)"
+			ok(has(sheet, live .. ":has(" .. chips .. ") .sf-meter[data-role='omp.composer.context'] {\n\tz-index: 2;\n}"), place .. ": the line over its target")
+			ok(has(sheet, live .. " " .. chips .. slot .. " {\n\tz-index: 1;\n}\n" .. live .. " " .. chips .. slot .. ":hover {\n\tz-index: 5;\n}"), place .. ": the target over the attachments, and hovered over the line")
+			-- a pane not typed in folds its composer: the row has no height there. With the line's room under it the
+			-- composer stood that much taller, an empty band over the context bar; with less, the line lay on omp's
+			-- job rows. The row keeps nothing, and the line has the room a dock without attachments keeps over the composer
+			ok(has(sheet, ".sf-dock.sf-chat-console.sf-folded:not(.sf-tray-ctx) " .. chips .. " {\n\tmargin-bottom: 0;\n}"), place .. ": folded, nothing under the row")
+			ok(has(sheet, ".tn-pane.on .sf-chat-console.sf-folded:not(.sf-tray-ctx) " .. chips .. slot .. " {\n\ttop: calc(100% + " .. (if place == "stack" then "calc(-62px" else "-32px")), place .. ": the target over the context bar, where it is without attachments")
+			local bare = ".sf-chat-console:not(.sf-tray-ctx):is(.sf-folded, :not(:has(" .. chips .. ")))"
+			ok(has(sheet, ".sf-dock:has(" .. EDITOR .. ")" .. bare .. "::after,\n"), place .. ": the dock's room over the composer, folded with attachments too")
+			ok(has(sheet, ".sf-dock:not(.sf-chat-spine)" .. bare .. " > [data-role='omp.hud.jobs']:not(.sf-void):not(.sf-hidden):not(:last-child) {\n\tmargin-bottom: 17px;\n}"), place .. ": and omp's job rows clear of the line there")
+			ok(not has(sheet, ".sf-dock.sf-chat-console:not(.sf-tray-ctx):has(" .. chips .. ") " .. EDITOR .. " {\n\tmargin-top: 0;\n}"), place .. ": the dock's box is left out there instead of a margin taken back")
+		end
+		local below = sheet_of({ ["omp-usage.place"] = "below" })
+		ok(not has(below, ".sf-dock.sf-chat-console:not(.sf-tray-ctx) " .. chips .. " {\n\tmargin-bottom"), "Under the bar the line is in the input's box: the row keeps Tern's 20px")
+		ok(not has(below, chips .. "::after {"), "and holds no room for it")
+		ok(has(below, ".sf-dock.sf-chat-console.sf-folded:not(.sf-tray-ctx) " .. chips .. " {\n\tmargin-bottom: 0;\n}"), "but nothing in a folded composer, there too")
+		ok(has(below, ".tn-pane.on .sf-chat-console.sf-folded:not(.sf-tray-ctx) " .. chips .. slot .. " {\n\ttop: calc(100% + 4px);\n}"), "its target in the input's box, where it is without attachments")
+	end)
+
+	it("Stacked folds its block in a window too short for it and the composer", function()
+		local sheet = sheet_of({ ["omp-usage.place"] = "stack" })
+		-- (`--ou-cut`: a row less each time; `--ou-skip`: past the block of three rows, then the one of two)
+		-- (`folded`: a composer not typed in, which folds by the view alone; typed in, also no further than what
+		-- shows above it has room for: 61px for three rows, 46px for two)
+		local function cut(three: number, two: number, folded: boolean?): string
+			local function steps(first: number, second: number): string
+				if folded then
+					return string.format("calc(clamp(0px, calc((%spx - %s) * 1000), %dpx) + clamp(0px, calc((%spx - %s) * 1000), %dpx))", tostring(three), VIEW, first, tostring(two), VIEW, second)
+				end
+				return string.format(
+					"calc(clamp(0px, calc(min(%spx - %s, 61px - var(--ou-above, 0px)) * 1000), %dpx) + clamp(0px, calc(min(%spx - %s, 46px - var(--ou-above, 0px)) * 1000), %dpx))",
+					tostring(three), VIEW, first, tostring(two), VIEW, second
+				)
+			end
+			return " {\n\t--ou-cut: " .. steps(15, 15) .. ";\n\t--ou-skip: " .. steps(45, 30) .. ";\n}"
+		end
+		-- three rows: the third goes in a pane whose view is under 1px less than the line's reach over the composer
+		-- (19px, a row 15px less 2) and where the composer's top stands over the view's foot; then the second
+		ok(has(sheet, ".sf-dock.sf-chat-console:not(.sf-tray-ctx):not(.sf-folded)" .. cut(137, 122)), "Console: its composer's top is 76px over its view's foot")
+		ok(has(sheet, ".sf-dock.sf-chat-spine:not(.sf-tray-ctx):not(.sf-folded)" .. cut(140, 125)), "Spine: 79px")
+		ok(has(sheet, ".sf-dock.sf-chat-reader:not(.sf-fresh):not(.sf-tray-ctx):not(.sf-folded)" .. cut(169, 154)), "Reader: 108px")
+		ok(has(sheet, ".sf-dock.sf-chat-console.sf-folded:not(.sf-tray-ctx)" .. cut(110.5, 95.5, true)), "a folded composer is shorter")
+		ok(has(sheet, ":has(" .. EDITOR .. " > .sf-row[data-role='omp.composer.chips']:not(.sf-void):not(.sf-hidden))" .. cut(190, 175)), "Spine's attachments make it 50px taller")
+		ok(has(sheet, "height: calc(45px - var(--ou-cut, 0px));"), "the target is as much shorter as the block")
+		ok(has(sheet, "top: calc(-62px + var(--ou-cut, 0px));"), "and starts as much lower: the block stays in the pane")
+		ok(has(sheet, "top: calc(calc(-62px + var(--ou-cut, 0px)) + 1px - var(--sf-tray-lift, 0px));"), "over the tray too")
+		-- the line's boxes hold the block and, under it, the ones it folds to (three rows, two, one: 88px), and show one
+		ok(has(sheet, '62% left  2h\\A +2 more · lowest 7D 41%\\A 3 rows · lowest 7D 41%";\n\theight: 88px;'), "the folded blocks' rows after the block's own")
+		ok(has(sheet, '83% left  3d 4h" "\\A Claude  5H '), "in a string of their own: the first is the line's text, as without them")
+		local clip = "\n\toverflow: hidden;\n\tclip-path: inset(var(--ou-skip, 0px) 0 calc(45px - var(--ou-skip, 0px) + var(--ou-cut, 0px)) 0);"
+		ok(has(sheet, "height: 88px;" .. clip), "what is above the block that shows and under it is cut off")
+		ok(has(sheet, "\n\tcontent: \"\\A Claude\\A Claude\" \"\\A \\A \\A \";" .. clip), "on the tips' layer too")
+		ok(has(sheet, "bottom: 100%;\n\tmargin-bottom: calc(-40px + var(--ou-skip, 0px) - var(--ou-cut, 0px));"), "and the boxes go down by what is under it: it ends 5px over the bar, as the whole block does")
+		ok(has(sheet, "top: calc(1px - var(--ou-skip, 0px));"), "the hover's copy shows the same block, over the line's")
+		local above = sheet_of(nil)
+		ok(not has(above, "--ou-cut") and not has(above, "--ou-skip") and not has(above, "clip-path"), "a single line has nothing to fold")
+		local doc = F.doc(NOW)
+		doc.models["Opus 5.5"] = F.model("anthropic", "Claude", { F.win({ label = "5h", key = "5h", ms = 5 * F.H, r = 0.62, at = NOW + 2 * F.H }) }, NOW)
+		local _, data, render = setup({ ["omp-usage.place"] = "stack" }, doc)
+		local _, model, settings = drawn(data, render, nil)
+		local one = render.sheet(model, settings, nil, "hint")
+		ok(not has(one, "--ou-cut") and not has(one, "--ou-skip") and not has(one, "clip-path"), "nor a block of one row")
+		ok(has(one, "height: 13px;") and has(one, "margin-bottom: 5px;"), "which is drawn as the line Above the bar is")
+	end)
+
+	it("folds by the room its pane really has: Tern's layouts, pane headers and the widget bar", function()
+		local sheet = sheet_of({ ["omp-usage.place"] = "stack" })
+		local console = ".sf-dock.sf-chat-console:not(.sf-tray-ctx):not(.sf-folded)"
+		-- A block of three rows in Console, in a window `window` px tall whose chrome leaves a pane's view `top` px under
+		-- its top (`head` more under a pane header) and `foot` over its bottom, as Tern 0.9.53 lays them out
+		local function rows(window: number, top: number, foot: number, head: number?): number
+			return rows_shown(sheet, console, 3, window - top - (head or 0) - foot)
+		end
+		-- (the composer's top is 76px over the view's foot and the line reaches 19px over that: three rows take 137px)
+		eq({ rows(183, 40, 6), rows(182, 40, 6), rows(167, 40, 6) }, { 3, 2, 1 }, "Tiles, as it always folded: its bar's 40px, and 6px under the pane")
+		eq({ rows(213, 40, 6, 30), rows(205, 40, 6, 30), rows(170, 40, 6, 30) }, { 3, 2, 1 }, "under a pane header the view starts 30px lower: the block lost its first rows behind it")
+		eq({ rows(205, 0, 66), rows(187, 0, 66), rows(170, 0, 66) }, { 3, 1, 1 }, "Dock keeps 66px under its panes: the block left the pane's top")
+		eq({ rows(170, 0, 0), rows(137, 0, 0), rows(136, 0, 0) }, { 3, 3, 2 }, "Rail has nothing over or under its panes: the block folded with room to spare")
+		eq({ rows(209, 40, 32), rows(208, 40, 32) }, { 3, 2 }, "the widget bar takes 26px")
+		-- where Tern's own sheets put a pane, by the classes it keeps on `html`, in its own lengths
+		ok(has(sheet, "html {\n\t--ou-top: var(--tn-inset, 0px);\n\t--ou-foot: var(--tn-inset, 0px);\n}"), "Rail: the pane is the window's, but for the gap Islands keeps around it")
+		ok(has(sheet, "html.lay-tiles {\n\t--ou-top: calc(var(--tn-bar, 40px) + var(--tn-inset, 6px) - 2 * var(--tn-tile-gap, 3px));\n}"), "Tiles: under its bar")
+		ok(has(sheet, "html.lay-studio,\nhtml.lay-float.dense-compact,\nhtml.lay-dock.dense-compact,\n"), "Studio, Float and Dock: under theirs")
+		ok(has(sheet, "html.lay-studio.tabs-v:not(.tabs-auto, .csd) {\n\t--ou-top: var(--tn-inset, 0px);\n}"), "Studio with its tabs at the side has none")
+		ok(has(sheet, "html.lay-dock {\n\t--ou-foot: calc(var(--tn-dock, 66px) + var(--tn-inset, 0px) / 2);\n}"), "Dock's bar is under its panes")
+		ok(has(sheet, "html.tn-widgets:not(.lay-dock) {\n\t--ou-foot: calc(var(--tn-inset, 0px) + 26px);\n}"), "the widget bar, but in Dock, which keeps it in its title band")
+		ok(has(sheet, ".tn-pane.headed {\n\t--ou-head: var(--tn-head-h, 30px);\n}"), "a pane's header")
+		ok(not has(sheet, "+ var(--ou-foot, 0px) - 100vh"), "nothing counts from the window's height alone")
+	end)
+
+	it("folds on Reader's opening screen with rows above the composer too", function()
+		local sheet = sheet_of({ ["omp-usage.place"] = "stack" })
+		local fresh = ".sf-dock.sf-chat-reader.sf-fresh:not(.sf-folded)"
+		local shown = ":not(.sf-void):not(.sf-hidden)"
+		-- omp's job rows, the working row or Tern's dotted tray over the composer: the line's room is the dock's box
+		-- there, and never folded: the block ran past the pane's top
+		local under = fresh .. ":not(.sf-tray-ctx):is(:has(> :not(:last-child)" .. shown .. "), :has(> .sf-tray-dotted))"
+		-- (Tern holds that dock 10px inside its view at both ends, and the composer has come down to 2px over the
+		-- view's foot by then: its top is 140px over it)
+		eq({ rows_shown(sheet, under, 3, 201), rows_shown(sheet, under, 3, 200), rows_shown(sheet, under, 3, 185) }, { 3, 2, 1 }, "three rows down to a view of 201px, as the pane has them")
+		eq(rows_shown(sheet, under .. ":has(" .. EDITOR .. " > .sf-row[data-role='omp.composer.chips']" .. shown .. ")", 3, 252), 2, "attachments make the composer 52px taller")
+		local alone = fresh .. ":not(:has(> :not(:last-child)" .. shown .. ")):not(:has(> .sf-tray-dotted))"
+		eq({ rows_shown(sheet, alone, 3, 201), rows_shown(sheet, alone, 3, 200) }, { 3, 2 }, "alone in its dock the same: the composer comes down whole, to 2px over the view's foot")
+		-- a conversation's composer comes down the same 18px in a pane too short for its dock, which it only is with
+		-- something over the composer
+		local talk = ".sf-dock.sf-chat-reader:not(.sf-fresh):not(.sf-tray-ctx):not(.sf-folded)"
+		local rows_above = ":is(:has(> :not(:first-child):not(:last-child):not(.sf-tray)" .. shown .. "), :has(> .sf-tray-dotted))"
+		eq({ rows_shown(sheet, talk, 3, 169), rows_shown(sheet, talk, 3, 168) }, { 3, 2 }, "Reader's conversation, nothing above: where the composer always stood")
+		eq({ rows_shown(sheet, talk .. rows_above, 3, 151), rows_shown(sheet, talk .. rows_above, 3, 150) }, { 3, 2 }, "with rows above: 18px lower")
+	end)
+
+	it("folds no further than what shows above the composer leaves room for", function()
+		local sheet = sheet_of({ ["omp-usage.place"] = "stack" })
+		local shown = ":not(.sf-void):not(.sf-hidden)"
+		local function jobs(rows: number): string
+			return ":has(> [data-role='omp.hud.jobs']" .. shown .. " > :nth-child(" .. rows .. ")" .. shown .. ")"
+		end
+		local working = ":has(> [data-role='omp.hud.activity']" .. shown .. ")"
+		local function above(dock: string, px: string): boolean
+			return has(sheet, "\n" .. dock .. " {\n\t--ou-above: " .. px .. "px;\n}")
+		end
+		-- In a pane too short for its dock Tern holds the dock's top in the pane: the composer is as far down as omp's
+		-- rows above it are tall, out of the pane's foot, and the block, folded by the window's height, showed its
+		-- last row alone with room for more over it (Spine, two job rows, 170px of window: 57px)
+		local spine = ".sf-dock.sf-chat-spine:not(.sf-tray-ctx):not(.sf-folded)"
+		ok(above(spine .. jobs(1), "67") and above(spine .. jobs(2), "89") and above(spine .. jobs(3), "111"), "Spine's job rows: 22px each (omp shows two and a row for the rest)")
+		ok(above(spine .. ":has(> .sf-tray-dotted)", "68"), "Tern's dotted tray alone")
+		ok(above(spine .. working .. jobs(2), "117"), "the working row, or the tray's, over the job rows")
+		eq({ rows_held(sheet, spine, 3, 0), rows_held(sheet, spine, 3, 67), rows_held(sheet, spine, 3, 45) }, { 1, 3, 1 }, "with a job row above, a block of three rows never folds; with nothing a sheet can tell, as the view has it")
+		local console = ".sf-dock.sf-chat-console:not(.sf-tray-ctx):not(.sf-folded)"
+		local bare = console .. ":not(:has(" .. EDITOR .. " > .sf-row[data-role='omp.composer.chips']" .. shown .. "))"
+		ok(above(bare .. jobs(1), "47.5") and above(bare .. jobs(3), "80.5") and above(bare .. ":has(> .sf-tray-dotted)", "46.5"), "Console's rows are a line tall; not with attachments, whose row gives way in such a pane")
+		eq({ rows_held(sheet, console, 3, 47.5), rows_held(sheet, console, 3, 64) }, { 2, 3 }, "one of Console's job rows has room for two of the block's rows, two for all three")
+		local talk = ".sf-dock.sf-chat-reader:not(.sf-fresh):not(.sf-tray-ctx):not(.sf-folded)"
+		local fresh = ".sf-dock.sf-chat-reader.sf-fresh:not(.sf-tray-ctx):not(.sf-folded)"
+		ok(above(fresh .. jobs(1), "48") and above(fresh .. ":has(> .sf-tray-dotted)", "54") and above(fresh .. working .. jobs(1), "78"), "Reader's opening screen")
+		ok(above(talk .. jobs(1), "72") and above(talk .. ":has(> .sf-tray-dotted)", "78") and above(talk .. working .. jobs(3), "146"), "its conversations: the dock's 24px more")
+		ok(not has(sheet, ".sf-folded" .. jobs(1)) and not has(sheet, ".sf-tray-ctx" .. jobs(1)), "not a composer not typed in, nor over the tray's cards")
+		ok(not has(sheet_of(nil), "--ou-above"), "a single line has nothing to fold")
+	end)
+
+	it("keeps the capsule over omp's rows where the line lies over them", function()
+		local rows_above = ".sf-dock:not(.sf-chat-spine):is(:has(> :not(:first-child):not(:last-child):not(.sf-tray):not(.sf-void):not(.sf-hidden)), :has(> .sf-tray-dotted))"
+		local sheet = sheet_of(nil)
+		-- at rest the target lies under its composer's blocks, so in a pane too short for its dock, where the line
+		-- gives up its room, omp's job row was drawn over the capsule and ran through the line's text
+		ok(has(sheet, ".tn-pane.on " .. rows_above .. " .sf-meter[data-role='omp.composer.context'] {\n\tz-index: 2;\n}"), "the line over its target")
+		T.matches(sheet, "%.sf%-tray%-dotted%)%) :is%([^\n]*%):not%(:hover%) {\n\tz%-index: 1;\n\tbackground%-image:", "the target over the rows above, in docks that show any")
+		-- Liquid Glass lets what is behind it show through: opaque under its sheen in a view under 330px, where a
+		-- dock with a few of omp's rows is too tall for its pane; in a taller one as ever, so it looks no different
+		-- while omp works
+		ok(has(sheet, "linear-gradient(rgb(from var(--ou-glass) r g b / alpha), rgb(from var(--ou-glass) r g b / alpha));\n\tbackground-size: auto, auto, 100% clamp(0px, calc((330px - " .. VIEW .. ") * 1000), 1000px);\n\tbackground-repeat: no-repeat;\n}"), "Glass: the capsule's own color under the sheen, only in a short view")
+		local solid = sheet_of({ ["omp-usage.backdrop"] = "solid" })
+		T.matches(solid, "%.sf%-tray%-dotted%)%) :is%([^\n]*%):not%(:hover%) {\n\tz%-index: 1;\n}", "Solid is opaque already: over the rows, as it is")
+		ok(not has(sheet_of({ ["omp-usage.backdrop"] = "clear" }), rows_above .. " .sf-meter"), "no background, no capsule to lie over them")
+		-- Spine's target is level with its column, over those rows already: only its glass let them show through
+		local spine = ".sf-dock.sf-chat-spine" .. string.sub(rows_above, 29)
+		ok(not has(sheet, spine .. " .sf-meter") and not has(solid, spine), "Spine's line and target lie as they do; Solid is opaque there too")
+		T.matches(
+			sheet,
+			"%.sf%-dock%.sf%-chat%-spine:is%(:has%([^\n]*%.sf%-tray%-dotted%)%) :is%([^\n]*%):not%(:hover%) {\n\tbackground%-image:[^}]*calc%(%(330px %- ",
+			"Spine's Glass: opaque under its sheen in a short view, as the other styles'"
+		)
+	end)
+
+	it("the opening screen's tray: the composer hangs under the dock by what the cards add, so Tern doesn't swap them for dots and back", function()
+		-- Tern shows the cards while the dock is a third of its pane at most, and the dock is 82px shorter with the
+		-- dots: in between the tray flickered (586 to 832px of window on Tern's own). Only while the cards show
+		local cards = ".sf-dock.sf-fresh.sf-tray-ctx:not(:has(> .sf-col.sf-tray.tier-dots)) > .sf-tray-low:not(.sf-tray)"
+		for _, place in { "above", "below" } do
+			ok(has(sheet_of({ ["omp-usage.place"] = place }), cards .. " {\n\tmargin-bottom: -86px;\n}"), place .. ": the cards' 82px and 4, more than the line's room adds")
+		end
+		ok(has(sheet_of({ ["omp-usage.place"] = "stack" }), cards .. " {\n\tmargin-bottom: -96px;\n}"), "Stacked, three rows: what its room adds is more (the tray's 18px, a block's 12px, the rows' 30px, and those again with the working row's 6px)")
+		ok(not has(sheet_of(nil), ".sf-dock.sf-fresh.sf-tray-ctx > .sf-tray-low"), "never with the dots: the dock would be short enough for the cards again")
+	end)
+
+	it("keeps Tern's dotted row, the tray's dots in a short pane, clear of the line", function()
+		local dotted = ":not(:has(> [data-role='omp.hud.jobs']:not(.sf-void):not(.sf-hidden))) > .sf-row[data-role='omp.hud.activity'].sf-tray-dotted"
+		local reader = ".sf-dock:not(.sf-chat-spine):not(.sf-chat-console)" .. dotted
+		local spine = ".sf-dock.sf-chat-spine:not(.sf-tray-ctx)" .. dotted
+		local above = sheet_of(nil)
+		ok(has(above, reader .. " {\n\tmargin-bottom: 14px;\n}"), "Reader's `1 agent in the background`: 8px more below it than Tern's 6")
+		ok(not has(above, spine), "Spine's line is under its hairline")
+		local stacked = sheet_of({ ["omp-usage.place"] = "stack" })
+		ok(has(stacked, reader .. " {\n\tmargin-bottom: 14px;\n}"), "Stacked: the same, over the rows' room")
+		ok(has(stacked, spine .. " {\n\tmargin-bottom: 10px;\n}"), "Spine's block is all above the hairline: the row over its room, less the 4px below")
+		ok(has(stacked, ".sf-dock.sf-chat-spine:not(.sf-tray-ctx) > .sf-col.sf-tray.tier-dots {\n\tmargin-bottom: 0;\n}"), "and the 4px Tern takes back under a tray of dots stay over the block, for the job rows too")
+		ok(not has(above, " > .sf-col.sf-tray.tier-dots {"), "(only where a block is above the hairline)")
+		ok(not has(sheet_of({ ["omp-usage.place"] = "below" }), "'].sf-tray-dotted {"), "Under the bar the line is in the composer")
+	end)
+
+	it("Reader's opening composer in a short pane: the room holds the whole line, so it stays in the pane", function()
+		local alone = ".sf-dock.sf-chat-reader.sf-fresh:not(:has(> :not(:last-child):not(.sf-void):not(.sf-hidden))):not(:has(> .sf-tray-dotted))"
+		local above = sheet_of(nil)
+		local function open(short: number, over: number): string
+			return string.format(" {\n\t--ou-open: clamp(0px, calc((%dpx - %s) * 1000), %dpx);\n}", short, VIEW, over)
+		end
+		-- (a pane's view: in Tiles the window less its bar's 40px and 6px under the pane, 269px of window)
+		ok(has(above, alone .. open(223, 14)), "under 223px of view the line's top came within 8px of the pane's")
+		-- Tern keeps the dock's height in a pane too short for it: as a margin on the composer that room came off
+		-- the composer, whose bar hung up to 23px under its box (windows 200 to 260px tall). It is a box of the
+		-- dock's that gives way; only the line's own 18px stay the composer's
+		ok(has(above, alone .. " " .. EDITOR .. " {\n\tmargin-top: 18px;\n}"), "the composer keeps the line's own room over itself, while nothing else is")
+		ok(
+			has(above, ".sf-dock:has(" .. EDITOR .. ")" .. string.sub(alone, 9) .. "::after {\n\tcontent: '';\n\tdisplay: block;\n\tflex: 0 100000 calc(0px + var(--ou-open, 0px));\n\tmin-height: 0;\n\tmargin-top: -4px;\n\tpointer-events: none;\n}"),
+			"what of the line was over its dock is a box of the dock's, which a pane too short for the dock takes back before the composer loses a pixel"
+		)
+		ok(not has(above, "margin-top: calc(18px + var(--ou-open, 0px));"), "and no margin")
+		ok(has(above, alone .. ":has(" .. EDITOR .. " > .sf-row[data-role='omp.composer.chips']:not(.sf-void):not(.sf-hidden))" .. open(275, 14)), "with attachments, from a pane their row taller")
+		ok(has(sheet_of({ ["omp-usage.place"] = "stack" }), alone .. open(253, 44)), "a stacked block from two rows taller")
+		ok(not has(sheet_of({ ["omp-usage.place"] = "below" }), "--ou-open:"), "Under the bar the line is in the composer")
+		ok(has(above, "html.tn-widgets:not(.lay-dock) {\n\t--ou-foot: calc(var(--tn-inset, 0px) + 26px);\n}"), "Tern's widget bar, while it shows, ends the pane 26px higher")
 	end)
 
 	it("Align puts a single line in the composer's middle or at its right edge, its target and card with it", function()
@@ -700,17 +1402,90 @@ describe("Display, where the line sits", function()
 		ok(not has(sheet_of({ ["omp-usage.align"] = "right" }), "Display's Align"), "0.9's Stacked at Right doesn't move a single line")
 		local right = sheet_of({ ["omp-usage.line-align"] = "right" })
 		ok(has(right, "left: auto;\n\tright: 0;\n\twidth: min(612px, 100%);\n\tbox-sizing: border-box;"), "the line as wide as it is, at the meter's right end")
-		ok(has(right, "left: auto;\n\tright: 12px;"), "its target over it")
+		ok(has(right, "left: auto;\n\tright: 10px;"), "its target over it")
 		ok(has(right, ":not(.omp-usage-none)::before {\n\tleft: auto;\n\tright: 6px;\n\twidth: min(612px, calc(100% - 12px));"), "its copy at the target's right end, as wide as the line")
-		ok(has(right, "position: absolute;\n\tright: 0;\n\tbottom: calc(100% + 8px);"), "the card opens from the right")
+		ok(has(right, "position: sticky;\n\ttop: 5px;\n\tfloat: right;\n"), "the card opens from the right")
 		local center = sheet_of({ ["omp-usage.line-align"] = "center" })
 		ok(has(center, "left: calc(0px + max(0px, (100% - 0px - 0px - 612px) / 2));\n\tright: auto;\n\twidth: min(612px, 100%);"), "the line in the meter's middle, at its left where it doesn't fit")
-		T.matches(center, "left: calc%(12px %+ max%(0px, %(100%% %- 12px %- 12px %- min%(", "its target over it, by the width it's drawn at")
+		T.matches(center, "left: calc%(10px %+ max%(0px, %(100%% %- 10px %- 10px %- min%(", "its target over it, by the width it's drawn at")
 		ok(has(center, ":not(.omp-usage-none)::before {\n\tleft: calc(50% - min(612px, calc(100% - 12px)) / 2);\n\tright: auto;"), "its copy in the target's middle")
 		ok(has(center, "transform-origin: 50% 100%;"), "the card rises from its middle")
-		T.matches(center, "position: absolute;\n\tleft: calc%(50%% %- min%([%d.]+px, calc%(100%% %+ ", "over the line's middle, no wider than the pane lets it")
+		T.matches(center, "float: left;\n\tmargin: calc%([^\n]*%) 0 %-100000px calc%(50%% %- min%([%d.]+px, calc%(100%% %+ ", "over the line's middle, no wider than the pane lets it")
 		local stacked = sheet_of({ ["omp-usage.place"] = "stack", ["omp-usage.line-align"] = "center" })
 		ok(has(stacked, "left: calc(0px + max(0px, (100% - 0px - 0px - 270px) / 2));\n\tright: auto;\n\twidth: 270px;"), "a stacked line in the middle too")
+	end)
+
+	it("opens the card above the line, and brings it down over the line in a pane too short to hold it there", function()
+		local _, data, render = setup()
+		local _, model, settings = drawn(data, render, nil)
+		local sheet = render.sheet(model, settings, nil, "hint")
+		local tall = #render.card(model, "hint", settings.card_rows) * 18 + 14
+		-- Tern places the card, which knows where the target is in its pane (the opening composer under its lockup,
+		-- job rows, attachments, a lower pane): in the target's flow, its height and the gap over the target's top,
+		-- stuck 5px under the top of the pane's view, with a bottom margin that lets it out of the target
+		ok(
+			has(sheet, string.format("\n\tposition: sticky;\n\ttop: 5px;\n\tfloat: left;\n\tmargin: calc(-%dpx - var(--ou-gap, 8px)) 0 -100000px 0;\n\tz-index: 1;", tall)),
+			"its own height and 8px over its target, or as far down as keeps its top in the pane"
+		)
+		for _, place in { "above", "stack", "below" } do
+			local placed = sheet_of({ ["omp-usage.place"] = place })
+			ok(not has(placed, "--ou-col") and not has(placed, "--ou-jobs") and not has(placed, "--ou-up"), place .. ": no guess at where Tern put the target, which held the card on the line with room above it")
+			-- (a stacked block's boxes are cut to the block its pane has room for, see "Stacked folds its block": never by the card)
+			local function count(part: string): number
+				local n, at = 0, 1
+				while true do
+					local from, to = string.find(placed, part, at, true)
+					if not from then
+						return n
+					end
+					n, at = n + 1, (to :: number) + 1
+				end
+			end
+			local folds = count("clip-path: inset(var(--ou-skip, 0px) 0 calc(45px - var(--ou-skip, 0px) + var(--ou-cut, 0px)) 0);")
+			eq({ count("clip-path"), folds > 0 }, { folds, place == "stack" }, place .. ": the hover's copy is whole, so a stacked block's rows stay lit under a card that sits over them")
+		end
+		T.matches(sheet, "%.sf%-chat%-spine:not%(%.sf%-tray%-ctx%) :is%([^\n]*%) {\n\t%-%-ou%-gap: 18px;\n}", "Spine's line under the hairline: the card above the hairline")
+		ok(not has(sheet_of({ ["omp-usage.place"] = "stack" }), "--ou-gap:"), "a stacked block is all above the hairline")
+		-- the card is drawn over the hover's copy and covers it where it has come down; so that its shadow doesn't dim
+		-- the copy under it, the hovered target casts one shadow for the capsule and the card, behind both
+		T.matches(sheet, ":hover {\n\tfilter: drop%-shadow%(0 14px 14px light%-dark%(", "one shadow for the capsule and its card")
+		ok(not has(sheet, "0 22px 44px -18px"), "and none of the card's own on the copy")
+		local preview = render.card_css(render.card(model, "hint", settings.card_rows), ".preview")
+		ok(has(preview, "0 22px 44px -18px") and not has(preview, "sticky") and not has(preview, "filter:"), "the panel's preview card keeps its own, in its place")
+	end)
+
+	it("keeps the line's capsule in a folded composer that holds attachments", function()
+		-- Tern fades a folded composer's rows out (a pane not typed in): with attachments the hover target is in
+		-- their row, so the line lost its backdrop, capsule and card there (the opening screen's art ran through it)
+		local row = ".sf-folded " .. EDITOR .. " > .sf-row[data-role='omp.composer.chips']:not(.sf-void):not(.sf-hidden)"
+		for _, place in { "above", "stack", "below" } do
+			local sheet = sheet_of({ ["omp-usage.place"] = place })
+			ok(has(sheet, ".tn-pane.on " .. row .. " {\n\topacity: 1;\n\tvisibility: hidden;\n}"), place .. ": the row shows again, with nothing of it to see")
+			ok(has(sheet, ".tn-pane.on " .. row .. " > .sf-card:first-child > .sf-card-head > .sf-card-end:is(.sf-hidden, .sf-void) {\n\tvisibility: visible;\n}"), place .. ": but the target")
+		end
+	end)
+
+	it("Console over Tern's tray: the context bar first in its column, and the row above clear of the line", function()
+		local above = sheet_of(nil)
+		local meter = ".sf-region.sf-dock.sf-chat-console.sf-tray-ctx " .. EDITOR .. " > .sf-meter[data-role='omp.composer.context']"
+		ok(has(above, meter .. " {\n\torder: -1;\n}"), "lifted from the column's top, attachments or not")
+		ok(not has(sheet_of({ ["omp-usage.place"] = "below" }), "order: -1"), "Under the bar the line hangs from the bar's own place")
+		local dock = ".sf-dock:not(.sf-chat-spine).sf-chat-console.sf-tray-ctx"
+		ok(has(above, dock .. ":not(:has(> [data-role='omp.hud.jobs']:not(.sf-void):not(.sf-hidden))) > .sf-row[data-role='omp.hud.activity'] {\n\tmargin-bottom: 13px;\n}"), "`1 agent in the background`, a line tall there, keeps 7px over the capsule")
+		local stacked = sheet_of({ ["omp-usage.place"] = "stack" })
+		ok(has(stacked, dock .. ":not(:has(> [data-role='omp.hud.jobs']:not(.sf-void):not(.sf-hidden))) > .sf-row[data-role='omp.hud.activity'] {\n\tmargin-bottom: 13px;\n}"), "Stacked too, over the rows' room")
+		ok(not has(above, "6 * var(--sf-lh, 17px)"), "the target needs no place of its own with attachments")
+	end)
+
+	it("keeps a picker rising from the composer clear of the line with attachments too", function()
+		local open = ".tv:has(> .tv-layer .sf-picker.at-composer) .sf-dock"
+		local above = sheet_of(nil)
+		ok(has(above, open .. ":not(.sf-chat-spine):not(.sf-chat-console):not(.sf-tray-ctx) " .. EDITOR .. "::after {\n\tcontent: '';"), "a box of the composer's, which Tern raises the picker over")
+		ok(has(above, "\n\ttop: -32px;\n}"), "at the target's top")
+		ok(has(above, "\n\ttop: calc(-32px + 1px - var(--sf-tray-lift, 0px));\n}"), "over the tray")
+		ok(has(above, open .. ".sf-chat-console.sf-tray-ctx " .. EDITOR .. "::after {"), "Console's over the tray")
+		ok(has(sheet_of({ ["omp-usage.place"] = "stack" }), "\n\ttop: -62px;\n}"), "over a stacked line's rows")
+		ok(not has(sheet_of({ ["omp-usage.place"] = "below" }), open .. ":not(.sf-chat-spine)"), "Under the bar the line is in the composer")
 	end)
 
 	it("Motion Reduced holds the line still: no change sweep or comets, the card shown at once", function()
@@ -722,6 +1497,9 @@ describe("Display, where the line sits", function()
 		ok(has(sheet, "::after {\n\tanimation: omp-usage-card-still 0s 0.35s both !important;\n}"), "the card waits its beat, then shows at once")
 		local full = sheet_of(nil)
 		ok(has(full, ".sf-still :is("), "Full follows Tern's Reduce Motion where Tern says so")
+		-- held (`both`), a finished fill's sizes stayed over a new sheet's while the card was open: when the numbers
+		-- changed under the pointer, the card's layers were drawn at their old places' sizes
+		ok(has(full, "omp-usage-fill 0.7s var(--out) 0.4s backwards;") and not has(full, "0.4s both;"), "Full: the card's meters fill from empty, then take the card's own sizes again")
 	end)
 
 	it("Stacked with one row takes the room the line does", function()

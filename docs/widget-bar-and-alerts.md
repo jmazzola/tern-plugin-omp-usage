@@ -31,8 +31,13 @@ window falls to 25%, 10% or 0% left, once for each in a reset period, and as a s
 
 - Turning them on doesn't toast what's already low, only what crosses a threshold from then on. Saved resets are
   the exception: one already within 3 days of expiring is still said, about half a minute after you turn them on.
-- One toast for each, however many Tern windows are open. Several at once share a toast, the most pressing first:
-  anything red leads (and makes the toast red), then the further threshold, the lower share or the sooner expiry
-  (`Also Claude 7d 24% left`).
+- One toast for each, however many Tern windows are open. Several at once take turns, the most pressing first:
+  anything red, then the further threshold, the lower share or the sooner expiry. Each toast says one of them, with
+  its own second line, and counts the toasts still to come (`Resets in 1h 24m, at 5:30 PM. 4 more to follow`); the
+  next comes about 15 seconds later, so nothing is skipped or cut off. A pool of hundreds of accounts crossing at once
+  still gets its first toast at once, leading with the most pressing (`299 more to follow`).
+- A saved reset's toast says how many there are and when they expire
+  (`Your 4 saved Claude 7d resets expire in 1h 30m`). Resets of one window that expire together are said together
+  (`Your 2 saved Claude 7d resets expire in 57m`); those expiring at other times get toasts of their own.
 - They watch every provider and account omp Usage has numbers for, shown on the line or not, as long as the numbers
   are less than 30 minutes old.

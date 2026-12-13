@@ -1243,13 +1243,15 @@ function build.preview(settings: Settings, preview: Model, rules: { string }, hi
 		table.insert(
 			rules,
 			string.format(
-				"%s .oup-line::after {\n\tcontent: %s;\n\tposition: absolute;\n\tleft: 0;\n\tright: 0;\n\ttop: 0;\n\theight: %dpx;\n\toverflow: hidden;\n\twhite-space: pre;\n\tcolor: var(--t4);\n\tbackground-image: %s;\n\tbackground-position: %s;\n\tbackground-size: %s;\n\tbackground-repeat: no-repeat;\n\tpointer-events: none;\n}",
+				"%s .oup-line::after {\n\tcontent: %s;\n\tposition: absolute;\n\tleft: 0;\n\tright: 0;\n\ttop: 0;\n\theight: %dpx;\n\toverflow: hidden;\n\twhite-space: pre;\n\tcolor: transparent;\n\tbackground-image: %s;\n\tbackground-position: %s;\n\tbackground-size: %s;\n\tbackground-repeat: no-repeat;%s\n\tpointer-events: none;\n}",
 				PANEL,
 				render.ghost_content(line),
 				line_height(line),
 				if some then table.concat(rest.images, ", ") else "none",
 				if some then table.concat(rest.positions, ", ") else "0 0",
-				if some then table.concat(rest.sizes, ", ") else "auto"
+				if some then table.concat(rest.sizes, ", ") else "auto",
+				-- (the repeats take the first layer's paint, see render.luau's `tips`)
+				if line.ghosts then "\n\tbackground-clip: text" .. string.rep(", border-box", #rest.images - 1) .. ";" else ""
 			)
 		)
 	end
@@ -1438,14 +1440,21 @@ end
 local function left_now(settings: Settings, provider: Provider, windows: { Window }): { Node }
 	local hidden = settings.hidden[provider.id] or {}
 	local nodes: { Node } = {}
-	for _, window in windows do
+	-- each row's own key, even for two windows a cache labels alike
+	local keys: { [string]: boolean } = {}
+	for i, window in windows do
 		local tone = tone_of(window.pct)
 		local key = string.lower(window.label)
 		local off = table.find(hidden, key) ~= nil
+		local node_key = "w-" .. key
+		if keys[node_key] then
+			node_key ..= "#" .. tostring(i)
+		end
+		keys[node_key] = true
 		table.insert(
 			nodes,
 			ui.el("button", {
-				key = "w-" .. key,
+				key = node_key,
 				class = "oup-wt",
 				actions = { click = "window=" .. provider.id .. "/" .. key },
 				attrs = {
@@ -1815,7 +1824,7 @@ local function update_status(): (string, string?, boolean)
 	return name, if ago then "Last checked " .. ago else nil, false
 end
 
--- Alerts (alerts.luau): opt-in toasts as a window runs low, and before a saved reset expires.
+-- Alerts (alerts.luau): opt-in toasts as a window runs low, and as a saved reset's expiry comes near.
 function build.alerts(): Node
 	local on = alerts.enabled()
 	local pills: { Node } = {}

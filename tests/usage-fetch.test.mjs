@@ -432,3 +432,166 @@ test("a window omp reports with no length is left out", async (t) => {
   assert.deepEqual(codex.windows.map((w) => w.key), ["7d"]);
   assert.doesNotMatch(codex.line, /1h/);
 });
+
+test("a saved reset past its expiry counts nowhere, also from a source that doesn't say what it clears", async (t) => {
+  const clock = createClock();
+  const omp = createOmp(clock);
+  const credit = (expiresAt) => ({ title: "Claude limit reset", remainingCount: 1, status: "available", expiresAt: new Date(expiresAt).toISOString() });
+  const usage = (credits) => ({
+    reports: [{ provider: "anthropic", metadata: { email: "solo@example.com" }, limits: [limit("anthropic", "7d", 7 * DAY, 0.37, T0 + 3 * DAY)], resetCredits: { availableCount: credits.length, credits } }],
+  });
+  const { file } = await cacheDir(t);
+  omp.auto = (call) => call.reply(usage([credit(T0 - MINUTE), credit(T0 + 2 * HOUR)]));
+  await createSession({ clock, omp, file, models: [OPUS] }).start();
+  assert.equal(readCache(file).providers.anthropic.line, "Claude 7d ███░░░░░ 37% left (3d) (!1 - 2h left)");
+  const { file: only } = await cacheDir(t);
+  omp.auto = (call) => call.reply(usage([credit(T0 - MINUTE)]));
+  await createSession({ clock, omp, file: only, models: [OPUS] }).start();
+  assert.equal(readCache(only).providers.anthropic.line, "Claude 7d ███░░░░░ 37% left (3d)");
+});
+
+test("a window only some models have is in its provider's entry, whatever models the session lists", async (t) => {
+  const clock = createClock();
+  const omp = createOmp(clock);
+  const spark = { ...limit("openai-codex", "5h", 5 * HOUR, 0.03, T0 + HOUR), id: "openai-codex:5h:spark", scope: { provider: "openai-codex", modelId: "gpt-5.3-codex-spark", windowId: "5h", tier: "spark", shared: true } };
+  omp.auto = (call) => call.reply({ reports: [{ provider: "openai-codex", metadata: { planType: "pro" }, limits: [limit("openai-codex", "5h", 5 * HOUR, 0.52, T0 + 2 * HOUR), spark] }] });
+  const { file } = await cacheDir(t);
+  await createSession({ clock, omp, file, models: [CODEX] }).start();
+  const codex = readCache(file).providers["openai-codex"];
+  assert.equal(codex.line, "Codex 5h ████░░░░ 52% left (2h)", "the line counts toward every model");
+  assert.deepEqual(codex.modelWindows.map((w) => [w.label, w.remaining, w.text]), [["Spark 5h", 0.03, "Spark 5h ░░░░░░░░ 3% left (1h)"]]);
+});
+
+test("a saved reset already expired when fetched counts nowhere, whatever its status says", async (t) => {
+  const clock = createClock();
+  const omp = createOmp(clock);
+  const credit = (expiresAt) => ({ title: "Claude limit reset", remainingCount: 1, status: "available", clears: ["anthropic:7d"], expiresAt: new Date(expiresAt).toISOString() });
+  const usage = (credits) => ({
+    reports: [{ provider: "anthropic", metadata: { email: "solo@example.com" }, limits: [limit("anthropic", "7d", 7 * DAY, 0.37, T0 + 3 * DAY)], resetCredits: { availableCount: credits.length, credits } }],
+  });
+  const { file } = await cacheDir(t);
+  omp.auto = (call) => call.reply(usage([credit(T0 - MINUTE), credit(T0 + 2 * HOUR)]));
+  await createSession({ clock, omp, file, models: [OPUS] }).start();
+  const claude = readCache(file).providers.anthropic;
+  assert.equal(claude.line, "Claude 7d ███░░░░░ 37% left (3d) (!1 - 2h left)");
+  assert.deepEqual(claude.resets, [{ expiresAt: T0 + 2 * HOUR, count: 1, window: "7d" }]);
+});
+
+test("a window that comes without its length is labeled by its id", async (t) => {
+  const clock = createClock();
+  const omp = createOmp(clock);
+  // CPA names a Codex window that came without `limit_window_seconds` by its role; spaces in an id become dashes
+  const bare = (windowId, left) => ({ ...limit("openai-codex", windowId, undefined, left, T0 + HOUR), id: `openai-codex:${windowId}` });
+  const report = { provider: "openai-codex", metadata: { planType: "pro" }, limits: [limit("openai-codex", "7d", 7 * DAY, 0.82, T0 + 2 * DAY), bare("primary", 0.04), bare("Burst Pool", 0.5), bare("2w", 0.6)] };
+  omp.auto = (call) => call.reply({ reports: [report] });
+  const { file } = await cacheDir(t);
+  await createSession({ clock, omp, file, models: [CODEX] }).start();
+  const codex = readCache(file).providers["openai-codex"];
+  assert.deepEqual(codex.windows.map((w) => w.label), ["7d", "primary", "Burst-Pool", "2w"]);
+  assert.equal(codex.line, "Codex 7d ███████░ 82% left (2d) · primary ░░░░░░░░ 4% left (1h) · Burst-Pool ████░░░░ 50% left (1h) · 2w █████░░░ 60% left (1h)");
+});
+
+test("a source that lists only some of its saved resets counts the rest, undated, and none past its date", async (t) => {
+  const clock = createClock();
+  const omp = createOmp(clock);
+  // as CPA lists Codex's credits: only those with an expiry date, beside the count of all of them
+  const credit = (expiresAt) => ({ status: "available", expiresAt: new Date(expiresAt).toISOString() });
+  const usage = (availableCount, credits) => ({
+    reports: [{ provider: "openai-codex", metadata: { planType: "pro" }, limits: [limit("openai-codex", "7d", 7 * DAY, 0.82, T0 + 2 * DAY)], resetCredits: { availableCount, credits } }],
+  });
+  const line = async (availableCount, credits) => {
+    const { file } = await cacheDir(t);
+    omp.auto = (call) => call.reply(usage(availableCount, credits));
+    await createSession({ clock, omp, file, models: [CODEX] }).start();
+    return readCache(file).providers["openai-codex"];
+  };
+  const partial = await line(2, [credit(T0 + 60 * HOUR)]);
+  assert.equal(partial.line, "Codex 7d ███████░ 82% left (2d) (!2 - 2d 12h left)", "one dated, one not");
+  assert.deepEqual(partial.resets, [{ expiresAt: T0 + 60 * HOUR, count: 1, window: "7d" }], "the dated one's expiry");
+  assert.equal((await line(2, [credit(T0 + 40 * HOUR), credit(T0 + 60 * HOUR)])).line, "Codex 7d ███████░ 82% left (2d) (!2 - 1d 16h left)", "both dated");
+  assert.equal((await line(2, [credit(T0 - MINUTE), credit(T0 + 60 * HOUR)])).line, "Codex 7d ███████░ 82% left (2d) (!1 - 2d 12h left)", "a dated one expired");
+  assert.equal((await line(2, [credit(T0 - MINUTE)])).line, "Codex 7d ███████░ 82% left (2d) (+1)", "a dated one expired, one not dated");
+});
+
+test("the saved resets of a window only some models have are in its provider's entry", async (t) => {
+  const clock = createClock();
+  const omp = createOmp(clock);
+  const opusWeek = { ...limit("anthropic", "7d", 7 * DAY, 0.51, T0 + DAY), id: "anthropic:7d:model", scope: { provider: "anthropic", modelId: "claude-opus-5-5", windowId: "7d", tier: "opus", shared: true } };
+  const credit = (expiresAt) => ({ title: "Claude reset", status: "available", remainingCount: 1, clears: ["anthropic:7d:model"], expiresAt: new Date(expiresAt).toISOString() });
+  omp.auto = (call) => call.reply({
+    reports: [{ provider: "anthropic", metadata: { email: "solo@example.com" }, limits: [limit("anthropic", "5h", 5 * HOUR, 0.72, T0 + 2 * HOUR), opusWeek], resetCredits: { availableCount: 2, credits: [credit(T0 + MINUTE), credit(T0 + 23 * HOUR)] } }],
+  });
+  const { file } = await cacheDir(t);
+  await createSession({ clock, omp, file, models: [SONNET] }).start();
+  const claude = readCache(file).providers.anthropic;
+  assert.deepEqual(claude.modelWindows.map((w) => w.text), ["Opus 7d ████░░░░ 51% left (1d) (!2 - 1m left)"]);
+  assert.deepEqual(claude.resets, [
+    { expiresAt: T0 + MINUTE, count: 1, window: "Opus 7d" },
+    { expiresAt: T0 + 23 * HOUR, count: 1, window: "Opus 7d" },
+  ]);
+});
+
+test("a window whose reset has passed carries no estimates from its old numbers", async (t) => {
+  const clock = createClock();
+  const omp = createOmp(clock);
+  omp.auto = (call) => call.fail();
+  const { file } = await cacheDir(t);
+  const pool = "keeper:dashboard:anthropic";
+  const metered = (windowId, ms, left, resetsAt, tokens) => ({ ...limit(pool, windowId, ms, left, resetsAt), usage: { tokens, cost: 18.4, currency: "USD" }, estimateEligible: true });
+  const sources = {
+    poll: async () => [{
+      provider: pool,
+      observedAt: T0 - 2 * MINUTE,
+      metadata: { sourceId: "dashboard", sourceType: "keeper", baseProvider: "anthropic", accountId: "a", email: "alice@acme.io" },
+      limits: [metered("5h", 5 * HOUR, 0.64, T0 - MINUTE, 1_210_000), metered("7d", 7 * DAY, 0.41, T0 + 3 * DAY, 18_600_000)],
+    }],
+    resolve: (provider) => provider,
+  };
+  await createSession({ clock, omp, file, models: [OPUS], sources }).start();
+  const estimates = readCache(file).providers[pool].details.filter((row) => row.kind?.endsWith("-estimate")).map((row) => row.window);
+  assert.ok(estimates.length > 0, "the running window's");
+  assert.ok(estimates.every((window) => window === "7d"), "none for the 5-hour window that has started over");
+});
+
+test("saved resets of a second window that draws no meter stay a count in the details, never on that window", async (t) => {
+  const clock = createClock();
+  const omp = createOmp(clock);
+  omp.auto = (call) => call.reply({ reports: [] });
+  const pool = "cpa:proxy:openai-codex";
+  // CPA's secondary window with a reset time and `allowed`, but neither a length nor a share: no meter to show
+  const secondary = { id: "openai-codex:secondary", scope: { windowId: "secondary" }, window: { id: "secondary", resetsAt: T0 + 60 * HOUR }, amount: {}, allowed: true };
+  const sources = {
+    poll: async () => [{
+      provider: pool,
+      observedAt: T0,
+      metadata: { sourceId: "proxy", sourceType: "cpa", baseProvider: "openai-codex", accountId: "cx" },
+      limits: [limit(pool, "5h", 5 * HOUR, 0.04, T0 + HOUR), secondary],
+      resetCredits: { availableCount: 2, credits: [{ status: "available", expiresAt: new Date(T0 + 2 * HOUR).toISOString() }] },
+    }],
+    resolve: (provider) => provider,
+  };
+  const { file } = await cacheDir(t);
+  await createSession({ clock, omp, file, models: [CODEX], sources }).start();
+  const codex = readCache(file).providers[pool];
+  assert.equal(codex.line, "Codex@proxy 5h ░░░░░░░░ 4% left (1h)");
+  assert.deepEqual(codex.resets, [], "no expiry on a window nothing shows");
+  assert.ok(codex.details.some((row) => row.text === "Reported saved reset credits: 2"), "the count, in the details");
+});
+
+test("one saved reset that clears the general weekly window and a model's counts once, on the general one", async (t) => {
+  const clock = createClock();
+  const omp = createOmp(clock);
+  const week = limit("anthropic", "7d", 7 * DAY, 0.82, T0 + 4 * DAY);
+  const opusWeek = { ...limit("anthropic", "7d", 7 * DAY, 0.42, T0 + DAY), id: "anthropic:7d:model", scope: { provider: "anthropic", modelId: "claude-opus-5-5", windowId: "7d", tier: "opus", shared: true } };
+  const credit = { title: "Claude reset", status: "available", remainingCount: 1, clears: ["anthropic:7d", "anthropic:7d:model"], expiresAt: new Date(T0 + HOUR).toISOString() };
+  omp.auto = (call) => call.reply({ reports: [{ provider: "anthropic", metadata: { email: "solo@example.com" }, limits: [week, opusWeek], resetCredits: { availableCount: 1, credits: [credit] } }] });
+  const { file } = await cacheDir(t);
+  await createSession({ clock, omp, file, models: [OPUS, SONNET] }).start();
+  const cache = readCache(file);
+  const claude = cache.providers.anthropic;
+  assert.equal(claude.line, "Claude 7d ███████░ 82% left (4d) (!1 - 1h left)");
+  assert.deepEqual(claude.modelWindows.map((w) => w.text), ["Opus 7d ███░░░░░ 42% left (1d)"]);
+  assert.deepEqual(claude.resets, [{ expiresAt: T0 + HOUR, count: 1, window: "7d" }]);
+  assert.equal(cache.models["Opus 5.5"].line, "Claude 7d ███████░ 82% left (4d) (!1 - 1h left) · Opus 7d ███░░░░░ 42% left (1d)");
+  assert.equal(cache.models["Opus 5.5"].resets.length, 1);
+});

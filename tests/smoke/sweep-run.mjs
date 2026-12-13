@@ -8,7 +8,7 @@
 import { appendFileSync, copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { crop, Profile, Serve, sleep, waitFor } from "./lib.mjs";
+import { attachPng, crop, Profile, Serve, sleep, waitFor } from "./lib.mjs";
 
 const ROOT = process.env.QA_SWEEP_DIR ?? join(tmpdir(), "qa-sweep");
 const [, , portArg, planArg] = process.argv;
@@ -65,6 +65,7 @@ function geo() {
     chips: pick(".tn-pane.on [data-role='omp.composer.chips'] > .sf-card").map((n) => n.rect),
     widget: widgetNodes.length ? union(widgetNodes.map((n) => n.rect)) : null,
     activity: activity && !/sf-void|sf-hidden/.test(activity.cls) && /\S/.test(activity.text.replace(/\+0$/, "")) ? textRect(".tn-pane.on [data-role='omp.hud.activity'] *", activity.rect) : null,
+    jobs: pick(".tn-pane.on [data-role='omp.hud.jobs']")[0]?.rect ?? null,
     tray: pick(".tn-pane.on .sf-col.sf-tray")[0] ?? null,
     // the tray's cards take room only in its full and row tiers (the dots tier keeps them at height 0)
     trayCards: /tier-(full|row)/.test(pick(".tn-pane.on .sf-col.sf-tray")[0]?.cls ?? "") && !/\bclosed\b/.test(pick(".tn-pane.on .sf-col.sf-tray")[0]?.cls ?? "")
@@ -85,11 +86,24 @@ function union(rects) {
   const y1 = Math.max(...rects.map((r) => r[1] + r[3]));
   return [x0, y0, x1 - x0, y1 - y0];
 }
-function overlap(a, b) {
+// How much two rects overlap, as "WxH"; 0 when they are clear of each other. `touching`: rects that only touch (one's
+// edge on the other's, "Wx0") count too, for the line's target against text and cards: a capsule drawn flush on a row
+// of text isn't clear of it. Not against a box with room of its own inside (a widget's block, Spine's context labels,
+// which the target sits right under), nor between omp's own rows, which stack edge to edge.
+function overlap(a, b, touching = false) {
   if (!a || !b) return 0;
   const w = Math.min(a[0] + a[2], b[0] + b[2]) - Math.max(a[0], b[0]);
   const h = Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1]);
-  return w > 0.5 && h > 0.5 ? Math.round(w * 10) / 10 + "x" + Math.round(h * 10) / 10 : 0;
+  return w > 0.5 && h > (touching ? -0.5 : 0.5) ? Math.round(w * 10) / 10 + "x" + Math.max(0, Math.round(h * 10) / 10) : 0;
+}
+// A cell's crop: from `above` px over the composer, or over the line's target where that is higher (over Tern's
+// tray), down `below` px into the composer; with attachments down to the composer's foot, since the line can sit
+// under them (Console) and the composer's top is the attachments'.
+function cropBox(g, above, below) {
+  if (!g.editor || !g.pane) return null;
+  const top = Math.max(g.pane[1], Math.min(g.editor[1], g.host?.[1] ?? g.editor[1]) - above);
+  const bottom = g.chips.length ? g.editor[1] + g.editor[3] + 12 : g.editor[1] + below;
+  return [g.pane[0], top, g.pane[2], bottom - top];
 }
 
 // What the sheet must say for a cell's settings to be the ones drawn.
@@ -106,7 +120,8 @@ function drawnFor(kv) {
     if ((place === "stack") !== stacked) return false;
     if (place === "stack" && !css.includes(align === "right" ? "left: auto;\n\tright: 0;" : align === "left" ? "left: 0;\n\tright: auto;" : "(100% - 0px - 0px -")) return false;
     if (place !== "stack" && (align === "left") === css.includes("Display's Align")) return false;
-    if (place === "below" && !/\.sf-dock\.sf-tray-ctx > \.sf-col\.sf-tray \{\n\tpadding-top/.test(css)) return false;
+    // Under the bar moves the input down: the composer's padding rule
+    if (place === "below" && !/:not\(\.sf-chat-spine\):not\(\.sf-chat-console\) \.sf-col\[data-role\^='omp\.editor'\] \{\n\tpadding-top/.test(css)) return false;
     if (place === "above" && !css.includes(".sf-col.sf-tray.under {")) return false;
     const has = { instrument: /━/, blocks: /[▰▱]/, ring: /[○◔◑◕●]/ };
     const barOn = parts.bar !== false && style !== "compact";
@@ -142,22 +157,25 @@ function checks(g, cell) {
   }
   const o1 = overlap(h, g.widget);
   if (o1) bad(`target overlaps the row above ${JSON.stringify(g.widget)} by ${o1}`);
-  const o2 = overlap(h, g.activity);
+  const o2 = overlap(h, g.activity, true);
   if (o2) bad(`target overlaps the working row text ${JSON.stringify(g.activity)} by ${o2}`);
-  for (const c of g.trayCards) {
-    const o = overlap(h, c);
-    if (o) bad(`target overlaps a tray card ${JSON.stringify(c)} by ${o}`);
-  }
+  const o3 = overlap(h, g.jobs, true);
+  if (o3) bad(`target overlaps the job rows ${JSON.stringify(g.jobs)} by ${o3}`);
+  // the tray's box while its cards show, its edge and the progress bar under the cards included: what of it is over
+  // the composer (Tern tucks its foot under the composer's top)
+  const t = g.trayCards.length && g.tray && g.editor ? [g.tray.rect[0], g.tray.rect[1], g.tray.rect[2], Math.min(g.tray.rect[3], g.editor[1] - g.tray.rect[1])] : null;
+  const o4 = t && t[3] > 0 ? overlap(h, t, true) : 0;
+  if (o4) bad(`target overlaps the tray ${JSON.stringify(t)} by ${o4}`);
   for (const p of g.pips) {
-    const o = overlap(h, p);
+    const o = overlap(h, p, true);
     if (o) bad(`target overlaps a tray pip ${JSON.stringify(p)} by ${o}`);
   }
   for (const c of g.chips) {
-    const o = overlap(h, c);
+    const o = overlap(h, c, true);
     if (o) bad(`target overlaps an attachment chip ${JSON.stringify(c)} by ${o}`);
   }
   if (g.input) {
-    const o = overlap(h, g.input);
+    const o = overlap(h, g.input, true);
     if (o) bad(`target overlaps the input ${JSON.stringify(g.input)} by ${o}`);
   }
   // the row above against the working row and the tray (omp's own layout, but the plugin's room rules move them)
@@ -185,20 +203,23 @@ function checks(g, cell) {
   return out;
 }
 
+// Returns a problem when the composer doesn't end up with the chips the cell asks for, so a cell never passes
+// without the attachment it's meant to test.
 async function setChips(n) {
   const have = pick(".tn-pane.on [data-role='omp.composer.chips'] > .sf-card").length;
   if (n > 0 && have === 0) {
     const input = pick(".tn-pane.on .sf-editor")[0]?.rect;
-    const png = join(ROOT, "qa-attach.png").replaceAll("\\", "/");
+    const png = attachPng(ROOT);
     serve.ctl("drop", Math.round(input[0] + input[2] / 2), Math.round(input[1] + input[3] / 2), "file", `"${png}"`);
-    await waitFor(() => pick(".tn-pane.on [data-role='omp.composer.chips'] > .sf-card").length > 0, 10_000, 250);
+    if (!(await waitFor(() => pick(".tn-pane.on [data-role='omp.composer.chips'] > .sf-card").length > 0, 10_000, 250))) return `no attachment chip 10 s after dropping ${png}`;
   } else if (n === 0 && have > 0) {
     serve.ctl("click", ".tn-pane.on .sf-editor");
     serve.ctl("key", "ctrl+a");
     serve.ctl("key", "Backspace");
-    await waitFor(() => pick(".tn-pane.on [data-role='omp.composer.chips'] > .sf-card").length === 0, 10_000, 250);
+    if (!(await waitFor(() => pick(".tn-pane.on [data-role='omp.composer.chips'] > .sf-card").length === 0, 10_000, 250))) return "attachment chip still there 10 s after clearing the composer";
   }
   // nothing is ever sent: the composer must not hold text that isn't an attachment's token
+  return null;
 }
 
 const results = [];
@@ -216,7 +237,7 @@ for (const [i, cell] of plan.cells.entries()) {
   kvNow = cell.kv;
   if (cell.row !== undefined) setCtl({ widget: ROWS[cell.row] ?? null });
   if (cell.ctl) setCtl(cell.ctl);
-  if (cell.chips !== undefined) await setChips(cell.chips);
+  const chipProblem = cell.chips !== undefined ? await setChips(cell.chips) : null;
   if (cell.cache) {
     const { build } = await import("./sweep-caches.mjs");
     profile.writeCache(await build(cell.cache, Date.now(), cell.age ?? 0));
@@ -253,10 +274,14 @@ for (const [i, cell] of plan.cells.entries()) {
   }
   await sleep(cell.settle ?? 1600);
   const g1 = geo();
+  const line1 = profile.view().line;
   await sleep(cell.idle ?? 0);
   const g = cell.idle ? geo() : g1;
+  // a countdown ticking over ("2h" to "1h 59m") changes the line's text, and so the target's width, legitimately
+  const retexted = cell.idle && profile.view().line !== line1;
   const want = [cell.expect && `/${cell.expect}/`, cell.lineExpect && `line /${cell.lineExpect}/`, cell.cssExpect && `css /${cell.cssExpect}/`, cell.dim !== undefined && `dim ${cell.dim}`].filter(Boolean).join(", ");
   const problems = view ? checks(g, cell) : [`not drawn within ${drawnMs} ms${want ? ` (waiting for ${want})` : ""}; line: ${profile.view().line}\n   card: ${(profile.view().card ?? "").replaceAll("\n", " | ")}\n   dim: ${profile.view().dim}`];
+  if (chipProblem) problems.push(chipProblem);
   if (view && cell.lineNot && new RegExp(cell.lineNot).test(view.line)) problems.push(`line shows /${cell.lineNot}/: ${view.line.replaceAll("\n", " | ")}`);
   if (view && cell.cssNot && new RegExp(cell.cssNot).test(view.css)) problems.push(`sheet has /${cell.cssNot}/`);
   if (view && cell.cardRowsMax && (view.card ?? "").split("\n").length > cell.cardRowsMax) problems.push(`card has ${(view.card ?? "").split("\n").length} rows, over ${cell.cardRowsMax}`);
@@ -273,6 +298,7 @@ for (const [i, cell] of plan.cells.entries()) {
   }
   if (cell.idle) {
     for (const k of ["editor", "host", "meter"]) {
+      if (k === "host" && retexted) continue;
       if (JSON.stringify(g1[k]) !== JSON.stringify(g[k])) problems.push(`idle layout shift: ${k} ${JSON.stringify(g1[k])} → ${JSON.stringify(g[k])} over ${cell.idle} ms`);
     }
   }
@@ -290,8 +316,7 @@ for (const [i, cell] of plan.cells.entries()) {
     serve.ctl("move", 5, 5);
     await sleep(300);
     const png = serve.shot(`${plan.label}-${name}`);
-    const box = g.editor && g.pane ? [g.pane[0], g.editor[1] - (cell.above ?? 130), g.pane[2], (cell.above ?? 130) + (cell.below ?? 50)] : null;
-    const c = crop(png, box, 0) ?? png;
+    const c = crop(png, cropBox(g, cell.above ?? 130, cell.below ?? 50), 0) ?? png;
     shotPath = join(ev, `${name}.png`);
     copyFileSync(c, shotPath);
   }
@@ -308,8 +333,7 @@ for (const [i, cell] of plan.cells.entries()) {
     const isHost = /sf-card-end/.test(last) || (/sf-row/.test(last) && /sf-void|sf-hidden/.test(last) && hit?.rect?.[1] === h?.[1]);
     if (h && !isHost) problems.push(`hover target not hit at its centre: ${path.split(">").slice(-2).join(">")} ${JSON.stringify(hit?.rect)}`);
     const png = serve.shot(`${plan.label}-${name}-hover`);
-    const box = g.editor && g.pane ? [g.pane[0], Math.max(g.pane[1], g.editor[1] - 520), g.pane[2], Math.min(520, g.editor[1] - g.pane[1]) + 60] : null;
-    const c = crop(png, box, 0) ?? png;
+    const c = crop(png, cropBox(g, 520, 60), 0) ?? png;
     hoverPath = join(ev, `${name}-hover.png`);
     copyFileSync(c, hoverPath);
     serve.ctl("move", 5, 5);

@@ -14,7 +14,7 @@ details** beside it swaps it for the quota details.
 | Section | What it does |
 | --- | --- |
 | Preview | The line and its card, drawn for the last omp pane you used, the line on the background you picked. Under it, **Card height**: 16 to 50 rows, 26 by default. An estimate under a bar takes a row; everything else Keeper reports goes in the quota details. Then **Line background**: Glass (default), Solid, or Clear, which the preview's line takes as you click. Then **Show pace**: Off, When ahead (default), or Always (see [Pace](the-line.md#pace)) |
-| Display | How the line looks and where it sits (see [Display](display.md)). **Style**: Instrument (default), Blocks, Ring or Compact. **Position**: Above the bar (default; in Spine, under it), Under the bar, or Stacked (a block over the chat, a row per window, up to 4; past that the last row sums up the rest). **Align**: Left, Center or Right (a single line starts at the left and a stacked one sits at the right until you pick). **On the line**: provider logo (off by default), provider, window, bar, share, countdown, saved resets, plan (a gold pill, off by default) and other statuses; a window keeps its bar or its share. **Shares**: Left (default) or Used, on the line, the card and the quota details. **Motion**: Full (default) or Reduced |
+| Display | How the line looks and where it sits (see [Display](display.md)). **Style**: Instrument (default), Blocks, Ring or Compact. **Position**: Above the bar (default; in Spine, under it), Under the bar, or Stacked (a block over the chat, a row per window, up to 4; past that the last row sums up the rest, and a window too short for them shows fewer). **Align**: Left, Center or Right (a single line starts at the left and a stacked one sits at the right until you pick). **On the line**: provider logo (off by default), provider, window, bar, share, countdown, saved resets, plan (a gold pill, off by default) and other statuses; a window keeps its bar or its share. **Shares**: Left (default) or Used, on the line, the card and the quota details. **Motion**: Full (default) or Reduced |
 | Show | **Current model** (default), **All providers** (countdowns move to the card), or **Selected providers**. When there's no quota data for them, the line falls back to the focused session's own status |
 | Providers | Pick a row up by its grip, then click where it goes. Click a window to hide or show it everywhere. The switch adds the provider to Selected. A provider or account whose plan is known shows it as a gold pill beside its switch: click the pill to leave that plan out of the card and the quota details (it fades and is struck through), again to show it. With several accounts, each one gets its own row: grip, name (click it to show only that account, again for all), windows, plan, and a switch that takes it off the line, the card and the quota details. A chip next to the provider says what's showing, with a button for the next option: `all 8 accounts` with **combine**, `combined · 10 accounts ✕` with **by plan**, `by plan · 2 Max, 4 Pro, 4 Ultra ✕` (or `by plan · 6 with 5H, 4 without ✕`) with **all in one**, or `only dev.ops ✕`. Grouped by windows, each account's row is tagged with its group (`5H`, `no 5H`) |
 | Colors | A preset, a named alternative (Ember, Sunset, Moss, Ocean, Orchid, Slate, Theme accent), or **Custom…** hex colors (`#d97757`, or two: `#9aa7b4, #5b8def`). A custom color that's nearly white gets a darker shade in the light theme, and one that's nearly black a lighter one in the dark theme, so it never vanishes into the card |
@@ -25,11 +25,11 @@ details** beside it swaps it for the quota details.
 External quota sources are set up in a file, not the panel (see [External quota sources](quota-sources.md)).
 Their accounts show up under Providers like omp's own.
 
-<img src="images/settings-panel.png" alt="The settings panel: a preview of the line on its strip of Liquid Glass with its card open, Claude's weekly window at 82% left with a saved reset and its Fable weekly window at 84% left; the Card height and Line background pills, Glass picked; Show pace with three pills, Off, When ahead (picked) and Always; the Display section with its four styles, Instrument picked, its three positions, Above the bar picked, the Align pills on Left, the On the line pills, all on but Provider logo and Plan, Shares on Left and Motion on Full; the Show choices with Current model picked; Claude, Codex and Muse under Providers with their windows' shares, plan pills and Selected switches; and the bottom bar: Changes apply at once, Ctrl Alt U opens this panel, Quota details and Close" width="747">
+<img src="images/settings-panel.png" alt="The settings panel: a preview of the line on its strip of Liquid Glass with its card open, Claude's weekly window at 69% left and its Fable weekly window at 52% left; the Card height and Line background pills, Glass picked; Show pace with three pills, Off, When ahead (picked) and Always; the Display section with its four styles, Instrument picked, its three positions, Above the bar picked, the Align pills on Left, the On the line pills, all on but Provider logo and Plan, Shares on Left and Motion on Full; the Show choices with Current model picked; Claude, Codex and Muse under Providers with their windows' shares, plan pills and Selected switches; and the bottom bar: Changes apply at once, Ctrl Alt O opens this panel, Quota details and Close" width="747">
 
 Further down, the Widget bar and Alerts sections, here with alerts on:
 
-<img src="images/settings-alerts.png" alt="The settings panel's Widget bar section, which says its Plugin segments widget shows a gauge, and a warning like Claude 1.4× pace while a window in the focused omp pane runs ahead, and where a click opens the Settings panel (picked) or the Quota details; and its Alerts section with Toast when a window runs low switched On: a toast at 25%, 10% and 0% left, and 3 days, 1 day and 2 hours before a saved reset expires, each once until the window resets, in only one Tern window" width="605">
+<img src="images/settings-alerts.png" alt="The settings panel's Widget bar section, which says its Plugin segments widget shows a gauge, and a warning like Claude 1.4× pace while a window in the focused omp pane runs ahead, and where a click opens the Settings panel (picked) or the Quota details; and its Alerts section with Toast when a window runs low switched On and what it toasts: 25%, 10% and 0% left, and 3 days, 1 day and 2 hours before a saved reset expires" width="655">
 
 Prefer the keyboard? **omp Usage: Settings…** in the palette has all the same options as menus. **Plans…** and
 **Reorder providers…** only show when there's something to pick or reorder.
@@ -59,21 +59,24 @@ first accounts' windows in full for as long as they fit your card height, each u
 bar in Claude's colors, then sums up each of the others in a row, and with even more, folds the last of those rows
 into one:
 
-<img src="images/card-accounts.png" alt="Eight Claude accounts on: the card shows dev.ops and claude-team@lumen.dev in full, each under a white heading with a Max pill and an orange bar beside its 5-hour, weekly and Fable weekly windows, then a row for each other account with its windows' shares and saved resets; the line shows Claude dev.ops 5H, 7D and Fable 7D" width="720">
+<img src="images/card-accounts.png" alt="Eight Claude accounts on: the card shows dev.ops and claude-team@lumen.dev in full, each under a white heading with a Max pill and an orange bar beside its 5-hour, weekly and Fable weekly windows, then a row for each other account with its windows' shares and saved resets; the line shows Claude dev.ops 5H and 7D, then … where the rest doesn't fit" width="720">
 
 In the panel, click an account's name to show only that one (click it again, or the chip next to the provider, to go
 back to all of them). The switches take accounts off the line and the card:
 
 <img src="images/settings-accounts.png" alt="The settings panel with ten Claude accounts: the preview shows only dev.ops on the line, on its strip of Liquid Glass, and in its card, with pace rows under its weekly and Fable weekly windows, and the others summed up a row each; under it the Card height and Line background pills, Show pace's Off, When ahead (picked) and Always pills, and the Display and Show sections; then the chip only dev.ops beside Claude and a row per account with its grip, name, windows, plan and switch, dev.ops tagged only, claude-team@pinegg and max-plan-2 switched off and struck through, the rest faded; Codex below" width="788">
 
-That gives the line room for all of that account's windows, and the card sums up the others in a row each:
+That gives the line its room for that account's windows alone, and the card sums up the others in a row each:
 
-<img src="images/card-account-one.png" alt="Only dev.ops: the line shows its 5-hour, weekly and Fable weekly windows; the card lists them under dev.ops and its Max pill, then a row for each other account that is on" width="720">
+<img src="images/card-account-one.png" alt="Only dev.ops: the line shows its 5-hour and weekly windows, then … where its Fable weekly window doesn't fit; the card lists all three under dev.ops and its Max pill, then a row for each other account that is on" width="720">
 
 **Combine** shows all of a provider's accounts as one: each window's share is the average of the accounts that have
 it, its reset is the soonest one, and its saved resets are all of theirs added up. A window only some of the accounts
 have says how many. An account with no current numbers (a source that went stale, say) is left out of the averages,
-and a note names it:
+and a note names it. So is an account whose window has reset and has no new numbers yet: that window's share is the
+others' average, never a guess of 100%, and the card says so (`1 of the 2 accounts · 1 has reset, no new numbers
+yet`). When every account's window has reset, it reads `reset` with no meter, on the line, in the card and in the
+quota details, until new numbers come:
 
 <img src="images/card-combined.png" alt="Ten Claude accounts combined, one of them without current numbers: the line shows Claude 9 accounts 5H 64%, 7D 56% +6; the card has 9 accounts with a 5-hour window (6 of the 9 accounts), a weekly window with 6 saved resets, a Fable weekly window with 4 Fable resets, and an amber note: 9 of 10 accounts · no current numbers for max-plan-2" width="748">
 
@@ -97,7 +100,7 @@ Several providers can each have several accounts. With All providers, every acco
 naming its provider, its plan, and a bar in its provider's colors; here Codex's second account no longer fits the
 card height, so it sums up to one row:
 
-<img src="images/card-providers-accounts.png" alt="All providers with two Claude and two Codex accounts: Claude dev.ops with a Max pill, Claude a.k.chen with an Ultra pill, and Codex dev.ops with a Pro 200 pill, each under a white heading with a bar in its provider's colors beside its windows and saved resets, then Codex a.k.chen summed up in one amber row; the line shows each account's windows" width="720">
+<img src="images/card-providers-accounts.png" alt="All providers with two Claude and two Codex accounts: Claude dev.ops with a Max pill, Claude a.k.chen with an Ultra pill, and Codex dev.ops with a Pro 200 pill, each under a white heading with a bar in its provider's colors beside its windows and saved resets, then Codex a.k.chen summed up in one amber row; the line shows the accounts' windows from Claude dev.ops on, then … where the rest doesn't fit" width="720">
 
 To reorder, pick an account (or a provider) up by its grip. It lifts, every spot it can go opens up, and a click drops
 it there. Its grip turns into a cross, which puts it back:

@@ -362,6 +362,9 @@ export type Settings = {
 -- last providers it listed (see `read_cache`), and what is wrong with the file, when something is: the line
 -- shows it.
 local cache_raw: string? = nil
+-- A text whose parse began and never finished (cut off by Tern's time limit): not tried again until the file has
+-- been read again, so a newer file is read first (see `read_cache`).
+local cache_cut: string? = nil
 local cache_parsed: Cache? = nil
 local providers_seen: { at: number, list: { Provider } }? = nil
 local cache_problem: string? = nil
@@ -803,13 +806,38 @@ local function sort_providers(list: { Provider })
 	end)
 end
 
--- Whether a window is Claude's Fable meter (`Fable 7d`, or `alice Fable 7d` with several accounts): its saved
--- resets are Fable resets, marked `+NF` on the line.
-local function is_fable(provider: string?, label: string): boolean
-	local key = string.lower(label)
+-- Whether a window is Claude's Fable meter (`Fable 7d`; `alice Fable 7d` with several accounts, whose `bare` label
+-- is `Fable 7d`): its saved resets are Fable resets, marked `+NF` on the line. By the label without its account,
+-- so an account named `fable` (`fable 7d`) has a general weekly window like any other.
+local function is_fable(provider: string?, window: Window): boolean
 	-- an external source's provider keeps its own id after the source's (`keeper:dashboard:anthropic`)
 	provider = if provider then (string.match(provider, "^[^:]+:[^:]+:(.+)$") or provider) else nil
-	return provider == "anthropic" and (key == "fable 7d" or string.sub(key, -9) == " fable 7d")
+	return provider == "anthropic" and string.lower(window.bare or window.label) == "fable 7d"
+end
+
+-- The saved resets of `resets` that window `label` counts: those written for it (without case), and for a writer
+-- that named no window, the 7d window's.
+local function resets_for(resets: { Reset }?, label: string): { Reset }
+	local key = string.lower(label)
+	local list: { Reset } = {}
+	for _, reset in (resets or {}) :: { Reset } do
+		if reset.window == key or (reset.window == nil and key == "7d") then
+			table.insert(list, reset)
+		end
+	end
+	return list
+end
+
+-- The account of `accounts` a window's label starts with (`alice` for `alice Fable 7d`), and the label without it.
+local function account_of(label: string, accounts: { string }): (string?, string?)
+	local key = string.lower(label)
+	for _, name in accounts do
+		local prefix = string.lower(name) .. " "
+		if string.sub(key, 1, #prefix) == prefix then
+			return name, string.sub(label, #prefix + 1)
+		end
+	end
+	return nil, nil
 end
 
 -- Whether `windows` has one labeled `label` (without case: `fable 7d` is `Fable 7d`).
@@ -991,20 +1019,60 @@ local function parse_cache(doc: any): Cache?
 		cache.ids = ids
 	end
 	local base = cache.fetched_at or cache.at
+	-- Each line is parsed once: a compact file's models all carry their provider's line (see `whole_entry`), and a
+	-- big pool's line is long. What it returns is shared: copied, never changed.
+	local parsed: { [string]: { label: string?, windows: { Window } } } = {}
+	local function line_windows(line: string): (string?, { Window })
+		local found = parsed[line]
+		if found == nil then
+			local label, windows = parse_line(line)
+			found = { label = label, windows = windows }
+			parsed[line] = found
+		end
+		return found.label, found.windows
+	end
+	-- Each detail list too, by the list itself: a compact file's models all list their provider's, and a big pool's
+	-- has thousands of rows. Shared the same way.
+	local listed: { [any]: { Detail } } = {}
+	local function details(value: any): { Detail }
+		if type(value) ~= "table" then
+			return details_of(value)
+		end
+		local found = listed[value]
+		if found == nil then
+			found = details_of(value)
+			listed[value] = found
+		end
+		return found
+	end
 	if type(doc.models) == "table" then
 		local bases = if type(doc.providers) == "table" then doc.providers else {}
+		-- a compact entry's windows are its provider's, the same list: stated once, for every entry with the same
+		-- provider and time (they are only read)
+		local stated: { [any]: { provider: string?, observed: number, list: { CacheWindow } } } = {}
 		for name, raw in pairs(doc.models) do
 			local item = whole_entry(raw, if type(raw) == "table" and type(raw.provider) == "string" then bases[raw.provider] else nil)
 			if type(name) == "string" and type(item) == "table" and type(item.line) == "string" then
 				local provider = if type(item.provider) == "string" then item.provider else nil
 				local observed = number_or_nil(item.observedAt) or base
+				line_windows(item.line)
+				local exact: { CacheWindow }
+				local known = if type(item.windows) == "table" then stated[item.windows] else nil
+				if known and known.provider == provider and known.observed == observed then
+					exact = known.list
+				else
+					exact = exact_of(item.windows, provider, observed)
+					if type(item.windows) == "table" then
+						stated[item.windows] = { provider = provider, observed = observed, list = exact }
+					end
+				end
 				cache.models[name] = {
 					line = item.line,
 					resets = resets_of(item.resets),
 					provider = provider,
-					details = details_of(item.details),
+					details = details(item.details),
 					observed_at = observed,
-					exact = exact_of(item.windows, provider, observed),
+					exact = exact,
 				}
 			end
 		end
@@ -1014,7 +1082,10 @@ local function parse_cache(doc: any): Cache?
 		for id, item in pairs(doc.providers) do
 			if type(id) == "string" and type(item) == "table" and type(item.line) == "string" and item.line ~= "" then
 				local label = if type(item.label) == "string" and item.label ~= "" then item.label else id
-				local _, windows = parse_line(item.line)
+				local windows: { Window } = {}
+				for _, window in select(2, line_windows(item.line)) do
+					table.insert(windows, table.clone(window))
+				end
 				-- a provider's accounts, listed only when it has several
 				local accounts: { string } = {}
 				if type(item.accounts) == "table" then
@@ -1025,6 +1096,20 @@ local function parse_cache(doc: any): Cache?
 					end
 				end
 				local observed = number_or_nil(item.observedAt) or base
+				local exact = exact_of(item.windows, id, observed)
+				-- the windows only some models have (Codex Spark's), which the line leaves out: listed apart, so they
+				-- show whatever models the writing session lists
+				if type(item.modelWindows) == "table" then
+					for _, raw in ipairs(item.modelWindows) do
+						local window = if type(raw) == "table" and type(raw.text) == "string" then parse_window(raw.text, false) else nil
+						if window and not has_window(windows, window.label) then
+							table.insert(windows, window)
+						end
+					end
+					for _, stated in exact_of(item.modelWindows, id, observed) do
+						table.insert(exact, stated)
+					end
+				end
 				table.insert(list, {
 					id = id,
 					label = label,
@@ -1032,37 +1117,67 @@ local function parse_cache(doc: any): Cache?
 					resets = resets_of(item.resets),
 					windows = windows,
 					accounts = if #accounts > 1 then accounts else {},
-					details = details_of(item.details),
+					details = details(item.details),
 					observed_at = observed,
-					exact = exact_of(item.windows, id, observed),
+					exact = exact,
 				})
 			end
 		end
 		-- after the plan's windows, those only some models have (Codex Spark's), from those models' lines: a model
-		-- goes with its provider by id (by label for a writer that didn't name it)
+		-- goes with its provider by id (by label for a writer that didn't name it). Only a scoped window (`Spark 5h`,
+		-- of one of the provider's accounts when it has several) is one: a plain one the provider's line lacks is
+		-- from an entry another session wrote before the accounts changed, and would show as a window of no account.
+		local function model_only(provider: Provider, label: string): boolean
+			local bare: string? = label
+			if #provider.accounts > 1 then
+				bare = select(2, account_of(label, provider.accounts))
+			end
+			return bare ~= nil and string.find(bare :: string, " ", 1, true) ~= nil
+		end
 		local names: { string } = {}
 		for name in cache.models do
 			table.insert(names, name)
 		end
 		table.sort(names)
+		-- by provider: the lines and stated lists already taken in (many models share them), and its stated windows'
+		-- labels without case
+		local lines_done: { [Provider]: { [string]: boolean } } = {}
+		local lists_done: { [Provider]: { [any]: boolean } } = {}
+		local stated_labels: { [Provider]: { [string]: boolean } } = {}
 		for _, name in names do
 			local entry = cache.models[name]
-			local label, windows = parse_line(entry.line)
+			local label, windows = line_windows(entry.line)
 			for _, provider in list do
 				if (entry.provider and entry.provider == provider.id) or (entry.provider == nil and provider.label == label) then
-					for _, window in windows do
-						if not has_window(provider.windows, window.label) then
-							table.insert(provider.windows, window)
+					local lines = lines_done[provider] or {}
+					lines_done[provider] = lines
+					if not lines[entry.line] then
+						lines[entry.line] = true
+						for _, window in windows do
+							if model_only(provider, window.label) and not has_window(provider.windows, window.label) then
+								table.insert(provider.windows, table.clone(window))
+							end
 						end
 					end
-					local exact = provider.exact :: { CacheWindow }
-					for _, window in (entry.exact or {}) :: { CacheWindow } do
-						local known = false
-						for _, other in exact do
-							known = known or string.lower(other.label) == string.lower(window.label)
+					local lists = lists_done[provider] or {}
+					lists_done[provider] = lists
+					local own = entry.exact
+					if own and not lists[own] then
+						lists[own] = true
+						local exact = provider.exact :: { CacheWindow }
+						local labels: { [string]: boolean } = stated_labels[provider] or {}
+						if stated_labels[provider] == nil then
+							for _, other in exact do
+								labels[string.lower(other.label)] = true
+							end
+							stated_labels[provider] = labels
 						end
-						if not known then
-							table.insert(exact, window)
+						for _, window in own :: { CacheWindow } do
+							local key = string.lower(window.label)
+							if not labels[key] then
+								labels[key] = true
+								table.insert(exact, window)
+							end
 						end
 					end
 				end
@@ -1153,6 +1268,8 @@ local function poll_cache(cx: WindowCx?)
 			if type(text) ~= "string" then
 				return
 			end
+			-- read again: a text cut off is tried again if it is still the file's, else the new one is read
+			cache_cut = nil
 			if #text > CACHE_MAX_BYTES then
 				if oversize ~= #text then
 					tern.log.warn("omp-usage: usage cache is " .. tostring(#text) .. " bytes, over the " .. tostring(CACHE_MAX_BYTES) .. " the plugin reads")
@@ -1169,13 +1286,19 @@ end
 tern.timer(0, poll_cache)
 
 -- Decodes the cache text once per text (a text that doesn't decode isn't tried again), and returns the last good
--- parse while it is usable (see `usable_cache`).
+-- parse while it is usable (see `usable_cache`). A text counts as read once its parse has finished: one cut off
+-- (a callback over Tern's time limit) is tried again once the file has been read again and still holds it, never
+-- left behind its older numbers for good. Until then the last good parse stands: Tern pauses a plugin's timers after
+-- one runs over, and a retry first thing after the pause would run over again before the poll could read a newer
+-- (smaller) file.
 local function read_cache(now: number): Cache?
 	local raw = cache_text
-	if raw ~= nil and raw ~= cache_raw then
-		cache_raw = raw
+	if raw ~= nil and raw ~= cache_raw and raw ~= cache_cut then
+		cache_cut = raw
 		local decoded, doc = pcall(tern.json.decode, raw)
 		local parsed = if decoded then parse_cache(doc) else nil
+		cache_raw = raw
+		cache_cut = nil
 		if parsed then
 			cache_parsed = parsed
 			cache_problem = nil
@@ -1414,18 +1537,6 @@ local function accounts_in_order(accounts: { string }, order: { string }?): { st
 	return list
 end
 
--- The account of `accounts` a window's label starts with (`alice` for `alice Fable 7d`), and the label without it.
-local function account_of(label: string, accounts: { string }): (string?, string?)
-	local key = string.lower(label)
-	for _, name in accounts do
-		local prefix = string.lower(name) .. " "
-		if string.sub(key, 1, #prefix) == prefix then
-			return name, string.sub(label, #prefix + 1)
-		end
-	end
-	return nil, nil
-end
-
 -- Whether provider `id`'s account `name` is switched off.
 local function account_off(settings: Settings, id: string, name: string): boolean
 	local off = settings.account_hidden[id]
@@ -1467,8 +1578,9 @@ end
 -- them, else the accounts that report the same windows together (most likely one plan). Each group gets one run of
 -- windows (every window any of its accounts has, in the order of the account with the most, then any it lacks),
 -- named for how many accounts it holds (`6 accounts`, `2 Max 20x accounts`; a group of one keeps the account's
--- name). A window's share is the average of the group's accounts that have it (`<1%` below one percent; `covers`
--- says how many when not all do), its reset the soonest of theirs, its saved resets all of theirs. `loose` (windows
+-- name). A window's share is the average of the group's accounts that have numbers for it (`<1%` below one percent;
+-- one whose window has reset since has none yet; `covers` says how many when not all do, and how many reset), its
+-- reset the soonest of theirs, its saved resets all of theirs. `loose` (windows
 -- without an account) go first. Grouped by windows, when one window sets the groups apart, the groups without it
 -- say so in their name (`4 accounts, no 5H`), and each group's lead window carries `plan`, its heading in the card
 -- (`6 accounts with a 5-hour window`); with more than one, the heading lists the group's windows (`4 accounts ·
@@ -1627,12 +1739,14 @@ local function combined(
 			for _, list in plan.lists do
 				for _, other in list do
 					if string.lower(other.bare or other.label) == bare then
-						total += other.pct
-						share += left_of(other)
 						count += 1
 						saved += other.saved or 0
+						-- a window that has reset since it was measured has no numbers yet: its share is unknown, not full
 						if other.passed then
 							passed += 1
+						else
+							total += other.pct
+							share += left_of(other)
 						end
 						if minutes(other.reset) < minutes(reset) then
 							reset = other.reset
@@ -1646,11 +1760,20 @@ local function combined(
 					end
 				end
 			end
+			-- the share of the accounts with numbers: all reset, the window reads `reset`
+			local known = count - passed
 			-- under 1% on average (every account `<1%`, say) reads `<1%`, not a rounded `0%`
-			local under = share / count > 0 and share / count < 0.01
+			local under = known > 0 and share / known > 0 and share / known < 0.01
+			local covers: string? = nil
+			if known > 0 and known < #plan.lists then
+				covers = string.format("%d of the %d accounts", known, #plan.lists)
+				if passed > 0 then
+					covers ..= string.format(" · %d %s reset, no new numbers yet", passed, if passed == 1 then "has" else "have")
+				end
+			end
 			table.insert(out, {
 				label = name .. " " .. (window.bare or window.label),
-				pct = if under then 0 else math.floor(total / count + 0.5),
+				pct = if known == 0 then 100 elseif under then 0 else math.floor(total / known + 0.5),
 				under = if under then true else nil,
 				reset = if passed == count then nil else reset,
 				saved = if saved > 0 then saved else nil,
@@ -1659,7 +1782,7 @@ local function combined(
 				bare = window.bare or window.label,
 				lead = if w == 1 then true else nil,
 				plan = if w == 1 and heads[p] ~= name then heads[p] else nil,
-				covers = if count < #plan.lists then string.format("%d of the %d accounts", count, #plan.lists) else nil,
+				covers = covers,
 				passed = if passed == count then true else nil,
 				resets_at = resets_at,
 				exact = exact,
@@ -2056,20 +2179,29 @@ local function combined_note(settings: Settings, id: string?, accounts: { string
 	}
 end
 
+-- What `exact` states for a window, by its label without case (the first so labeled). Indexed once, so a pool of
+-- many accounts isn't searched per window.
+local function stated_by(exact: { CacheWindow }?): (string) -> CacheWindow?
+	local by_label: { [string]: CacheWindow } = {}
+	for _, item in (exact or {}) :: { CacheWindow } do
+		local key = string.lower(item.label)
+		if by_label[key] == nil then
+			by_label[key] = item
+		end
+	end
+	return function(label: string): CacheWindow?
+		return by_label[string.lower(label)]
+	end
+end
+
 -- `windows`, parsed from a line written at `base` (epoch ms), with what the cache states about each (`exact`, its
 -- windows by label: share, reset time, length) and the time now: when each resets (the cache's time, else its
 -- countdown from `base`), its countdown again from now, its pace when Show pace (`shown`, a PACES id) shows it, and
 -- whether its reset has passed (then it reads `reset`). Changes the windows in place, and returns them.
 local function timed(windows: { Window }, exact: { CacheWindow }?, base: number, now: number, shown: string): { Window }
+	local find = stated_by(exact)
 	for _, window in windows do
-		local key = string.lower(window.label)
-		local stated: CacheWindow? = nil
-		for _, item in (exact or {}) :: { CacheWindow } do
-			if string.lower(item.label) == key then
-				stated = item
-				break
-			end
-		end
+		local stated = find(window.label)
 		if stated then
 			window.remaining = stated.remaining
 			window.resets_at = stated.resets_at
@@ -2097,6 +2229,70 @@ local function timed(windows: { Window }, exact: { CacheWindow }?, base: number,
 		end
 	end
 	return windows
+end
+
+-- How soon a saved reset's expiry is worth a warning (usage-remaining.js's RESET_EXPIRY_WARN_MS): the line's `!`.
+local RESET_EXPIRY_WARN_MS = 5 * 24 * 3600 * 1000
+
+-- `windows`' saved resets as they stand now, from their expiry times (`resets`, as the card dates them): the line
+-- counted them when it was written at `base`, so those expired since don't count, and the expiry countdown is the
+-- soonest still ahead, counted from now. A window whose resets carry no dates counts its line's countdown from
+-- `base`; once that has run out, none of its count can be vouched for. Changes the windows in place.
+local function saved_now(windows: { Window }, resets: { Reset }?, base: number, now: number)
+	for _, window in windows do
+		if window.saved == nil then
+			continue
+		end
+		local dated, expired, soonest = false, 0, math.huge
+		for _, reset in resets_for(resets, window.label) do
+			dated = true
+			if reset.at <= now then
+				expired += reset.count
+			else
+				soonest = math.min(soonest, reset.at)
+			end
+		end
+		local saved = window.saved :: number
+		if dated then
+			saved -= expired
+		elseif window.expires then
+			local minutes = countdown_minutes(window.expires :: string)
+			soonest = if minutes then base + minutes * 60000 elseif window.expires == "soon" then base else math.huge
+			if soonest <= now then
+				saved = 0
+			end
+		end
+		if saved <= 0 then
+			window.saved, window.expires = nil, nil
+		else
+			window.saved = saved
+			window.expires = if soonest - now <= RESET_EXPIRY_WARN_MS then span_to(soonest, now) else nil
+		end
+	end
+end
+
+-- `details` without the estimates of a window whose reset has passed (`windows`, timed): they were worked out from
+-- the window before it started over.
+local function current_details(details: { Detail }?, windows: { Window }): { Detail }?
+	local passed: { [string]: boolean } = {}
+	local any = false
+	for _, window in windows do
+		if window.passed then
+			passed[string.lower(window.label)] = true
+			any = true
+		end
+	end
+	if details == nil or not any then
+		return details
+	end
+	local kept: { Detail } = {}
+	for _, detail in details :: { Detail } do
+		local estimate = detail.kind == "tokens-estimate" or detail.kind == "cost-estimate"
+		if not (estimate and detail.window and passed[string.lower(detail.window :: string)]) then
+			table.insert(kept, detail)
+		end
+	end
+	return kept
 end
 
 -- The cache entry for the text of omp's model chip. Since omp 19.4 the chip is the status line's model segment
@@ -2210,22 +2406,32 @@ local function build_model(settings: Settings, dock: Dock, cache: Cache?): Model
 		end
 	end
 	local listed = false
-	if settings.mode ~= "current" and providers then
+	-- a remote or WSL pane's omp writes no cache here: this computer's numbers aren't its, in any mode
+	if settings.mode ~= "current" and providers and not dock.remote then
 		for _, provider in ordered(providers, settings.order) do
 			if settings.mode == "all" or table.find(settings.selected, provider.id) then
-				local provider_label, provider_windows = parse_line(provider.line)
+				local provider_label = parse_line(provider.line)
+				-- every window the provider's accounts report, those only some of its models have too (see
+				-- `parse_cache`), as copies: `timed` changes them
+				local provider_windows: { Window } = {}
+				for _, window in provider.windows do
+					table.insert(provider_windows, table.clone(window))
+				end
 				local fate = freshness(provider, now)
 				if fate == "fallback" and #provider_windows > 0 then
 					continue
 				end
 				timed(provider_windows, provider.exact, (cache :: Cache).at, now, settings.pace)
+				saved_now(provider_windows, provider.resets, (cache :: Cache).at, now)
 				listed = listed or #provider_windows > 0 or has_facts(provider.details)
 				local dim = fate == "dim" and #provider_windows > 0
-				provider_windows = shown_windows(settings, provider.id, provider_windows)
+				-- before hiding: an account whose windows are all hidden still has numbers
 				local note = combined_note(settings, provider.id, provider.accounts, provider_windows)
+				local provider_details = current_details(provider.details, provider_windows)
+				provider_windows = shown_windows(settings, provider.id, provider_windows)
 				local rest: { Window }? = nil
-				provider_windows, rest = account_view(settings, provider.id, provider.accounts, provider_windows, provider.details)
-				local details = visible_details(settings, provider.id, provider.accounts, provider.details)
+				provider_windows, rest = account_view(settings, provider.id, provider.accounts, provider_windows, provider_details)
+				local details = visible_details(settings, provider.id, provider.accounts, provider_details)
 				if note then
 					table.insert(details, 1, note)
 				end
@@ -2252,6 +2458,7 @@ local function build_model(settings: Settings, dock: Dock, cache: Cache?): Model
 			label, windows = parse_line(entry.line)
 			source = "model:" .. (dock.chip :: string)
 			timed(windows, entry.exact, (cache :: Cache).at, now, settings.pace)
+			saved_now(windows, entry.resets, (cache :: Cache).at, now)
 			dim = #windows > 0 and freshness(entry, now) == "dim"
 		else
 			source = "status"
@@ -2266,12 +2473,15 @@ local function build_model(settings: Settings, dock: Dock, cache: Cache?): Model
 				end
 			end
 		end
-		local accounts = accounts_of(cache, id)
-		windows = shown_windows(settings, id, windows)
+		-- a remote or WSL pane's accounts are its own computer's: this one's cache can't name them
+		local accounts = if dock.remote then {} else accounts_of(cache, id)
+		-- before hiding: an account whose windows are all hidden still has numbers
 		local note = combined_note(settings, id, accounts, windows)
+		local entry_details = current_details(if entry then entry.details else nil, windows)
+		windows = shown_windows(settings, id, windows)
 		local rest: { Window }? = nil
-		windows, rest = account_view(settings, id, accounts, windows, if entry then entry.details else nil)
-		local details = visible_details(settings, id, accounts, if entry then entry.details else nil)
+		windows, rest = account_view(settings, id, accounts, windows, entry_details)
+		local details = visible_details(settings, id, accounts, entry_details)
 		if has_facts(details) and #windows == 0 and entry then
 			local kept: { string } = {}
 			for _, other in others do
@@ -2380,10 +2590,12 @@ end
 
 -- What alerts could be raised now, from every provider and account in the cache whose numbers aren't too old
 -- (shown or not): each window that hasn't reset yet (`window`: its share left, alerts.luau decides how low is worth
--- a toast) and each saved reset expiring within 3 days. A window's `id` (`<provider>/<label>`) is the same in every
--- period: its `resets_at` (`stated` when the cache says it, else a countdown's estimate) tells periods apart, so a
--- reset time stated a second off from one fetch to the next is still the same period. A saved reset's id
--- (`<provider>/<window>@<expiry>`) is its own. Either way the caller can claim each once.
+-- a toast) and each saved reset expiring within 3 days. A window's `id` (`<provider>/<label>`, the label without case)
+-- is the same in every period: its `resets_at` (`stated` when the cache says it, else a countdown's estimate) tells
+-- periods apart, so a reset time stated a second off from one fetch to the next is still the same period. A saved
+-- reset's id (`<provider>/<window>@<expiry>`) is its own, and `count` says how many resets it holds: grants of one
+-- window that expire at the same time are one candidate (the extension lists each grant, and two can expire
+-- together), so they are said, and claimed, together. Either way the caller can claim each once.
 local SAVED_RESET_ALERT_MS = 3 * 24 * 3600 * 1000 -- alerts.luau's first saved-reset toast
 export type AlertCandidate = {
 	id: string,
@@ -2394,6 +2606,7 @@ export type AlertCandidate = {
 	stated: boolean?,
 	kind: string,
 	expires_at: number?,
+	count: number?,
 }
 local function alert_candidates(now: number): { AlertCandidate }
 	local list: { AlertCandidate } = {}
@@ -2405,43 +2618,60 @@ local function alert_candidates(now: number): { AlertCandidate }
 		if freshness(provider, now) == "fallback" then
 			continue
 		end
-		local _, windows = parse_line(provider.line)
+		-- every window, those only some models have too (Codex Spark's), as the panel and All providers list them
+		local windows: { Window } = {}
+		for _, window in provider.windows do
+			table.insert(windows, table.clone(window))
+		end
 		timed(windows, provider.exact, cache.at, now, "off")
+		local find = stated_by(provider.exact)
 		for _, window in windows do
 			if not window.passed then
-				local stated = false
-				for _, item in (provider.exact or {}) :: { CacheWindow } do
-					stated = stated or (item.resets_at ~= nil and string.lower(item.label) == string.lower(window.label))
-				end
+				local stated = find(window.label)
 				table.insert(list, {
 					id = provider.id .. "/" .. string.lower(window.label),
 					provider_label = provider.label,
 					label = window.label,
 					remaining = left_of(window),
 					resets_at = window.resets_at,
-					stated = if stated and window.resets_at then true else nil,
+					stated = if stated and stated.resets_at and window.resets_at then true else nil,
 					kind = "window",
 				})
 			end
 		end
+		-- the window a saved reset counts on, as `resets_for` matches them (without case; the 7d one for a writer that
+		-- named none): looked up, not searched for, with a reset on each of a pool's accounts
+		local by_label: { [string]: Window } = {}
+		for _, window in windows do
+			by_label[string.lower(window.label)] = window
+		end
+		local grants: { [string]: AlertCandidate } = {}
 		for _, reset in provider.resets do
 			if reset.at > now and reset.at - now <= SAVED_RESET_ALERT_MS then
-				local label = reset.window or "7d"
-				local remaining, resets_at = 1, nil
-				for _, window in windows do
-					if string.lower(window.label) == label then
-						remaining, resets_at = left_of(window), window.resets_at
-					end
+				local key = reset.window or "7d"
+				local window = by_label[key]
+				local id = provider.id .. "/" .. key .. "@" .. tostring(reset.at)
+				local same = grants[id]
+				if same then
+					same.count = (same.count or 1) + reset.count
+					continue
 				end
-				table.insert(list, {
-					id = provider.id .. "/" .. label .. "@" .. tostring(reset.at),
+				local remaining, resets_at = 1, nil
+				if window then
+					remaining, resets_at = left_of(window), window.resets_at
+				end
+				local candidate: AlertCandidate = {
+					id = id,
 					provider_label = provider.label,
-					label = label,
+					label = if window then window.label else key,
 					remaining = remaining,
 					resets_at = resets_at,
 					kind = "saved_reset_expiring",
 					expires_at = reset.at,
-				})
+					count = reset.count,
+				}
+				grants[id] = candidate
+				table.insert(list, candidate)
 			end
 		end
 	end
@@ -2631,6 +2861,7 @@ return {
 	reset_text = reset_text,
 	tone_of = tone_of,
 	is_fable = is_fable,
+	resets_for = resets_for,
 	pct_text = pct_text,
 	share_text = share_text,
 	pace = pace,

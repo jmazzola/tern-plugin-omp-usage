@@ -12,7 +12,7 @@ To work on it, link a clone (see [From a clone](install.md#from-a-clone)).
 | `render.luau` | The line, its comets and its card, as CSS |
 | `icons.luau` | Providers' logos (LobeHub's lobe-icons, MIT), as data-URL SVGs in a provider's colors, for the line and the quota details' headings |
 | `details.luau` | The quota details |
-| `alerts.luau` | Alerts: a toast when a window falls to 25%, 10% or 0% left or a saved reset is about to expire, said once across every Tern window |
+| `alerts.luau` | Alerts: a toast when a window falls to 25%, 10% or 0% left, and 3 days, 1 day and 2 hours before a saved reset expires, each said once across every Tern window |
 | `update.luau` | Update checks, the update card, and installing updates |
 | `extension.luau` | Linking the omp extension into omp's plugins, for an installed copy |
 
@@ -48,6 +48,8 @@ A model's entry holds only what differs from its provider's entry (a Fable model
 window), and points at the provider's windows, saved resets and details for the rest. That keeps 32 accounts and
 220 models at about 560 KB instead of 15 MB; the plugin reads up to 1 MiB. A cache that would still pass 900 KB is
 written without the details, then without the windows too (the lines stay), and omp's log says so once a session.
+A provider's entry also lists the windows only some models have (such as Codex Spark 5h) apart from its line, with
+their saved resets, so All and Selected providers and alerts keep them whatever models the writing session lists.
 Plugin copies up to 0.7.10 don't know this layout: they skip those model entries, so Current model shows the
 session's own status there, while All and Selected providers read as before, minus the windows only some models
 have (such as Codex Spark 5h), which they took from the model entries.
@@ -81,7 +83,7 @@ GitHub Actions runs the same tests on Node 22 on Ubuntu and Windows for every pu
 (`.github/workflows/ci.yml`). The Luau half's tests (below) need the Luau CLI, and the smoke matrix Tern itself, so CI
 doesn't run them yet.
 
-Tested with Tern 0.9.43 and omp 19.4.4 on Windows. The quota details with Keeper data were checked against a
+Tested with Tern 0.9.53 and omp 19.5.1 on Windows. The quota details with Keeper data were checked against a
 redacted Keeper quota-cache replay on Linux (Tern 0.9.18, omp 18.18.9), not against every CPA quota plugin or a live
 deployment.
 

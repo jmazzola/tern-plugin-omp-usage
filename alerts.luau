@@ -5,7 +5,8 @@
 -- kept in `tern.kv`, which every window shares, and only the window whose claim sticks toasts (as update.luau's
 -- automatic check claims its run).
 -- Switching alerts on marks what is low already as said: alerts are about crossings, not a list of what is low. Saved
--- resets are the exception: one already within 3 days of expiring toasts at the check after the one that marks.
+-- resets are the exception: one already within 3 days of expiring is still said, at the check after the one that
+-- marks, about half a minute after switching on.
 local data = require("./data")
 
 local store = data.store
@@ -164,30 +165,76 @@ local function sooner(a: Due, b: Due): boolean
 	return ca.id < cb.id
 end
 
+-- `count` saved resets of window `name` as said: `saved Claude 7d reset`, `4 saved Claude 7d resets`.
+local function saved(count: number, name: string): string
+	return if count > 1 then count .. " saved " .. name .. " resets" else "saved " .. name .. " reset"
+end
+
 -- A due event as a toast's level, headline and second line: `Claude 5h is down to 9% left` / `Resets in 2h 11m, at
--- 3:41 AM`; `Claude 5h is used up`; `Your saved Claude 7d reset expires in 5h` / `Use it before 6:32 AM`.
-local function says(item: Due, now: number): (ToastLevel, string, string?)
+-- 3:41 AM`; `Claude 5h is used up`; `Your saved Claude 7d reset expires in 5h` / `Use it before 6:32 AM`; `Your 4
+-- saved Claude 7d resets expire in 5h` / `Use them before 6:32 AM`. A saved reset says `count` resets: its own and
+-- those of the same window said with it.
+local function says(item: Due, now: number, count: number): (ToastLevel, string, string?)
 	local c = item.candidate
 	local name = c.provider_label .. " " .. c.label
 	local level = toast_level(item)
 	if c.kind == "saved_reset_expiring" then
 		local at = c.expires_at or now
 		local clock = data.clock_of(at, true)
-		return level, "Your saved " .. name .. " reset expires in " .. span_to(at, now), if clock then "Use it before " .. clock else nil
+		local several = count > 1
+		return level,
+			"Your " .. saved(count, name) .. (if several then " expire in " else " expires in ") .. span_to(at, now),
+			if clock then (if several then "Use them before " else "Use it before ") .. clock else nil
 	elseif item.level >= 3 then
 		return level, name .. " is used up", back_text(c.resets_at, now)
 	end
 	return level, name .. " is down to " .. data.share_text(c.remaining) .. " left", back_text(c.resets_at, now)
 end
 
--- How a further event reads after the first: `Claude 7d 24% left`, `Claude 5h used up`, `saved Claude 7d reset`.
-local function also(item: Due): string
-	local c = item.candidate
-	local name = c.provider_label .. " " .. c.label
-	if c.kind == "saved_reset_expiring" then
-		return "saved " .. name .. " reset expiring"
+-- What makes saved resets due together, said as one (`2 saved Claude 7d resets expire in 57m`): the same window and
+-- the same countdown and clock as said. nil for a window's event.
+local function together_key(c: Candidate, now: number): string?
+	if c.kind ~= "saved_reset_expiring" then
+		return nil
 	end
-	return name .. (if item.level >= 3 then " used up" else " " .. data.share_text(c.remaining) .. " left")
+	local at = c.expires_at or now
+	return c.provider_label .. " " .. c.label .. "\0" .. span_to(at, now) .. "\0" .. (data.clock_of(at, true) or "")
+end
+
+-- The toast for `list` (sorted, most pressing first): its level, headline, second line, and how many of `list` it
+-- says, from the first. It says the first alone, with every saved reset due together with it (see `together_key`),
+-- so two resets of one window due together read `Your 2 saved Claude 7d resets expire in 57m`, and under it the
+-- first's own second line. When more are due it counts the toasts that follow (`. 2 more to follow`, resets due
+-- together as one): each is a later check's toast, the most pressing first. Nothing else goes on the second line, so
+-- a narrow toast never cuts off an event it marks as said. Reorders `list` so what it says comes first.
+-- In time linear in `list`: a pool of hundreds of accounts can cross together, and a callback has 50 ms.
+local function toast_for(list: { Due }, now: number): (ToastLevel, string, string?, number)
+	local first = list[1].candidate
+	local lead_key = together_key(first, now)
+	local count = first.count or 1
+	local said: { Due }, later: { Due } = { list[1] }, {}
+	local follow, keys = 0, {} :: { [string]: boolean }
+	for i = 2, #list do
+		local key = together_key(list[i].candidate, now)
+		if key ~= nil and key == lead_key then
+			count += list[i].candidate.count or 1
+			table.insert(said, list[i])
+		else
+			table.insert(later, list[i])
+			if key == nil or not keys[key] then
+				follow += 1
+				if key ~= nil then
+					keys[key] = true
+				end
+			end
+		end
+	end
+	local shown = #said
+	table.move(said, 1, shown, 1, list)
+	table.move(later, 1, #later, shown + 1, list)
+	local level: ToastLevel, text: string, own: string? = says(list[1], now, count)
+	local more = if follow > 0 then follow .. " more to follow" else nil
+	return level, text, if own and more then own .. ". " .. more else own or more, shown
 end
 
 -- Marks `list` as toasted, each window with its period, and forgets what is too old to matter.
@@ -205,8 +252,9 @@ local function remember(seen: Seen, list: { Due })
 	store.set(KV_SEEN, seen)
 end
 
--- Toasts what this window claimed, if its claim stuck. Events due together make one toast (toasts shown back to
--- back can replace each other): the most severe and urgent first, setting the toast's level, the others under it.
+-- Toasts what this window claimed, if its claim stuck. Events due together make one toast each, a check apart (toasts
+-- shown back to back can replace each other): the most severe and urgent first, counting how many more follow. Only
+-- what the toast says is marked as said; the rest is the next check's toast.
 local function deliver(cx: WindowCx, claim: string)
 	if store.get(KV_CLAIM) ~= claim or not enabled() then
 		return
@@ -217,16 +265,9 @@ local function deliver(cx: WindowCx, claim: string)
 	if #list == 0 then
 		return
 	end
-	remember(seen, list)
 	table.sort(list, sooner)
-	local level: ToastLevel, text: string, sub: string? = says(list[1], now)
-	if #list > 1 then
-		local rest: { string } = {}
-		for i = 2, #list do
-			table.insert(rest, also(list[i]))
-		end
-		sub = (if sub then sub .. ". " else "") .. "Also " .. table.concat(rest, ", ")
-	end
+	local level: ToastLevel, text: string, sub: string?, shown = toast_for(list, now)
+	remember(seen, table.move(list, 1, shown, 1, {}))
 	cx:toast(level, text, sub)
 end
 
