@@ -83,9 +83,10 @@ GitHub Actions runs the same tests on Node 22 on Ubuntu and Windows for every pu
 (`.github/workflows/ci.yml`). The Luau half's tests (below) need the Luau CLI, and the smoke matrix Tern itself, so CI
 doesn't run them yet.
 
-Tested with Tern 0.9.53 and omp 19.5.1 on Windows. The quota details with Keeper data were checked against a
-redacted Keeper quota-cache replay on Linux (Tern 0.9.18, omp 18.18.9), not against every CPA quota plugin or a live
-deployment.
+Tested with Tern 0.9.55 and omp 19.5.1 on Windows. Alerts toast at the `warning` level, which Tern's SDK gained on
+2026-12-12, the day after 0.9.53 shipped, so it needs 0.9.54 or later; older builds were not tried with it. The quota
+details with Keeper data were checked against a redacted Keeper quota-cache replay on Linux (Tern 0.9.18, omp 18.18.9),
+not against every CPA quota plugin or a live deployment.
 
 ### Luau tests
 

@@ -25,7 +25,8 @@ widgets…**), and the gauge shows there while an omp pane has focus.
 
 Off until you turn them on: **Alerts** in the panel, or **omp Usage: Settings… › Alerts…**. Then a toast says when a
 window falls to 25%, 10% or 0% left, once for each in a reset period, and as a saved reset's expiry comes near: 3 days,
-1 day and 2 hours before it expires, once each (the last one red, like a window at 10%):
+1 day and 2 hours before it expires, once each. A toast is a warning, and red (an error) at 10% left, used up, or
+2 hours before a saved reset expires. Warning toasts need Tern 0.9.54 or later; on 0.9.53 and older they may not show.
 
 <img src="images/toast-alert.png" alt="The error toast Claude Fable 7d is used up, Resets in 2h 14m, at 5:42 AM" width="454">
 

@@ -137,13 +137,13 @@ local function back_text(resets_at: number?, now: number): string?
 	return "Resets in " .. span_to(resets_at :: number, now) .. (if at then ", at " .. at else "")
 end
 
--- How a due event toasts: an error at 10% left or less, used up, or a saved reset in its last 2 hours.
+-- How a due event toasts: an error at 10% left or less, used up, or a saved reset in its last 2 hours; else a warning.
 local function toast_level(item: Due): ToastLevel
 	local red = if item.candidate.kind == "saved_reset_expiring" then 3 else 2
-	return if item.level >= red then "error" else "info"
+	return if item.level >= red then "error" else "warning"
 end
 
--- Whether `a` is said before `b` in a toast: the more severe first (an error before information, then the further
+-- Whether `a` is said before `b` in a toast: the more severe first (an error before a warning, then the further
 -- threshold), then the more urgent (a window, which is low now, before a saved reset; the lower share; the sooner
 -- expiry). The first sets the toast's level, so nothing is said more mildly than it would be on its own.
 local function sooner(a: Due, b: Due): boolean

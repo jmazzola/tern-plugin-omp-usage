@@ -59,7 +59,7 @@ describe("alerts", function()
 		w:write_cache(doc_with(0.20, w.epoch_ms, RESET_AT))
 		w:advance(20000)
 		eq(#w.toasts, 1, "20%")
-		eq({ w.toasts[1].level, w.toasts[1].text }, { "info", "Claude 5h is down to 20% left" }, "first toast")
+		eq({ w.toasts[1].level, w.toasts[1].text }, { "warning", "Claude 5h is down to 20% left" }, "first toast")
 		T.matches(w.toasts[1].sub, "^Resets in 1h 5%dm, at ", "when it comes back")
 		w:advance(60000)
 		eq(#w.toasts, 1, "no repeat while it stays there")
@@ -113,12 +113,12 @@ describe("alerts", function()
 		at(3 * 24 * F.H - 10 * F.M)
 		eq(#w.toasts, 1, "within 3 days")
 		T.matches(w.toasts[1].text, "^Your saved Claude 7d reset expires in 2d 23h$", "3 days")
-		eq(w.toasts[1].level, "info", "3 days: info")
+		eq(w.toasts[1].level, "warning", "3 days: warning")
 		at(2 * 24 * F.H)
 		eq(#w.toasts, 1, "nothing new between thresholds")
 		at(24 * F.H - 10 * F.M)
 		eq(#w.toasts, 2, "within a day")
-		eq(w.toasts[2].level, "info", "1 day: info")
+		eq(w.toasts[2].level, "warning", "1 day: warning")
 		at(2 * F.H - 10 * F.M)
 		eq(#w.toasts, 3, "within 2 hours")
 		T.matches(w.toasts[3].text, "^Your saved Claude 7d reset expires in 1h 50m$", "2 hours")
@@ -152,7 +152,7 @@ describe("alerts", function()
 		eq(#w.toasts, 1, "said once")
 	end)
 
-	it("lead with the most severe event, then the most urgent, so an expiry in 1h is never said as information", function()
+	it("lead with the most severe event, then the most urgent, so an expiry in 1h is never said as a warning", function()
 		local kv = H.kv_store({ [KV_ALERTS] = true })
 		local w = window(kv)
 		local claude = F.claude(NOW, { r7 = 0.2 })
@@ -441,7 +441,7 @@ describe("alerts' wording", function()
 			{ "error", "Your 2 saved Claude 7d resets expire in 4%dm", "^Use them before [^.]+%. 3 more to follow$" },
 			{ "error", "Codex Spark 5h is down to 3%% left", "^Resets in [^.]+%. 2 more to follow$" },
 			{ "error", "Claude Fable 7d is down to 8%% left", "^Resets in [^.]+%. 1 more to follow$" },
-			{ "info", "Claude 7d is down to 20%% left", "^Resets in [^.]+$" },
+			{ "warning", "Claude 7d is down to 20%% left", "^Resets in [^.]+$" },
 		}
 		eq(#w.toasts, 5, "a toast each, a check apart")
 		for i, want in expected do
