@@ -10,6 +10,10 @@
 -- on Tern 0.9.36, a `~N` mark on some segments (`dock/composer/0/bar/extras~1/hook-2`), so they are matched by
 -- suffix, without the marks, inside the dock region, whose root id is `dock`. Tern renders each fact as a
 -- `.sf-seg` whose `data-id` is the fact's full id, which is how the line's facts are hidden in the bar.
+-- Since omp 19.2 all of that is inside the composer (`dock/composer`), which is read alone: omp's agents tray comes
+-- before it in the dock, and a tray of a few dozen subagents fills the 500 nodes a surface read returns by default, so
+-- a read of the whole dock lost the composer. An omp without that id has the whole dock read, as before.
+local COMPOSER_ROOT = "dock/composer"
 local DOCK_ROOT = "dock"
 local EXTRAS_SUFFIX = "bar/extras"
 local FACT_PATTERNS = { "/status$", "/hook%-%d+$" }
@@ -526,7 +530,7 @@ end
 
 local function read_dock(cx: WindowCx, pane: number): Dock
 	local ok, tree = pcall(function()
-		return cx.session:surface(pane, { root = DOCK_ROOT })
+		return cx.session:surface(pane, { root = COMPOSER_ROOT }) or cx.session:surface(pane, { root = DOCK_ROOT })
 	end)
 	local dock = dock_facts(if ok then tree else nil)
 	dock.remote = on_remote(cx, pane)

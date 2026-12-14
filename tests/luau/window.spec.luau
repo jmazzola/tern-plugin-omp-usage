@@ -350,6 +350,39 @@ describe("status facts in omp's bar", function()
 		T.matches(line_text(w), "5H ━━━━━━━━ 33%% left", "31 min: the line is the status")
 	end)
 
+	it("reads the composer of a pane whose agents tray fills a whole read of the dock", function()
+		local composer = dock_tree_19("Opus 5.5", {}).main.c[1]
+		-- Tern's 500 nodes end in the tray, before the composer (`more`: what the read left out)
+		local tray = { id = "dock/3~1", k = "col", p = { role = "omp.tray" }, c = {} }
+		local dock = { main = { id = "dock", k = "col", more = 30, c = { tray } }, surface = { id = "s:1" } }
+		local w = agent_window({
+			surfaces = {
+				[1] = function(opts: any): any
+					return if opts.root == "dock/composer" then { main = composer, surface = { id = "s:1" } } else dock
+				end,
+			},
+		})
+		w:write_cache(F.doc(NOW))
+		w:advance(1000)
+		T.matches(line_text(w), "5H ━━━━━━━━ 62%% left", "the line for the chip's model")
+	end)
+
+	it("reads the whole dock of an omp whose composer isn't `dock/composer`", function()
+		local tree = dock_tree("Opus 5.5", { USAGE })
+		local w = agent_window({
+			surfaces = {
+				-- (Tern answers nil for a root no node has)
+				[1] = function(opts: any): any
+					return if opts.root == "dock" then tree else nil
+				end,
+			},
+		})
+		w:write_cache(F.doc(NOW))
+		w:advance(1000)
+		T.matches(line_text(w), "5H ━━━━━━━━ 62%% left", "the line for the chip's model")
+		ok(string.find(w.sheets.usage or "", '[data-id="3.bar/extras/hook-0"]', 1, true) ~= nil, "and its usage fact hidden in the bar")
+	end)
+
 	it("reads omp 19.2's bar: hides the usage status in every agent pane while their lines come from the cache", function()
 		local panes = { { pane = 1, kind = "agent", tab = 1, cwd = "C:\\work" }, { pane = 2, kind = "agent", tab = 1, cwd = "C:\\work" } }
 		local facts = { CONTEXT, OTHER, USAGE }
