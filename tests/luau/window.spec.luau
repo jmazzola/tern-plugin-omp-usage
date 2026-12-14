@@ -288,6 +288,41 @@ describe("status facts in omp's bar", function()
 		eq(w.sheets["usage-facts"], "", "the status is the line's fallback again: shown")
 	end)
 
+	it("reads dozens of agent panes a few at a time, inside Tern's 50 ms for a timer", function()
+		-- each in a tab of its own, so only the facts read the panes beside the focused one
+		local panes, trees = {}, {}
+		for i = 1, 12 do
+			table.insert(panes, { pane = i, kind = "agent", tab = i, cwd = "C:\\work" })
+			trees[i] = dock_tree("Opus 5.5", { USAGE, OTHER })
+		end
+		local w = agent_window({ panes = panes, surfaces = trees })
+		-- a busy composer: each read takes 8 ms of the call it is in
+		local spent = 0
+		local reads: { [number]: number } = {}
+		local mono = w.tern.now
+		w.tern.now = function(): number
+			return mono() + spent
+		end
+		w.surfaces = setmetatable({}, {
+			__index = function(_, pane: number): any
+				spent += 8
+				if pane ~= 1 then
+					reads[w.mono] = (reads[w.mono] or 0) + 1
+				end
+				return trees[pane]
+			end,
+		})
+		w:write_cache(F.doc(NOW))
+		w:advance(6000)
+		eq(w.sheets["usage-facts"], ".tn-pane.agent [data-role='omp.composer.bar'] [data-id=\"3.bar/extras/hook-0\"] {\n\tdisplay: none !important;\n}\n", "every pane read: usage hidden")
+		local calls, most = 0, 0
+		for _, n in reads do
+			calls += 1
+			most = math.max(most, n)
+		end
+		ok(calls > 1 and most <= 3, "over several calls, 20 ms of reads each (" .. tostring(calls) .. " calls, at most " .. tostring(most) .. " panes)")
+	end)
+
 	it("keeps a remote pane's usage status, and its line on the status", function()
 		local panes = { { pane = 1, kind = "agent", tab = 1, cwd = "C:\\work" }, { pane = 2, kind = "agent", tab = 1, cwd = "C:\\work" } }
 		local surfaces = { [1] = dock_tree("Opus 5.5", { USAGE }), [2] = dock_tree("Opus 5.5", { USAGE }) }

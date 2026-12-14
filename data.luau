@@ -2767,30 +2767,50 @@ end
 -- id is hidden only when every agent pane that has it holds this extension's status there and reads its numbers
 -- from the cache: where the status is the line's fallback (a remote or WSL pane, no usable cache entry), it stays.
 -- omp's own usage segment likewise, where every pane that has it shows numbers on the line.
--- Nil when a pane's surface can't be read (then nothing is hidden beyond the focused pane).
-local function shared_hidden(cx: WindowCx, settings: Settings, cache: Cache?): { string }?
+-- Reading a pane's dock takes up to about 10 ms, so with dozens of agent panes one pass takes longer than a timer's
+-- 50 ms budget: a pass is read a few panes at a time
+-- (`facts_step`), each call stopping once its time is up.
+export type FactsPass = { panes: { number }, at: number, verdict: { [string]: boolean } }
+
+-- A pass over the agent panes there are now; nil when they can't be listed.
+local function facts_pass(cx: WindowCx): FactsPass?
 	local ok, panes = pcall(function(): any
 		return cx.session:panes()
 	end)
 	if not ok or type(panes) ~= "table" then
 		return nil
 	end
-	local verdict: { [string]: boolean } = {}
+	local agents: { number } = {}
 	for _, info in panes do
 		if info.kind == "agent" then
-			local dock = read_dock(cx, info.pane)
-			if not dock.seen then
-				return nil
-			end
-			local model = build_model(settings, dock, cache)
-			local cached = not dock.remote and model.source ~= "status"
-			for id, text in dock.texts do
-				verdict[id] = verdict[id] ~= false and cached and own_fact(text)
-			end
-			if dock.omp_usage then
-				local id = dock.omp_usage :: string
-				verdict[id] = verdict[id] ~= false and #model.groups > 0
-			end
+			table.insert(agents, info.pane)
+		end
+	end
+	return { panes = agents, at = 1, verdict = {} }
+end
+
+-- Reads `pass`'s next panes until `deadline` (`tern.now()`), at least one. Returns the ids to hide once every pane is
+-- read, false when a pane's surface can't be read (then nothing is hidden beyond the focused pane), nil while panes
+-- are left.
+local function facts_step(cx: WindowCx, pass: FactsPass, settings: Settings, cache: Cache?, deadline: number): ({ string } | false)?
+	local verdict = pass.verdict
+	while pass.at <= #pass.panes do
+		local dock = read_dock(cx, pass.panes[pass.at])
+		if not dock.seen then
+			return false
+		end
+		local model = build_model(settings, dock, cache)
+		local cached = not dock.remote and model.source ~= "status"
+		for id, text in dock.texts do
+			verdict[id] = verdict[id] ~= false and cached and own_fact(text)
+		end
+		if dock.omp_usage then
+			local id = dock.omp_usage :: string
+			verdict[id] = verdict[id] ~= false and #model.groups > 0
+		end
+		pass.at += 1
+		if pass.at <= #pass.panes and tern.now() >= deadline then
+			return nil
 		end
 	end
 	local ids: { string } = {}
@@ -2871,7 +2891,8 @@ return {
 	furthest_ahead = furthest_ahead,
 	alert_candidates = alert_candidates,
 	set_watching = set_watching,
-	shared_hidden = shared_hidden,
+	facts_pass = facts_pass,
+	facts_step = facts_step,
 	read_cache = read_cache,
 	offered_providers = offered_providers,
 	store = store,

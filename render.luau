@@ -4092,18 +4092,35 @@ local function install(css: string)
 end
 
 -- The extension's usage status in every agent pane's bar, not only the focused one's: hidden wherever the line
--- reads that pane's numbers from the cache (see data.luau's `shared_hidden`), checked every few seconds, in a sheet
--- of its own. A surface that can't be read keeps the last answer.
+-- reads that pane's numbers from the cache (see data.luau's `facts_pass`), checked every few seconds, in a sheet
+-- of its own. A surface that can't be read keeps the last answer. A pass reads panes for FACTS_SLICE_MS a call, well
+-- inside a timer's 50 ms, and goes on FACTS_GAP_MS later until every pane is read.
 local FACTS_SHEET = "usage-facts"
 local FACTS_POLL_MS = 5000
+local FACTS_SLICE_MS = 20
+local FACTS_GAP_MS = 100
 local facts_css: string? = nil
+local facts_pass: data.FactsPass? = nil
 local function sync_facts(cx: WindowCx?)
-	tern.timer(FACTS_POLL_MS, sync_facts)
+	-- the next call first, so a call cut off still keeps the poll going
+	local next_call = tern.timer(FACTS_POLL_MS, sync_facts)
 	if cx == nil then
 		return
 	end
-	local ids = data.shared_hidden(cx :: WindowCx, data.load_settings(), data.read_cache(now_ms()))
+	local pass = facts_pass or data.facts_pass(cx :: WindowCx)
+	if pass == nil then
+		return
+	end
+	facts_pass = pass
+	local ids = data.facts_step(cx :: WindowCx, pass, data.load_settings(), data.read_cache(now_ms()), tern.now() + FACTS_SLICE_MS)
 	if ids == nil then
+		-- (the gap's timer first: a call cut off between the two still leaves one)
+		tern.timer(FACTS_GAP_MS, sync_facts)
+		next_call:cancel()
+		return
+	end
+	facts_pass = nil
+	if ids == false then
 		return
 	end
 	local css = hide_css(ids :: { string }, ".tn-pane.agent")
