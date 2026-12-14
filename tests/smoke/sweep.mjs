@@ -7,13 +7,17 @@
 //   node tests/smoke/sweep.mjs ctl2 PORT key=json ...      the overlay extension's controls (see DEMO)
 //   node tests/smoke/sweep.mjs cache PORT KIND [ageMin]    a cache the real extension writes (sweep-caches.mjs)
 //   node tests/smoke/sweep.mjs cachefile PORT FILE         a cache file as is
-//   node tests/smoke/sweep.mjs view PORT | geo PORT | shot PORT NAME [rest|hover|full] [above] [below] | quit PORT
+//   node tests/smoke/sweep.mjs view PORT | geo PORT | shot PORT NAME [rest|hover|full] [above] [below]
 //   node tests/smoke/sweep.mjs ctl PORT ARGS...            one raw `tern ctl`
-// Profiles live in QA_SWEEP_DIR (default %TEMP%\qa-sweep) as prof-PORT.
+//   node tests/smoke/sweep.mjs quit PORT                   ends the serve and deletes its profile but the shots
+// Profiles live in QA_SWEEP_DIR (default %TEMP%\qa-sweep) as prof-PORT. However a serve ends (`quit`, a raw `ctl
+// quit`, a crash), `start` deletes its profile but the PNG shots and the serve's log (Profile.dispose); `quit` does
+// too, for a `start` that's gone. The rest of QA_SWEEP_DIR (results.jsonl, ev/, those shots) is the sweep's to delete
+// once it has reported.
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { crop, Profile, Serve, sleep, pluginLog } from "./lib.mjs";
+import { crop, Profile, Serve, sleep, pluginLog, waitFor } from "./lib.mjs";
 import { build } from "./sweep-caches.mjs";
 
 const ROOT = process.env.QA_SWEEP_DIR ?? join(tmpdir(), "qa-sweep");
@@ -163,29 +167,38 @@ if (cmd === "start") {
   Object.assign(settings, JSON.parse(extra));
   writeFileSync(join(profile.cfg, "settings.json"), JSON.stringify(settings, null, 1));
   profile.writeCache(await build("single"));
-  await serve.start();
-  await serve.openAgent({ width: Number(w), height: Number(h) });
-  // the first omp session after an omp update opens on its "What's New" card, not the opening screen; a second
-  // session doesn't (omp has noted the version by then)
-  if (!/\bsf-fresh\b/.test(serve.tree(".tn-pane.on .sf-dock")[0]?.class ?? "")) {
-    serve.ctl("block", "agent");
-    serve.ctl("focus", "left");
-    serve.ctl("close");
-    await serve.waitForChip();
+  const up = () => serve.child?.exitCode === null && serve.child.signalCode === null;
+  try {
+    await serve.start();
+    await serve.openAgent({ width: Number(w), height: Number(h) });
+    // the first omp session after an omp update opens on its "What's New" card, not the opening screen; a second
+    // session doesn't (omp has noted the version by then)
+    if (!/\bsf-fresh\b/.test(serve.tree(".tn-pane.on .sf-dock")[0]?.class ?? "")) {
+      serve.ctl("block", "agent");
+      serve.ctl("focus", "left");
+      serve.ctl("close");
+      await serve.waitForChip();
+    }
+    serve.ctl("appearance", "dark");
+    if (chat !== "reader" && chat !== "default") {
+      serve.ctl("palette", `chat style: ${chat}`);
+      await sleep(900);
+      const row = serve.tree(".tn-pl-item.sel")[0]?.text ?? "";
+      if (row.toLowerCase() === `chat style: ${chat}`) serve.ctl("key", "Enter");
+      else serve.ctl("key", "Escape");
+      await sleep(1500);
+    }
+    const chip = serve.tree(".tn-pane.on [data-role='omp.composer.model']")[0]?.text;
+    const dock = serve.tree(".tn-pane.on .sf-dock")[0];
+    console.log("READY " + JSON.stringify({ chip, dockClass: dock?.class, root }));
+    if (up()) await new Promise((done) => serve.child.on("exit", done));
+  } finally {
+    // however it ended (`quit`, a raw `ctl quit`, a crash, a start that failed): no serve left up, and the profile
+    // gone but its shots and the serve's log
+    if (up()) await serve.quit();
+    const ended = await profile.dispose().then((shots) => ({ root, shots }), (err) => ({ root, error: err.message }));
+    console.log("ENDED " + JSON.stringify(ended));
   }
-  serve.ctl("appearance", "dark");
-  if (chat !== "reader" && chat !== "default") {
-    serve.ctl("palette", `chat style: ${chat}`);
-    await sleep(900);
-    const row = serve.tree(".tn-pl-item.sel")[0]?.text ?? "";
-    if (row.toLowerCase() === `chat style: ${chat}`) serve.ctl("key", "Enter");
-    else serve.ctl("key", "Escape");
-    await sleep(1500);
-  }
-  const chip = serve.tree(".tn-pane.on [data-role='omp.composer.model']")[0]?.text;
-  const dock = serve.tree(".tn-pane.on .sf-dock")[0];
-  console.log("READY " + JSON.stringify({ chip, dockClass: dock?.class, root }));
-  await new Promise((done) => serve.child.on("exit", done));
   process.exit(0);
 } else if (cmd === "kv") {
   profile.writeKv(pairs(rest));
@@ -257,6 +270,9 @@ if (cmd === "start") {
   console.log(pluginLog(profile).join("\n"));
 } else if (cmd === "quit") {
   serve.ctl("quit");
+  // `start` deletes the profile when it sees its serve end; this does too, for a `start` that's gone
+  if (!(await waitFor(() => serve.ctl("stats").ok !== true, 60_000, 500))) throw new Error(`the serve on ${port} is still up a minute after quit`);
+  console.log("ENDED " + JSON.stringify({ root, shots: await profile.dispose() }));
 } else {
   console.error("unknown command");
   process.exit(2);

@@ -22,6 +22,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { readdir, rm } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -139,6 +140,22 @@ export class Profile {
       ].join("\r\n")
     );
     return this;
+  }
+
+  // Ends a profile once every serve on it has quit: deletes all of it but the PNG shots (what a QA report points to)
+  // and the serves' own logs, so a sweep of many serves doesn't leave omp's native module (170 MB a profile), Tern's
+  // and omp's data, and the shots' layout JSON behind. Retries while a serve that just quit still holds files (EPERM,
+  // EBUSY on Windows); two at once are fine. Returns how many shots it kept.
+  async dispose() {
+    const list = (dir, opts) => readdir(dir, opts).catch((err) => (err.code === "ENOENT" ? [] : Promise.reject(err)));
+    const kept = (name) => name === "shots" || /^serve-.*\.log$/.test(name);
+    const doomed = (await list(this.root)).filter((name) => !kept(name)).map((name) => join(this.root, name));
+    const files = (await list(this.shots, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile());
+    for (const entry of files) if (!entry.name.endsWith(".png")) doomed.push(join(entry.parentPath, entry.name));
+    const settled = await Promise.allSettled(doomed.map((path) => rm(path, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 })));
+    const failed = settled.filter((result) => result.status === "rejected").map((result) => result.reason.message);
+    if (failed.length) throw new Error(`couldn't delete all of ${this.root}:\n${failed.join("\n")}`);
+    return files.filter((entry) => entry.name.endsWith(".png")).length;
   }
 
   env() {
