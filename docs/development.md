@@ -130,11 +130,11 @@ string instead of raising it, so `run.mjs` checks for it.
 `tests/smoke/matrix.mjs` drives a headless Tern (`tern.com serve`, `tern.com ctl`) with a real omp in an agent pane
 and fixture caches. It checks freshness (fresh, 10 minutes, 30 minutes, back), reset times across cache age, passed
 resets, Show pace, card height, a combined pool with a stale seat, Zai and Zai Coding Plan, a first-version and an
-oversize cache, the widget segment, light and dark, Motion Reduced, a short pane, Display (each style, shares used,
-and each position and alignment with a block right above the composer: the sheet parses, the block ends clear of the
-line, and the line sits at the composer's left, middle or right), a model switch, the usage status in unfocused panes
-and the line over an unfocused pane's folded composer, alerts with two windows open, and a pane on another host
-(`ctl remote loopback`).
+oversize cache, the widget segment, light and dark, each Card background, Motion Reduced, a short pane, Display (each
+style, shares used, and each position and alignment with a block right above the composer: the sheet parses, the
+block ends clear of the line, and the line sits at the composer's left, middle or right), a model switch, the usage
+status in unfocused panes and the line over an unfocused pane's folded composer, alerts with two windows open, and a
+pane on another host (`ctl remote loopback`).
 `tests/smoke/updater.mjs` checks a linked clone's Download Update when Tern reloads the plugin during the
 fast-forward, and a pending update the clone already has. For an installed copy, it checks Download Update and that it
 drops the old `omp-usage/` folder, an update cut off before staging with three windows loading (also setting up the omp

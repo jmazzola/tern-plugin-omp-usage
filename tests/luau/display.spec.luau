@@ -1451,7 +1451,7 @@ describe("Display, where the line sits", function()
 		T.matches(sheet, ":hover {\n\tfilter: drop%-shadow%(0 14px 14px light%-dark%(", "one shadow for the capsule and its card")
 		ok(not has(sheet, "0 22px 44px -18px"), "and none of the card's own on the copy")
 		local preview = render.card_css(render.card(model, "hint", settings.card_rows), ".preview")
-		ok(has(preview, "0 22px 44px -18px") and not has(preview, "sticky") and not has(preview, "filter:"), "the panel's preview card keeps its own, in its place")
+		ok(has(preview, "0 22px 44px -18px") and not has(preview, "sticky") and not has(preview, "\tfilter:"), "the panel's preview card keeps its own, in its place")
 	end)
 
 	it("keeps the line's capsule in a folded composer that holds attachments", function()
@@ -1535,10 +1535,43 @@ describe("Display, where the line sits", function()
 		ok(has(sheet_of(nil), ":hover {\n\tbackground-image: none;\n\tbackdrop-filter: none;\n}"), "the composer's capsule still takes the sheen off")
 	end)
 
+	it("fills the card by Card background, the hovered capsule always solid", function()
+		local popover = sheet_of(nil)
+		ok(has(popover, "--ou-card: var(--ou-glass);\n\t--ou-card-filter: none;\n\t--ou-capsule: var(--ou-glass);"), "the popover face by default")
+		ok(has(popover, "--ou-glass: light-dark(rgb(from var(--card) r g b / 1), rgb(from var(--pop-face, var(--pop-bg)) r g b / 1));"), "Tern 0.9.55's face, else 0.9.54's")
+		ok(has(popover, "background-color: var(--ou-card);\n\tbackdrop-filter: var(--ou-card-filter);"), "the card takes it")
+		ok(has(popover, ":hover {\n\tz-index: 5;\n\tbackground-color: var(--ou-capsule);"), "the capsule takes its own")
+		local glass = sheet_of({ ["omp-usage.card-fill"] = "glass" })
+		ok(has(glass, "--ou-card: rgb(from var(--ou-glass) r g b / 60%);\n\t--ou-card-filter: var(--pop-filter, glass());\n\t--ou-capsule: var(--ou-glass);"), "Glass: Tern's glass on the card, tinted, the capsule solid over the line")
+		ok(not has(popover, "--ou-t1:") and not has(glass, "--ou-t1:"), "Tern's own text tones but for Custom")
+		local custom = sheet_of({ ["omp-usage.card-fill"] = "custom", ["omp-usage.card-color"] = "#1e1e24", ["omp-usage.card-opacity"] = 80 })
+		ok(has(custom, "--ou-card: rgb(from #1e1e24 r g b / 80%);\n\t--ou-card-filter: var(--pop-filter, glass());\n\t--ou-capsule: rgb(from #1e1e24 r g b / 1);"), "Custom at 80%: frosted, the capsule solid")
+		ok(has(custom, "--ou-t1: #ededed;"), "a dark color takes light text in either theme")
+		ok(has(sheet_of({ ["omp-usage.card-fill"] = "custom", ["omp-usage.card-color"] = "#f4f1ea" }), "--ou-t1: #1b1c20;"), "a light one dark text")
+		local pair = sheet_of({ ["omp-usage.card-fill"] = "custom", ["omp-usage.card-color"] = "#1e1e24, #f4f1ea" })
+		ok(has(pair, "--ou-card: rgb(from light-dark(#1e1e24, #f4f1ea) r g b / 1);\n\t--ou-card-filter: none;"), "a color for each theme, solid by default")
+		ok(has(pair, "--ou-t1: light-dark(#ededed, #1b1c20);"), "each theme's text reads on its own color")
+		local bad = sheet_of({ ["omp-usage.card-fill"] = "custom", ["omp-usage.card-color"] = "teal", ["omp-usage.card-opacity"] = 55 })
+		ok(has(bad, "--ou-card: rgb(from var(--ou-glass) r g b / 1);\n\t--ou-card-filter: none;"), "a stored color that isn't one, or an opacity off the steps: the popover face, solid")
+		ok(has(sheet_of({ ["omp-usage.card-fill"] = "nope" }), "--ou-card: var(--ou-glass);"), "an unknown fill: the default")
+	end)
+
+	it("tints and lights the card in the focused model's provider color with several on the line", function()
+		for _, order in { { "anthropic", "openai-codex" }, { "openai-codex", "anthropic" } } do
+			local _, data, render = setup({ ["omp-usage.mode"] = "all", ["omp-usage.order"] = order, ["omp-usage.card-fill"] = "tinted" }, two_providers(NOW))
+			local _, model, settings = drawn(data, render, nil)
+			eq(#model.groups, 2)
+			local claude = if order[1] == "anthropic" then 1 else 2
+			eq(model.groups[claude].id, "anthropic")
+			local sheet = render.sheet(model, settings, nil, "hint")
+			ok(has(sheet, string.format("--ou-glow: var(--ou-g%d-a);", claude)), "Claude's color on Opus, Claude at " .. tostring(claude))
+		end
+	end)
+
 	it("redraws when a Display setting changes", function()
 		local _, data = setup()
 		local before = data.display_key(data.load_settings())
-		for key, value in { ["omp-usage.style"] = "ring", ["omp-usage.place"] = "below", ["omp-usage.line-align"] = "center", ["omp-usage.motion"] = "reduced", ["omp-usage.line-parts"] = { plan = true } } :: { [string]: any } do
+		for key, value in { ["omp-usage.style"] = "ring", ["omp-usage.place"] = "below", ["omp-usage.line-align"] = "center", ["omp-usage.motion"] = "reduced", ["omp-usage.line-parts"] = { plan = true }, ["omp-usage.card-fill"] = "deep", ["omp-usage.card-color"] = "#123456", ["omp-usage.card-opacity"] = 70 } :: { [string]: any } do
 			local _, other = setup({ [key] = value })
 			ok(other.display_key(other.load_settings()) ~= before, key)
 		end

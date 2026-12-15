@@ -407,6 +407,42 @@ scenarios.light_dark = async () => {
   record("light and dark", true, "shots taken: compare by eye (the line and card must read on both)", [light, dark]);
 };
 
+// Card background: each fill under the card, over omp's opening art, which Glass and a translucent Custom let through,
+// frosted. Judged by eye: the card's text must read on each, and the capsule stay solid over the line.
+scenarios.card_fill = async () => {
+  const t = Date.now();
+  await show(F.doc(t), (v) => v.line.includes("62% left"));
+  const seen = [];
+  const shots = [];
+  let pass = true;
+  let nudges = 0;
+  for (const [name, kv, value] of [
+    ["popover", { "omp-usage.card-fill": "popover" }, "--ou-card: var(--ou-glass);"],
+    ["deep", { "omp-usage.card-fill": "deep" }, "--ou-card: light-dark(rgb(from var(--raise)"],
+    ["tinted", { "omp-usage.card-fill": "tinted" }, "--ou-card: color-mix("],
+    ["glass", { "omp-usage.card-fill": "glass" }, "--ou-card: rgb(from var(--ou-glass) r g b / 60%);"],
+    ["custom", { "omp-usage.card-fill": "custom", "omp-usage.card-color": "#2a1d3a", "omp-usage.card-opacity": 80 }, "--ou-card: rgb(from #2a1d3a r g b / 80%);"],
+  ]) {
+    profile.writeKv(kv);
+    // a headless window runs the plugin's timers only while something changes: a new status each try
+    let view = null;
+    for (let i = 0; i < 9 && !view; i += 1) {
+      nudges += 1;
+      profile.setStatus(nudges % 2 ? DEFAULT_STATUS.replace("33%", "34%") : DEFAULT_STATUS);
+      view = await waitFor(() => { const v = profile.view(); return v.css.includes(value) ? v : null; }, 5_000, 250);
+    }
+    pass = pass && Boolean(view);
+    seen.push(`${view ? "ok" : "NOT OK"}: ${name}`);
+    shots.push(await snap(`card-fill-${name}`, true));
+  }
+  a.ctl("appearance", "light");
+  await sleep(1500);
+  shots.push(await snap("card-fill-custom-light", true));
+  a.ctl("appearance", "dark");
+  profile.writeKv({ "omp-usage.card-fill": undefined, "omp-usage.card-color": undefined, "omp-usage.card-opacity": undefined });
+  record("card background", pass, `${seen.join("\n")}\ncompare by eye: the text reads on each, the capsule stays solid`, shots);
+};
+
 // Tern 0.9.40 tells plugins nothing of its Reduce Motion (no `.sf-still`, and the media query never matches): the
 // plugin's own Motion setting holds the line still.
 scenarios.reduce_motion = async () => {
@@ -693,6 +729,7 @@ const order = [
   "oversize",
   "widget",
   "light_dark",
+  "card_fill",
   "reduce_motion",
   "short_pane",
   "display",

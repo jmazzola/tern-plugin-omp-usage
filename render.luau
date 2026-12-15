@@ -1539,13 +1539,75 @@ local function logo_rules(model: Model, settings: Settings, scope: string): (str
 	return table.concat(rules, "\n"), has
 end
 
+-- The card's fill by the Card background setting (data.luau's CARD_FILL), the backdrop filter under it, and the
+-- hovered capsule's fill. The capsule stays opaque: it hides the line at rest beneath the bright copy, which a
+-- see-through one would show doubled. A translucent card takes Tern's Liquid Glass (`glass()`, 0.9.55 on), tinted
+-- enough to keep its text readable: on the card, glass dims the chat behind but leaves its text sharp, and a
+-- `blur()` doesn't take at all.
+local FROST = "var(--pop-filter, glass())"
+-- Tern's text tones (`--t1`…`--t3`) for a card of `hex`: the light theme's dark ones on a light color, the dark
+-- theme's light ones on a dark color, and the card's hint as each theme has it (CARD_CSS's `--oc-hint`).
+local INKS = {
+	dark = { "#1b1c20", "#55575f", "#6a6c74", "#6a6c74" },
+	light = { "#ededed", "#a1a1a1", "#8a8a92", "color-mix(in srgb, #8a8a92 60%, #55555c)" },
+}
+local function ink_of(hex: string): { string }
+	local luminance = 0
+	for i, weight in { 0.2126, 0.7152, 0.0722 } do
+		local c = (tonumber(string.sub(hex, i * 2, i * 2 + 1), 16) :: number) / 255
+		luminance += weight * (if c <= 0.04045 then c / 12.92 else ((c + 0.055) / 1.055) ^ 2.4)
+	end
+	return if luminance > 0.18 then INKS.dark else INKS.light
+end
+-- A custom card's text tones, as `--ou-t1`…`--ou-t3` and `--ou-hint` (CARD_CSS); none for the other fills.
+local function card_ink(settings: Settings): { string }
+	local colors = if settings.card_fill == "custom" and settings.card_color then data.parse_colors(settings.card_color :: string) else nil
+	if colors == nil then
+		return {}
+	end
+	local light, dark = ink_of(colors[1]), ink_of(colors[2] or colors[1])
+	local lines: { string } = {}
+	for i, name in { "--ou-t1", "--ou-t2", "--ou-t3", "--ou-hint" } do
+		table.insert(lines, string.format("\t%s: %s;", name, if light == dark then light[i] else string.format("light-dark(%s, %s)", light[i], dark[i])))
+	end
+	return lines
+end
+local function card_fill(settings: Settings): (string, string, string)
+	local fill = settings.card_fill
+	if fill == "deep" then
+		local deep = "light-dark(rgb(from var(--raise) r g b / 1), rgb(from var(--card) r g b / 1))"
+		return deep, "none", deep
+	elseif fill == "tinted" then
+		local tinted = "color-mix(in srgb, var(--ou-glow) 10%, var(--ou-glass))"
+		return tinted, "none", tinted
+	elseif fill == "glass" then
+		return "rgb(from var(--ou-glass) r g b / 60%)", FROST, "var(--ou-glass)"
+	elseif fill == "custom" then
+		local colors = if settings.card_color then data.parse_colors(settings.card_color :: string) else nil
+		local color = if colors == nil then "var(--ou-glass)"
+			elseif #colors == 1 then colors[1]
+			else string.format("light-dark(%s, %s)", colors[1], colors[2])
+		local opaque = string.format("rgb(from %s r g b / 1)", color)
+		if settings.card_opacity >= 100 then
+			return opaque, "none", opaque
+		end
+		return string.format("rgb(from %s r g b / %d%%)", color, settings.card_opacity), FROST, opaque
+	end
+	return "var(--ou-glass)", "none", "var(--ou-glass)"
+end
+
 -- The providers' colors as variables on the composer, which the line, its tips, the capsule and the card all
 -- sit in; the capsule's ring and the card's glow follow the line's one provider (with several, the theme's), and
 -- the ring turns `--warn` or `--bad` with the lowest window. `target` sets them elsewhere (the panel's preview).
 local function palette_css(model: Model, settings: Settings, target: string?): string
 	local lines: { string } = {}
 	local lowest: number? = nil
+	-- the provider the glow (and Tinted's tint) takes: the line's one, else the focused agent's, else the theme's
+	local lit: number? = if #model.groups == 1 then 1 else nil
 	for g, group in model.groups do
+		if lit == nil and model.current ~= nil and group.id == model.current then
+			lit = g
+		end
 		local palette = palette_for(settings, group.id, group.label)
 		table.insert(lines, string.format("\t--ou-g%d-a: %s;", g, palette.a))
 		table.insert(lines, string.format("\t--ou-g%d-b: %s;", g, palette.b or palette.a))
@@ -1561,10 +1623,17 @@ local function palette_css(model: Model, settings: Settings, target: string?): s
 		elseif one then faded(group_color(1, "a"), 40)
 		else "var(--l2)"
 	table.insert(lines, "\t--ou-ring: " .. ring .. ";")
-	table.insert(lines, "\t--ou-glow: " .. (if one then group_color(1, "a") else "var(--accent)") .. ";")
-	-- Tern's popover glass is translucent and counts on a backdrop blur, which doesn't take on the card, so text
-	-- behind it would show through: the capsule and card take the glass's color (the card's, in light) opaque
-	table.insert(lines, "\t--ou-glass: light-dark(rgb(from var(--card) r g b / 1), rgb(from var(--pop-bg) r g b / 1));")
+	table.insert(lines, "\t--ou-glow: " .. (if lit then group_color(lit :: number, "a") else "var(--accent)") .. ";")
+	-- Tern's popover face (the card's, in light), opaque: the Solid line background, and the default card fill.
+	-- Tern 0.9.55 dropped `--pop-bg` for `--pop-face`; 0.9.54 has only the former
+	table.insert(lines, "\t--ou-glass: light-dark(rgb(from var(--card) r g b / 1), rgb(from var(--pop-face, var(--pop-bg)) r g b / 1));")
+	local card, filter, capsule = card_fill(settings)
+	table.insert(lines, "\t--ou-card: " .. card .. ";")
+	table.insert(lines, "\t--ou-card-filter: " .. filter .. ";")
+	table.insert(lines, "\t--ou-capsule: " .. capsule .. ";")
+	for _, ink in card_ink(settings) do
+		table.insert(lines, ink)
+	end
 	return (target or line_pane .. " .sf-col[data-role^='omp.editor']") .. " {\n" .. table.concat(lines, "\n") .. "\n}"
 end
 
@@ -1657,7 +1726,7 @@ $BACKDROP
 /* hovered, the line lifts into a glass capsule, ringed in its provider's color (or the lowest window's tone) */
 $HOST:hover {
 	z-index: 5;
-	background-color: var(--ou-glass);
+	background-color: var(--ou-capsule);
 	box-shadow:
 		0 0 0 1px var(--ou-ring),
 		0 8px 20px -12px light-dark(rgba(0, 0, 0, 0.28), rgba(0, 0, 0, 0.8)),
@@ -1860,7 +1929,7 @@ local BACKDROP_CSS: { [string]: { rest: string, hover: string } } = {
 	glass = {
 		rest = [==[
 $HOST {
-	background-color: light-dark(rgb(from var(--card) r g b / 30%), rgb(from var(--pop-bg) r g b / 22%));
+	background-color: light-dark(rgb(from var(--card) r g b / 30%), rgb(from var(--pop-face, var(--pop-bg)) r g b / 22%));
 	background-image:
 		$SHEEN;
 	backdrop-filter: blur(2.5px) saturate(180%);
@@ -1899,7 +1968,7 @@ local function opening_glass(settings: Settings): string
 		return ""
 	end
 	return "\n" .. host(".sf-chat-reader.sf-fresh") .. ":not(:hover) {\n"
-		.. "\tbackground-color: light-dark(rgb(from var(--card) r g b / 78%), rgb(from var(--pop-bg) r g b / 78%));\n"
+		.. "\tbackground-color: light-dark(rgb(from var(--card) r g b / 78%), rgb(from var(--pop-face, var(--pop-bg)) r g b / 78%));\n"
 		.. "\tbackdrop-filter: blur(6px) saturate(180%);\n}"
 end
 
@@ -3572,7 +3641,8 @@ $TARGET {
 	font: 500 11px/18px var(--mono);
 	font-variant-numeric: tabular-nums;
 	color: transparent;
-	background-color: var(--ou-glass);
+	background-color: var(--ou-card);
+	backdrop-filter: var(--ou-card-filter);
 	background-image: $IMAGES;
 	background-position: $POSITIONS;
 	background-size: $SIZES;
@@ -3585,15 +3655,15 @@ $TARGET {
 	-stencil-vibrancy: none;
 	pointer-events: none;
 	$MOTION
-	--oc-head: var(--t1);
-	--oc-win-ok: var(--t1);
+	--oc-head: var(--ou-t1, var(--t1));
+	--oc-win-ok: var(--ou-t1, var(--t1));
 	--oc-win-warn: var(--warn);
 	--oc-win-bad: var(--bad);
-	--oc-mute: var(--t3);
-	--oc-soft: var(--t2);
+	--oc-mute: var(--ou-t3, var(--t3));
+	--oc-soft: var(--ou-t2, var(--t2));
 	--oc-warn: var(--warn);
-	--oc-track: color-mix(in srgb, var(--t1) 10%, transparent);
-	--oc-hint: light-dark(var(--t3), color-mix(in srgb, var(--t3) 60%, var(--t4)));
+	--oc-track: color-mix(in srgb, var(--ou-t1, var(--t1)) 10%, transparent);
+	--oc-hint: var(--ou-hint, light-dark(var(--t3), color-mix(in srgb, var(--t3) 60%, var(--t4))));
 }
 $CAST$KEYFRAMES]==]
 

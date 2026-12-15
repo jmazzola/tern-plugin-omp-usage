@@ -44,7 +44,8 @@ looking while you work: above the composer, every time you glance down, without 
 - [stays readable](docs/settings.md): the line sits on a strip of Liquid Glass (or a solid one, or none), so the
   chat scrolling under the composer only shows through it softened
 - [a hover card that fits](docs/settings.md): you set how many rows it can take, and past that, accounts sum up
-  instead of running off the screen
+  instead of running off the screen. [Its background](docs/the-line.md#card-background) is Tern's popover color, a
+  deeper one, one tinted in the provider's color, Liquid Glass, or a color of your own
 - [quota details](docs/quota-details.md) (Alt+Shift+U): every account and window in full, in a view of its own
 - [a settings panel](docs/settings.md) (Ctrl+Alt+O) for all of the above, each provider's windows and colors, and
   each account's plan (`Ultra`, `Pro 200`)
