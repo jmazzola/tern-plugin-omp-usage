@@ -145,9 +145,11 @@ function H.world(opts: any?): any
 		focused = function(_self: any): number?
 			return w.focused
 		end,
-		surface = function(_self: any, pane: number, _opts: any): any
+		-- a pane's tree, or a function of the read's options that answers for it (`root`, as Tern cuts a read)
+		surface = function(_self: any, pane: number, opts: any): any
 			local trees = w.surfaces or {}
-			return trees[pane]
+			local tree = trees[pane]
+			return if type(tree) == "function" then tree(opts) else tree
 		end,
 	}
 	cx.hosts = {
