@@ -418,7 +418,7 @@ scenarios.card_fill = async () => {
   let nudges = 0;
   for (const [name, kv, value] of [
     ["popover", { "omp-usage.card-fill": "popover" }, "--ou-card: var(--ou-glass);"],
-    ["deep", { "omp-usage.card-fill": "deep" }, "--ou-card: light-dark(rgb(from var(--raise)"],
+    ["deep", { "omp-usage.card-fill": "deep" }, "--ou-card: light-dark(rgb(from var(--bg-5, var(--raise))"],
     ["tinted", { "omp-usage.card-fill": "tinted" }, "--ou-card: color-mix("],
     ["glass", { "omp-usage.card-fill": "glass" }, "--ou-card: rgb(from var(--ou-glass) r g b / 60%);"],
     ["custom", { "omp-usage.card-fill": "custom", "omp-usage.card-color": "#2a1d3a", "omp-usage.card-opacity": 80 }, "--ou-card: rgb(from #2a1d3a r g b / 80%);"],

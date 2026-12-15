@@ -198,7 +198,7 @@ $P .oup-stage {
 	position: relative;
 	padding: 14px 16px;
 	border-radius: 12px;
-	background-color: var(--code-bg);
+	background-color: var(--bg-1, var(--code-bg));
 	background-image: radial-gradient(120% 160% at 0% 0%, rgb(from var(--ou-glow) r g b / 16%), transparent 62%);
 	box-shadow: 0 0 0 1px var(--l2), inset 0 1px 0 var(--glass-hi);
 	--ou-glow: var(--accent);
@@ -264,7 +264,7 @@ $P .oup-opt {
 	padding: 10px 12px 11px;
 	border-radius: 10px;
 	text-align: left;
-	background-color: var(--well);
+	background-color: var(--bg-4, var(--well));
 	box-shadow: 0 0 0 1px var(--l2);
 	cursor: pointer;
 	transition:
@@ -779,7 +779,7 @@ $P .oup-dot:hover::after {
 	white-space: nowrap;
 	font: 500 10.5px/16px var(--sans);
 	color: var(--t1);
-	background-color: rgb(from var(--pop-face, var(--pop-bg)) r g b / 1);
+	background-color: rgb(from var(--bg-6, var(--pop-face, var(--pop-bg))) r g b / 1);
 	box-shadow:
 		0 0 0 1px var(--l2),
 		0 8px 18px -10px rgba(0, 0, 0, 0.6);
@@ -796,7 +796,7 @@ $P .oup-btn {
 	border-radius: 7px;
 	font: 500 11.5px/24px var(--sans);
 	color: var(--t2);
-	background-color: var(--raise);
+	background-color: var(--bg-5, var(--raise));
 	box-shadow: 0 0 0 1px var(--l2);
 	cursor: pointer;
 	transition:

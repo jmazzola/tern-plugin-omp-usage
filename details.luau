@@ -155,7 +155,7 @@ local CSS = [==[
 	min-width: 0;
 	padding: 12px 14px 13px;
 	border-radius: 10px;
-	background-color: var(--well);
+	background-color: var(--bg-4, var(--well));
 	box-shadow:
 		0 0 0 1px var(--l1),
 		inset 0 1px 0 var(--glass-hi);
@@ -295,7 +295,7 @@ local CSS = [==[
 	gap: 12px;
 	padding: 16px 18px;
 	border-radius: 10px;
-	background-color: var(--well);
+	background-color: var(--bg-4, var(--well));
 	box-shadow: 0 0 0 1px var(--l1);
 }
 [data-role='omp-usage.details'] .oud-empty > .sf-icon {

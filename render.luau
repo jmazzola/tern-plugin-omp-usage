@@ -63,10 +63,16 @@ local ROOM_PX = 15 + LIFT_PX - 2
 -- the box), and Spine's room above the input grows to match.
 local SPINE_UNDER = 14
 local SPINE_ROOM_PX = ROOM_PX + SPINE_UNDER - 9
--- How far over the composer's column Tern draws the meter: 13px in Tern 0.9.40. The hover target is placed from
--- the column, so its copy of the line lands on the line only with this right (at 12 it sat a px low, and the line
--- jumped when hovered).
-local METER_ABOVE = 13
+-- How far over the composer's column Tern draws the meter: 13px in Tern 0.9.40, 11.5px from 0.9.57. The hover target
+-- is placed from the column, so its copy of the line lands on the line only with this right (a px off, the line sat
+-- that much off its capsule and jumped when hovered).
+local METER_ABOVE = 11.5
+-- How far over the column Tern lifts the meter over its agents tray (before `--sf-tray-lift`): 12px. The target goes
+-- as much lower there as this is less than METER_ABOVE.
+local TRAY_METER_ABOVE = 12
+local TRAY_SHIFT = METER_ABOVE - TRAY_METER_ABOVE
+-- TRAY_SHIFT as a term added in a `calc()`.
+local TRAY_TERM = (if TRAY_SHIFT < 0 then " - " else " + ") .. tostring(math.abs(TRAY_SHIFT)) .. "px"
 -- Spine's padding over its composer column in Tern 0.9.45 (`.sf-chat-spine.sf-dock > .sf-col`), and while folded.
 local SPINE_PAD_TOP, SPINE_FOLDED_PAD_TOP = 12, 5
 -- A single line too wide for its box ends in three dots, in DOTS_PX it keeps free for them at its end.
@@ -1545,6 +1551,16 @@ end
 -- enough to keep its text readable: on the card, glass dims the chat behind but leaves its text sharp, and a
 -- `blur()` doesn't take at all.
 local FROST = "var(--pop-filter, glass())"
+-- Tern's opaque floating face (`--bg-6`, 0.9.57 on) at `light`'s alpha in light and `dark`'s in dark; before
+-- 0.9.57, the card's color in light and the popover's in dark.
+local function face(light: string, dark: string?): string
+	return string.format(
+		"light-dark(rgb(from var(--bg-6, var(--card)) r g b / %s), rgb(from var(--bg-6, var(--pop-face, var(--pop-bg))) r g b / %s))",
+		light,
+		dark or light
+	)
+end
+local FACE = face("1")
 -- Tern's text tones (`--t1`…`--t3`) for a card of `hex`: the light theme's dark ones on a light color, the dark
 -- theme's light ones on a dark color, and the card's hint as each theme has it (CARD_CSS's `--oc-hint`).
 local INKS = {
@@ -1575,7 +1591,7 @@ end
 local function card_fill(settings: Settings): (string, string, string)
 	local fill = settings.card_fill
 	if fill == "deep" then
-		local deep = "light-dark(rgb(from var(--raise) r g b / 1), rgb(from var(--card) r g b / 1))"
+		local deep = "light-dark(rgb(from var(--bg-5, var(--raise)) r g b / 1), rgb(from var(--bg-4, var(--card)) r g b / 1))"
 		return deep, "none", deep
 	elseif fill == "tinted" then
 		local tinted = "color-mix(in srgb, var(--ou-glow) 10%, var(--ou-glass))"
@@ -1624,9 +1640,9 @@ local function palette_css(model: Model, settings: Settings, target: string?): s
 		else "var(--l2)"
 	table.insert(lines, "\t--ou-ring: " .. ring .. ";")
 	table.insert(lines, "\t--ou-glow: " .. (if lit then group_color(lit :: number, "a") else "var(--accent)") .. ";")
-	-- Tern's popover face (the card's, in light), opaque: the Solid line background, and the default card fill.
-	-- Tern 0.9.55 dropped `--pop-bg` for `--pop-face`; 0.9.54 has only the former
-	table.insert(lines, "\t--ou-glass: light-dark(rgb(from var(--card) r g b / 1), rgb(from var(--pop-face, var(--pop-bg)) r g b / 1));")
+	-- Tern's opaque floating face, `--bg-6`: the Solid line background, and the default card fill. Tern 0.9.57
+	-- replaced `--card` and `--pop-face` (0.9.55, 0.9.56; `--pop-bg` before) with it
+	table.insert(lines, "\t--ou-glass: " .. FACE .. ";")
 	local card, filter, capsule = card_fill(settings)
 	table.insert(lines, "\t--ou-card: " .. card .. ";")
 	table.insert(lines, "\t--ou-card-filter: " .. filter .. ";")
@@ -1875,7 +1891,7 @@ $HOST_CONSOLE {
 }
 $HOST_TRAY {
 	$TRAY_SIDE
-	top: calc($HOST_TOP + 1px - var(--sf-tray-lift, 0px));
+	top: calc($HOST_TOP$TRAY_TERM - var(--sf-tray-lift, 0px));
 	width: $WIDTH_TRAY;
 }
 $COPY]==]
@@ -1929,7 +1945,7 @@ local BACKDROP_CSS: { [string]: { rest: string, hover: string } } = {
 	glass = {
 		rest = [==[
 $HOST {
-	background-color: light-dark(rgb(from var(--card) r g b / 30%), rgb(from var(--pop-face, var(--pop-bg)) r g b / 22%));
+	background-color: $GLASS_TINT;
 	background-image:
 		$SHEEN;
 	backdrop-filter: blur(2.5px) saturate(180%);
@@ -1957,7 +1973,11 @@ local function backdrop_css(settings: Settings, target: string, hover: boolean):
 	if css == nil then
 		return ""
 	end
-	return fill(if hover and css.hover ~= "" then css.rest .. "\n" .. css.hover else css.rest, { HOST = target, SHEEN = GLASS_SHEEN })
+	return fill(if hover and css.hover ~= "" then css.rest .. "\n" .. css.hover else css.rest, {
+		HOST = target,
+		SHEEN = GLASS_SHEEN,
+		GLASS_TINT = face("30%", "22%"),
+	})
 end
 
 -- Liquid Glass over Reader's opening composer (`.sf-fresh`): the chat there is its intro art, dots and dashes in the
@@ -1968,7 +1988,7 @@ local function opening_glass(settings: Settings): string
 		return ""
 	end
 	return "\n" .. host(".sf-chat-reader.sf-fresh") .. ":not(:hover) {\n"
-		.. "\tbackground-color: light-dark(rgb(from var(--card) r g b / 78%), rgb(from var(--pop-face, var(--pop-bg)) r g b / 78%));\n"
+		.. "\tbackground-color: " .. face("78%") .. ";\n"
 		.. "\tbackdrop-filter: blur(6px) saturate(180%);\n}"
 end
 
@@ -2243,7 +2263,9 @@ local function room_css(line: Line, settings: Settings): string
 	-- (the window's own, so they are named without the room's panes)
 	table.insert(rules, CHROME_CSS)
 	local room = "margin-top: " .. num(ROOM_PX) .. "px;"
-	local spine_room = "margin-top: " .. num(SPINE_ROOM_PX) .. "px;"
+	-- (Tern 0.9.57 gives Spine's composer a margin of its own, `--sp-context-room` above its top, which its padding
+	-- gives back, in a rule more specific than any room rule here: the room comes on top of that, over it)
+	local spine_room = "margin-top: calc(" .. num(SPINE_ROOM_PX) .. "px - var(--sp-context-room, 0px)) !important;"
 	-- Spine (Tern 0.9.40) paints the composer column as a unit of its own (it reads its backdrop's tone) and cuts it
 	-- to the column's bounds; what the column holds that is placed from the dock (the context meter with the line on
 	-- it, the hover target with its card) counts in those bounds as if placed from the column: lower and further
@@ -2285,7 +2307,7 @@ local function room_css(line: Line, settings: Settings): string
 		rule({ open .. ":not(.sf-chat-spine):not(.sf-chat-console):not(.sf-tray-ctx) " .. EDITOR .. "::after" }, box .. top .. ";")
 		rule(
 			{ open .. ":not(.sf-chat-spine):not(.sf-chat-console).sf-tray-ctx " .. EDITOR .. "::after" },
-			box .. "calc(" .. top .. " + 1px - var(--sf-tray-lift, 0px));"
+			box .. "calc(" .. top .. TRAY_TERM .. " - var(--sf-tray-lift, 0px));"
 		)
 		rule(
 			{ open .. CONSOLE_TRAY .. " " .. EDITOR .. "::after" },
@@ -2902,8 +2924,11 @@ local function geometry_css(line: Line, settings: Settings, card: number?): stri
 			else vars.LINE_Y
 		-- under the hairline: the line 4px under the meter (14px tall), and the target 1px above the line
 		vars.HOST_TOP = if below then num(4 + 14 - METER_ABOVE - 1) .. "px" else above_top(line_height(line))
-		-- over the tray Tern lifts the meter from 12px above the column's top, not METER_ABOVE's 13: the target 1px lower
-		vars.TRAY_HOST_TOP = "calc(" .. vars.HOST_TOP .. " + 1px" .. (if below then ")" else " - var(--sf-tray-lift, 0px))")
+		-- over the tray Tern lifts the meter from TRAY_METER_ABOVE over the column's top, not METER_ABOVE: the target
+		-- TRAY_SHIFT lower
+		vars.TRAY_HOST_TOP = if below
+			then num(4 + 14 - TRAY_METER_ABOVE - 1) .. "px"
+			else "calc(" .. vars.HOST_TOP .. TRAY_TERM .. " - var(--sf-tray-lift, 0px))"
 		-- Under the bar, by chat style, where Tern lifts the meter over the tray from a place of its own: in Spine the
 		-- line goes in its room under the hairline as without a tray, its target (the capsule's too) and card with it;
 		-- in Console in the input's box. That box comes after the target and is positioned, so it would take the
@@ -2925,8 +2950,9 @@ local function geometry_css(line: Line, settings: Settings, card: number?): stri
 		local box_side = "max(0px, (100% + " .. tray_l .. " + " .. tray_r .. " - 1040px) / 2)"
 		vars.UNDER_STYLES = if below
 			then meter(spine_tray) .. "::before,\n" .. meter(spine_tray)
-				-- (Tern lifts the meter from 12px above the column's top, not METER_ABOVE's 13: 1px less under it)
-				.. "::after {\n\ttop: calc(100% + " .. num(SPINE_UNDER - 1) .. "px + var(--sf-tray-lift, 0px));\n}\n"
+				-- (Tern lifts the meter from TRAY_METER_ABOVE over the column's top, not METER_ABOVE: TRAY_SHIFT less
+				-- under it)
+				.. "::after {\n\ttop: calc(100% + " .. num(SPINE_UNDER - TRAY_SHIFT) .. "px + var(--sf-tray-lift, 0px));\n}\n"
 				.. host(spine_tray) .. " {\n\ttop: " .. vars.SPINE_TOP .. ";\n}\n"
 				.. meter(CONSOLE_TRAY) .. "::before,\n" .. meter(CONSOLE_TRAY)
 				.. "::after {\n\ttop: calc(100% + " .. num(4 + CONSOLE_TRAY_PX) .. "px + var(--sf-tray-lift, 0px));\n}\n"
@@ -2973,6 +2999,7 @@ local function geometry_css(line: Line, settings: Settings, card: number?): stri
 	end
 	vars.COPY = vars.COPY .. "\n" .. console_tray_host(vars.HOST_TOP)
 	vars.SPINE = spine(STACK_SPINE_CSS)
+	vars.TRAY_TERM = TRAY_TERM
 	return fill(STACK_CSS, vars)
 		.. "\n" .. console_attached_css(align, vars.HOST_TOP, host_width(host_px, "100%", card), false)
 		.. "\n" .. reader_attached_css(host_px, card, align)
@@ -3676,7 +3703,7 @@ local CARD_SHADOWS = [==[
 		0 6px 14px -8px light-dark(rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.55)),]==]
 local CARD_CAST = [==[
 $HOST:hover {
-	filter: drop-shadow(0 14px 14px light-dark(rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0.6)));
+	filter: drop-shadow(0 6px 8px light-dark(rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0.5)));
 }
 ]==]
 
