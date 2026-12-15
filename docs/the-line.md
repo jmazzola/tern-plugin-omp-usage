@@ -72,6 +72,23 @@ Where Keeper has an estimate, the tokens and API-equivalent value left go under 
 Clicking the line does nothing - it's drawn over omp's composer, and Tern doesn't give plugins clicks there. Use the
 shortcuts, or the gauge in the widget bar.
 
+## Card background
+
+**Card background** in the panel (or **omp Usage: Settings… › Card background…**) picks what fills the card:
+
+| Card background | What you see |
+| --- | --- |
+| Popover (default) | Tern's popover color, solid |
+| Deep | Tern's card color, a shade deeper, solid |
+| Tinted | The popover color with a tint of your model's provider color (with several providers on the line, the one you're using; the theme's accent when it isn't among them) |
+| Glass | Tern's Liquid Glass, tinted enough to keep the text readable: the chat behind shows through, dimmed |
+| Custom | Your own hex color (`#2a1d3a`), or one for the light theme and one for the dark (`#f4f1ea, #1e1e24`), at 100% (default), 90, 80, 70 or 60% opacity. Below 100% the chat behind shows through, dimmed, as with Glass. The text turns light on a dark color and dark on a light one |
+
+The capsule the line lifts into when you hover it takes the same color, but always solid, so the line under it never
+shows through. Here are Popover, Deep, Tinted, Glass, and Custom at 80%, over command output:
+
+<img src="images/card-backgrounds.png" alt="The hover card five times over white command output scrolling behind the composer, each with Claude usage, a gold Ultra pill, the weekly window at 99% left and the Fable weekly window at 100% left, both resetting in 6d 10h on Mon 5:00 AM. Popover: solid dark gray. Deep: a shade darker. Tinted: dark gray with a warm clay tint. Glass: the output behind shows through, dimmed. Custom at 80%: plum, the output showing through faintly, and the hovered line's capsule below it plum too" width="964">
+
 ## Pace
 
 A window you're using up faster than its time runs out gets a pace row in the card and the quota details:

@@ -149,6 +149,22 @@ local BACKDROPS: { { id: string, label: string, detail: string } } = {
 	{ id = "clear", label = "Clear", detail = "nothing: the line over whatever is behind it" },
 }
 local BACKDROP_DEFAULT = "glass"
+-- What fills the card and the capsule the hovered line lifts into (see render.luau's `palette_css`): Tern's popover
+-- face unless set. Custom takes your colors (`omp-usage.card-color`: one hex, or a light theme's and a dark one's)
+-- at an opacity (`omp-usage.card-opacity`, an OPACITIES step); below 100% the chat behind shows through, dimmed.
+local CARD_FILL = {
+	KV = "omp-usage.card-fill",
+	KV_COLOR = "omp-usage.card-color",
+	KV_OPACITY = "omp-usage.card-opacity",
+	CHOICES = {
+		{ id = "popover", label = "Popover", detail = "Tern's popover face, solid" },
+		{ id = "deep", label = "Deep", detail = "Tern's card color, a shade deeper, solid" },
+		{ id = "tinted", label = "Tinted", detail = "the popover face tinted in your model's provider color" },
+		{ id = "glass", label = "Glass", detail = "Tern's Liquid Glass: the chat behind shows through, dimmed" },
+		{ id = "custom", label = "Custom", detail = "your own color, at the opacity you pick" },
+	},
+	OPACITIES = { 100, 90, 80, 70, 60 },
+}
 -- What a click on the gauge in the widget bar's Plugin segments opens (see window.luau's STATUS). The settings panel
 -- unless set.
 local KV_USAGE_OPENS = "omp-usage.usage-opens"
@@ -301,6 +317,9 @@ export type Model = {
 	signature: string,
 	used: boolean,
 	trouble: string?,
+	-- the focused agent's provider, where it can be told: with several providers on the line, the one whose color
+	-- the card glows in and Tinted tints it with
+	current: string?,
 }
 -- `hide`: the ids of the status facts the line redraws, to hide in the bar; `texts`: every status fact's text, by
 -- id; `remote`: the pane is on another machine (its omp writes no cache here); `seen`: its surface could be read;
@@ -347,6 +366,9 @@ export type Settings = {
 	plan_hidden: { [string]: { string } },
 	card_rows: number,
 	backdrop: string,
+	card_fill: string,
+	card_color: string?,
+	card_opacity: number,
 	usage_opens: string,
 	pace: string,
 	alerts: boolean,
@@ -1371,6 +1393,29 @@ local function id_list(value: any): { string }
 	return list
 end
 
+-- One or two hex colors (`#d97757`, `#9aa7b4, #5b8def`; `#rgb` too) as `#rrggbb`; else nil and the part that
+-- isn't one.
+local function parse_colors(text: string): ({ string }?, string?)
+	local colors: { string } = {}
+	for part in string.gmatch(text, "[^,%s]+") do
+		local hex = string.lower(part)
+		if string.match(hex, "^#%x%x%x$") then
+			hex = "#"
+				.. string.rep(string.sub(hex, 2, 2), 2)
+				.. string.rep(string.sub(hex, 3, 3), 2)
+				.. string.rep(string.sub(hex, 4, 4), 2)
+		end
+		if not string.match(hex, "^#%x%x%x%x%x%x$") then
+			return nil, part
+		end
+		table.insert(colors, hex)
+	end
+	if #colors == 0 or #colors > 2 then
+		return nil, text
+	end
+	return colors, nil
+end
+
 -- The choice of `list` (BACKDROPS, STYLES, …) whose id `value` is, else the list's first (its default).
 local function choice_in(list: { { id: string, label: string, detail: string } }, value: any): string
 	for _, choice in list do
@@ -1407,6 +1452,9 @@ local function load_settings(): Settings
 		plan_hidden = {},
 		card_rows = CARD_ROWS_DEFAULT,
 		backdrop = BACKDROP_DEFAULT,
+		card_fill = choice_in(CARD_FILL.CHOICES, store.get(CARD_FILL.KV)),
+		card_color = nil,
+		card_opacity = 100,
 		usage_opens = usage_opens(),
 		pace = PACE_DEFAULT,
 		alerts = store.get(KV_ALERTS) == true,
@@ -1441,6 +1489,14 @@ local function load_settings(): Settings
 		if backdrop == choice.id then
 			settings.backdrop = choice.id
 		end
+	end
+	local card_color = store.get(CARD_FILL.KV_COLOR)
+	if type(card_color) == "string" and parse_colors(card_color) then
+		settings.card_color = card_color
+	end
+	local opacity = store.get(CARD_FILL.KV_OPACITY)
+	if type(opacity) == "number" and table.find(CARD_FILL.OPACITIES, opacity) then
+		settings.card_opacity = opacity
 	end
 	local shown_pace = store.get(KV_PACE)
 	if shown_pace == nil and store.get(KV_SHOW_PACE_BEFORE) == false then
@@ -1935,29 +1991,6 @@ local function moved(order: { string }, shown: { string }, id: string, how: stri
 	return full
 end
 
--- One or two hex colors (`#d97757`, `#9aa7b4, #5b8def`; `#rgb` too) as `#rrggbb`; else nil and the part that
--- isn't one.
-local function parse_colors(text: string): ({ string }?, string?)
-	local colors: { string } = {}
-	for part in string.gmatch(text, "[^,%s]+") do
-		local hex = string.lower(part)
-		if string.match(hex, "^#%x%x%x$") then
-			hex = "#"
-				.. string.rep(string.sub(hex, 2, 2), 2)
-				.. string.rep(string.sub(hex, 3, 3), 2)
-				.. string.rep(string.sub(hex, 4, 4), 2)
-		end
-		if not string.match(hex, "^#%x%x%x%x%x%x$") then
-			return nil, part
-		end
-		table.insert(colors, hex)
-	end
-	if #colors == 0 or #colors > 2 then
-		return nil, text
-	end
-	return colors, nil
-end
-
 local function named_palette(key: string): Palette?
 	for _, item in NAMED do
 		if item.key == key then
@@ -2405,6 +2438,7 @@ local function build_model(settings: Settings, dock: Dock, cache: Cache?): Model
 			end
 		end
 	end
+	local current = if entry and entry.provider then entry.provider elseif label then provider_id(label, cache) else nil
 	local listed = false
 	-- a remote or WSL pane's omp writes no cache here: this computer's numbers aren't its, in any mode
 	if settings.mode ~= "current" and providers and not dock.remote then
@@ -2521,9 +2555,14 @@ local function build_model(settings: Settings, dock: Dock, cache: Cache?): Model
 		others = others,
 		source = source,
 		title = title :: string,
-		signature = signature_of(groups, others, title :: string) .. "\npace " .. settings.pace .. (if used then "\nused" else ""),
+		signature = signature_of(groups, others, title :: string)
+			.. "\npace "
+			.. settings.pace
+			.. (if used then "\nused" else "")
+			.. (if current then "\ncurrent " .. current else ""),
 		used = used,
 		trouble = trouble,
+		current = current,
 	}
 end
 
@@ -2720,9 +2759,17 @@ local function hidden_key(settings: Settings): string
 	return table.concat(parts, ";")
 end
 
--- Display's settings as one string (the metric is in the model's signature).
+-- Display's settings and the card's fill as one string (the metric is in the model's signature).
 local function display_key(settings: Settings): string
-	local parts: { string } = { settings.style, settings.place, settings.align, settings.motion }
+	local parts: { string } = {
+		settings.style,
+		settings.place,
+		settings.align,
+		settings.motion,
+		settings.card_fill,
+		settings.card_color or "",
+		tostring(settings.card_opacity),
+	}
 	for _, part in PARTS do
 		table.insert(parts, part.id .. "=" .. tostring(settings.parts[part.id]))
 	end
@@ -2844,6 +2891,7 @@ return {
 	CARD_ROWS = CARD_ROWS,
 	KV_BACKDROP = KV_BACKDROP,
 	BACKDROPS = BACKDROPS,
+	CARD_FILL = CARD_FILL,
 	KV_USAGE_OPENS = KV_USAGE_OPENS,
 	USAGE_OPENS = USAGE_OPENS,
 	KV_PARTS = KV_PARTS,

@@ -22,6 +22,7 @@ local KV_CARD_ROWS = data.KV_CARD_ROWS
 local CARD_ROWS = data.CARD_ROWS
 local KV_BACKDROP = data.KV_BACKDROP
 local BACKDROPS = data.BACKDROPS
+local CARD_FILL = data.CARD_FILL
 local KV_PACE = data.KV_PACE
 local PACES = data.PACES
 local KV_USAGE_OPENS = data.KV_USAGE_OPENS
@@ -94,6 +95,8 @@ local toggle_plan = pickers.toggle_plan
 local move_account = pickers.move_account
 local after_change = pickers.after_change
 local prompt_color = pickers.prompt_color
+local prompt_card_color = pickers.prompt_card_color
+local card_fill_summary = pickers.card_fill_summary
 local ALERTS_DETAIL = pickers.ALERTS_DETAIL
 
 -- The dock window.luau last read, which the preview of the line is drawn from, and how the quota details open.
@@ -776,7 +779,7 @@ $P .oup-dot:hover::after {
 	white-space: nowrap;
 	font: 500 10.5px/16px var(--sans);
 	color: var(--t1);
-	background-color: rgb(from var(--pop-bg) r g b / 1);
+	background-color: rgb(from var(--pop-face, var(--pop-bg)) r g b / 1);
 	box-shadow:
 		0 0 0 1px var(--l2),
 		0 8px 18px -10px rgba(0, 0, 0, 0.6);
@@ -1148,6 +1151,42 @@ function build.preview(settings: Settings, preview: Model, rules: { string }, hi
 		ui.el("div", { class = "oup-pills", attrs = { role = "group", ["aria-label"] = "What sits behind the line" } }, backdrop_pills),
 		ui.el("span", { class = "oup-note", text = backdrop_note .. " Chats scroll under the composer; the background keeps the line readable over them." }),
 	})
+	-- what fills the card and the hovered capsule (see data.luau's CARD_FILL); Custom adds its color and opacity
+	local fill_pills: { Node } = {}
+	for _, choice in CARD_FILL.CHOICES do
+		local on = choice.id == settings.card_fill
+		table.insert(fill_pills, ui.el("button", {
+			class = "oup-pill",
+			text = choice.label,
+			actions = { click = "card-fill=" .. choice.id },
+			attrs = { ["data-on"] = if on then true else nil, ["aria-pressed"] = if on then "true" else "false" },
+		}))
+	end
+	local fill_rows: { Node } = {
+		ui.el("span", { class = "oup-ulabel", text = "Card background" }),
+		ui.el("div", { class = "oup-pills", attrs = { role = "group", ["aria-label"] = "What fills the card" } }, fill_pills),
+	}
+	if settings.card_fill == "custom" then
+		local opacity_pills: { Node } = {}
+		for _, opacity in CARD_FILL.OPACITIES do
+			local on = opacity == settings.card_opacity
+			table.insert(opacity_pills, ui.el("button", {
+				class = "oup-pill",
+				text = string.format("%d%%", opacity),
+				actions = { click = "card-opacity=" .. tostring(opacity) },
+				attrs = { ["data-on"] = if on then true else nil, ["aria-pressed"] = if on then "true" else "false" },
+			}))
+		end
+		table.insert(fill_rows, ui.el("div", { class = "oup-acts" }, {
+			ui.el("button", { class = "oup-btn", text = "Color…", actions = { click = "card-color=" } }),
+		}))
+		table.insert(fill_rows, ui.el("div", { class = "oup-pills", attrs = { role = "group", ["aria-label"] = "How opaque the card is" } }, opacity_pills))
+	end
+	table.insert(fill_rows, ui.el("span", {
+		class = "oup-note",
+		text = card_fill_summary(settings) .. ". The hovered line's capsule takes it too, always solid.",
+	}))
+	local fill = ui.el("div", { class = "oup-urow oup-limit" }, fill_rows)
 	-- which windows say their pace (see data.luau's PACES)
 	local pace_pills: { Node } = {}
 	local pace_note = ""
@@ -1184,6 +1223,7 @@ function build.preview(settings: Settings, preview: Model, rules: { string }, hi
 			}),
 			height,
 			backdrop,
+			fill,
 			pace,
 		})
 	end
@@ -1279,6 +1319,7 @@ function build.preview(settings: Settings, preview: Model, rules: { string }, hi
 		)
 	end
 	table.insert(children, backdrop)
+	table.insert(children, fill)
 	table.insert(children, pace)
 	return section("preview", "Preview", "what the composer shows, its card open as on a hover", children)
 end
@@ -2293,6 +2334,29 @@ tern.on("canvas_action", function(ev: CanvasAction, cx: WindowCx): boolean
 			return false
 		end
 		store.set(KV_BACKDROP, value)
+	elseif act == "card-fill" then
+		local known = false
+		for _, choice in CARD_FILL.CHOICES do
+			known = known or choice.id == value
+		end
+		if not known then
+			return false
+		end
+		store.set(CARD_FILL.KV, value)
+		if value == "custom" and load_settings().card_color == nil then
+			after_change(cx)
+			prompt_card_color(cx)
+			return true
+		end
+	elseif act == "card-color" then
+		prompt_card_color(cx)
+		return true
+	elseif act == "card-opacity" then
+		local opacity = tonumber(value)
+		if opacity == nil or not table.find(CARD_FILL.OPACITIES, opacity) then
+			return false
+		end
+		store.set(CARD_FILL.KV_OPACITY, opacity)
 	elseif act == "card-rows" then
 		local rows = tonumber(value)
 		if rows == nil or not table.find(CARD_ROWS, rows) then

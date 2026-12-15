@@ -551,6 +551,8 @@ local function open_menu(cx: WindowCx)
 							after_change(last_cx or cx2)
 						end
 					end)
+			elseif choice.pick == "card-fill" then
+				pickers.open_card_fill(cx2)
 			elseif choice.pick == "pace" then
 				pickers.open_pace(cx2)
 			elseif choice.pick == "alerts" then

@@ -163,6 +163,19 @@ end
 local ALERTS_DETAIL = "a toast at 25%, 10% and 0% left, and 3 days, 1 day and 2 hours before a saved reset expires"
 local ALERTS_SHORT = "toasts at 25%, 10%, 0% left, and 3d, 1d, 2h before a saved reset expires"
 
+-- Card background as the settings list and the panel say it: the fill's name, and Custom's color and opacity.
+local function card_fill_summary(settings: Settings): string
+	for _, choice in data.CARD_FILL.CHOICES do
+		if choice.id == settings.card_fill then
+			if choice.id ~= "custom" then
+				return choice.label .. ": " .. choice.detail
+			end
+			return string.format("Custom: %s at %d%%", settings.card_color or "the popover face", settings.card_opacity)
+		end
+	end
+	return data.CARD_FILL.CHOICES[1].label
+end
+
 local function menu_items(settings: Settings, providers: { Provider }, keys: string?): { PickItem }
 	local details = mode_details(settings, providers)
 	local items: { PickItem } = {
@@ -234,6 +247,7 @@ local function menu_items(settings: Settings, providers: { Provider }, keys: str
 		end
 	end
 	table.insert(items, { label = "Line background…", detail = backdrop .. "; keeps the line readable over the chat", group = "Card", pick = "backdrop" })
+	table.insert(items, { label = "Card background…", detail = card_fill_summary(settings), group = "Card", pick = "card-fill" })
 	local opens = data.USAGE_OPENS[1].label
 	for _, choice in data.USAGE_OPENS do
 		if choice.id == settings.usage_opens then
@@ -527,6 +541,78 @@ local function open_pace(cx: WindowCx)
 				store.set(data.KV_PACE, (item :: any).pace)
 				after_change(next_cx or cx)
 			end
+		end)
+end
+
+-- Card background's opacity steps, for Custom.
+local function open_card_opacity(cx: WindowCx)
+	local current = load_settings().card_opacity
+	local items: { PickItem } = {}
+	for _, opacity in data.CARD_FILL.OPACITIES do
+		table.insert(items, {
+			label = string.format("%d%%", opacity),
+			detail = if opacity == 100 then "solid" else "the chat behind shows through, dimmed",
+			current = opacity == current,
+			opacity = opacity,
+		})
+	end
+	cx:pick({ items = items, placeholder = "How opaque is your card color?", icon = "palette" })
+		:next(function(item: PickItem?, _err: string?, next_cx: WindowCx?)
+			if item then
+				store.set(data.CARD_FILL.KV_OPACITY, (item :: any).opacity)
+				after_change(next_cx or cx)
+			end
+		end)
+end
+
+-- Asks for Custom's color (one hex, or the light theme's and the dark one's) and picks Custom; a bad answer toasts
+-- and changes nothing. An empty one keeps the color there is (none: the popover face). `after` runs once it's set.
+local function prompt_card_color(cx: WindowCx, after: ((WindowCx) -> ())?)
+	cx:prompt({
+		value = load_settings().card_color or "",
+		placeholder = "Card: #1e1e24, or the light theme's and the dark one's: #f4f1ea, #1e1e24",
+		icon = "palette",
+	}):next(function(text: string?, _err: string?, next_cx: WindowCx?)
+		if text == nil then
+			return
+		end
+		local cx2 = next_cx or cx
+		if string.find(text :: string, "%S") then
+			local colors, bad = parse_colors(text :: string)
+			if colors == nil then
+				cx2:toast("error", "Not a color: " .. tostring(bad), "Use #rrggbb, or two of them separated by a comma")
+				return
+			end
+			store.set(data.CARD_FILL.KV_COLOR, table.concat(colors, ", "))
+		end
+		store.set(data.CARD_FILL.KV, "custom")
+		after_change(cx2)
+		if after then
+			after(cx2)
+		end
+	end)
+end
+
+-- Card background: the fills; Custom goes on to its color, then its opacity.
+local function open_card_fill(cx: WindowCx)
+	local current = load_settings().card_fill
+	local items: { PickItem } = {}
+	for _, choice in data.CARD_FILL.CHOICES do
+		table.insert(items, { label = choice.label, detail = choice.detail, current = choice.id == current, fill = choice.id })
+	end
+	cx:pick({ items = items, placeholder = "What fills the card and the hovered line's capsule?", icon = "palette" })
+		:next(function(item: PickItem?, _err: string?, next_cx: WindowCx?)
+			if item == nil then
+				return
+			end
+			local cx2 = next_cx or cx
+			local fill = (item :: any).fill :: string
+			if fill == "custom" then
+				prompt_card_color(cx2, open_card_opacity)
+				return
+			end
+			store.set(data.CARD_FILL.KV, fill)
+			after_change(cx2)
 		end)
 end
 
@@ -936,6 +1022,9 @@ return {
 	open_plans = open_plans,
 	open_alerts = open_alerts,
 	open_pace = open_pace,
+	open_card_fill = open_card_fill,
+	prompt_card_color = prompt_card_color,
+	card_fill_summary = card_fill_summary,
 	ALERTS_DETAIL = ALERTS_DETAIL,
 	open_usage_opens = open_usage_opens,
 	toggle_part = toggle_part,
