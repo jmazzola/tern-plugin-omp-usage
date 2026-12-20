@@ -229,7 +229,7 @@ async function cloneDownload(root, up) {
     join(clone, ".git", "hooks", "reference-transaction"),
     '#!/bin/sh\n[ "$1" = "prepared" ] || exit 0\nif grep -q " refs/heads/"; then sleep 12; fi\nexit 0\n'
   );
-  writeFileSync(join(profile.fx, "crates", "plugins", "fixtures", "omp-usage.path"), clone);
+  writeFileSync(join(profile.fx, "app", "tern-plugins", "fixtures", "omp-usage.path"), clone);
   const s = await new Serve(profile, PORT, "clone").start();
   try {
     await s.openAgent();
@@ -333,7 +333,7 @@ async function installedDownload(root, up, fake) {
   const notes = "the user's own file\n";
   writeFileSync(join(copy, "my-notes.txt"), notes);
   const upstreamFile = readFileSync(join(copy, "upstream"), "utf8");
-  writeFileSync(join(profile.fx, "crates", "plugins", "fixtures", "omp-usage.path"), copy);
+  writeFileSync(join(profile.fx, "app", "tern-plugins", "fixtures", "omp-usage.path"), copy);
   const bin = fakeBin(root, "install-bin", fake);
   const s = windowOf(profile, PORT + 1, "install", bin);
   await s.start();
@@ -397,7 +397,7 @@ async function resumeThreeWindows(root, up, fake) {
   const profile = new Profile(join(root, "resume-profile")).prepare({}, { beatMs: BEAT_MS });
   const remote = remoteOf(root, up, "resume-remote.git");
   const copy = installCopy(root, "resume-copy", up, up.c1, remote);
-  writeFileSync(join(profile.fx, "crates", "plugins", "fixtures", "omp-usage.path"), copy);
+  writeFileSync(join(profile.fx, "app", "tern-plugins", "fixtures", "omp-usage.path"), copy);
   const mirror = join(profile.data, "source");
   git(profile.data, "clone", "-q", "--bare", "--single-branch", remote, mirror);
   git(mirror, "fetch", "-q", "origin", "+HEAD:refs/upstream");
@@ -478,7 +478,7 @@ async function finishStaged(root, up, fake) {
   const profile = new Profile(join(root, "staged-profile")).prepare({}, { beatMs: BEAT_MS });
   const remote = remoteOf(root, up, "staged-remote.git");
   const copy = installCopy(root, "staged-copy", up, up.c1, remote);
-  writeFileSync(join(profile.fx, "crates", "plugins", "fixtures", "omp-usage.path"), copy);
+  writeFileSync(join(profile.fx, "app", "tern-plugins", "fixtures", "omp-usage.path"), copy);
   const mirror = join(profile.data, "source");
   git(profile.data, "clone", "-q", "--bare", "--single-branch", remote, mirror);
   git(mirror, "fetch", "-q", "origin", "+HEAD:refs/upstream");

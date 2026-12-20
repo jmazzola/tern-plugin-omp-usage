@@ -7,8 +7,9 @@
 // - omp runs through a wrapper with a home of its own (so no extension writes any cache the plugin reads), temp
 //   sessions, the user's agent dir for its accounts (read only), and an overlay whose only extension is
 //   demo-status.js: a usage-shaped status the test sets, and another extension's status.
-// - The snapshot's render.luau gets a marked scaffold that writes each sheet it installs to the plugin's data folder,
-//   which is how the matrix reads the line and the card (a pseudo-element's text isn't in `ctl tree`).
+// - The snapshot's render.luau and widget.luau get a marked scaffold that writes each sheet they install to the
+//   plugin's data folder, which is how the matrix reads the line and the card (a pseudo-element's text isn't in
+//   `ctl tree`) and checks the widget's sheet parses.
 import { execFileSync, spawn } from "node:child_process";
 import {
   cpSync,
@@ -43,11 +44,17 @@ const HOST_WORD = new RegExp(`\\b${HOST.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\
 export const redact = (text) => String(text).replace(new RegExp(HOST_WORD.source, "gi"), "dev-box");
 
 const SCAFFOLD = "-- QA-SCAFFOLD (smoke matrix only, never in the repo)";
-const SCAFFOLDS = [
-  ["\t\ttern.css(SHEET, css)\n", `\t\ttern.css(SHEET, css)\n\t\tpcall(tern.fs.write, tern.plugin.data .. "/qa-usage.css", css) ${SCAFFOLD}\n`],
-  ["\t\ttern.css(FACTS_SHEET, css)\n", `\t\ttern.css(FACTS_SHEET, css)\n\t\tpcall(tern.fs.write, tern.plugin.data .. "/qa-usage-facts.css", css) ${SCAFFOLD}\n`],
-  ["\t\ttern.css(UNFOCUSED_SHEET, css)\n", `\t\ttern.css(UNFOCUSED_SHEET, css)\n\t\tpcall(tern.fs.write, tern.plugin.data .. "/qa-usage-unfocused.css", css) ${SCAFFOLD}\n`],
-];
+// By file; a file the plugin doesn't have (an older checkout in QA_PLUGIN_SRC) is left alone.
+const SCAFFOLDS = {
+  "render.luau": [
+    ["\t\ttern.css(SHEET, css)\n", `\t\ttern.css(SHEET, css)\n\t\tpcall(tern.fs.write, tern.plugin.data .. "/qa-usage.css", css) ${SCAFFOLD}\n`],
+    ["\t\ttern.css(FACTS_SHEET, css)\n", `\t\ttern.css(FACTS_SHEET, css)\n\t\tpcall(tern.fs.write, tern.plugin.data .. "/qa-usage-facts.css", css) ${SCAFFOLD}\n`],
+    ["\t\ttern.css(UNFOCUSED_SHEET, css)\n", `\t\ttern.css(UNFOCUSED_SHEET, css)\n\t\tpcall(tern.fs.write, tern.plugin.data .. "/qa-usage-unfocused.css", css) ${SCAFFOLD}\n`],
+  ],
+  "widget.luau": [
+    ["\t\ttern.css(SHEET, css)\n", `\t\ttern.css(SHEET, css)\n\t\tpcall(tern.fs.write, tern.plugin.data .. "/qa-widget.css", css) ${SCAFFOLD}\n`],
+  ],
+};
 
 export const DEFAULT_STATUS = "Claude 5h ███░░░░░ 33% left (1h 2m) · 7d ██████░░ 77% left (3d 4h)";
 
@@ -92,8 +99,8 @@ export class Profile {
     for (const dir of [this.cfg, this.local, dirname(this.cachePath), this.omphome, this.work, this.shots, this.data]) {
       mkdirSync(dir, { recursive: true });
     }
-    mkdirSync(join(this.fx, "crates", "tern", "goldens"), { recursive: true });
-    mkdirSync(join(this.fx, "crates", "plugins", "fixtures"), { recursive: true });
+    mkdirSync(join(this.fx, "app", "tern", "goldens"), { recursive: true });
+    mkdirSync(join(this.fx, "app", "tern-plugins", "fixtures"), { recursive: true });
     mkdirSync(this.plugin, { recursive: true });
     for (const name of readdirSync(PLUGIN_SRC)) {
       if (name.endsWith(".luau") || name === "plugin.toml" || name === "bar.css") {
@@ -102,13 +109,17 @@ export class Profile {
     }
     cpSync(join(PLUGIN_SRC, "omp"), join(this.plugin, "omp"), { recursive: true });
     mkdirSync(join(this.plugin, ".git"));
-    let render = readFileSync(join(this.plugin, "render.luau"), "utf8");
-    for (const [from, to] of SCAFFOLDS) {
-      if (!render.includes(from)) throw new Error(`scaffold anchor not found in render.luau: ${JSON.stringify(from)}`);
-      render = render.replace(from, to);
+    for (const [file, pairs] of Object.entries(SCAFFOLDS)) {
+      const path = join(this.plugin, file);
+      if (!existsSync(path)) continue;
+      let text = readFileSync(path, "utf8");
+      for (const [from, to] of pairs) {
+        if (!text.includes(from)) throw new Error(`scaffold anchor not found in ${file}: ${JSON.stringify(from)}`);
+        text = text.replace(from, to);
+      }
+      writeFileSync(path, text);
     }
-    writeFileSync(join(this.plugin, "render.luau"), render);
-    writeFileSync(join(this.fx, "crates", "plugins", "fixtures", "omp-usage.path"), this.plugin);
+    writeFileSync(join(this.fx, "app", "tern-plugins", "fixtures", "omp-usage.path"), this.plugin);
     this.writeKv({ "omp-usage.update-every": "off", ...kv });
     writeFileSync(
       join(this.cfg, "settings.json"),
@@ -165,7 +176,7 @@ export class Profile {
       LOCALAPPDATA: this.local,
       USERPROFILE: this.home,
       HOME: this.home,
-      STENCIL_FIXTURE_ROOT: join(this.fx, "crates", "tern"),
+      STENCIL_FIXTURE_ROOT: join(this.fx, "app", "tern"),
     };
   }
 
@@ -206,8 +217,8 @@ export class Profile {
     writeAtomic(join(this.root, "widget.txt"), text);
   }
 
-  // The plugin's last installed sheet (`usage`, `usage-facts` or `usage-unfocused`), as the scaffold wrote it; null
-  // before any.
+  // The plugin's last installed sheet (`usage`, `usage-facts`, `usage-unfocused` or `widget`), as the scaffold wrote
+  // it; null before any.
   sheet(name = "usage") {
     const path = join(this.data, `qa-${name}.css`);
     return existsSync(path) ? readFileSync(path, "utf8") : null;
