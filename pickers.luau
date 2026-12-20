@@ -4,6 +4,7 @@
 local data = require("./data")
 local update = require("./update")
 local alerts = require("./alerts")
+local widget = require("./widget")
 
 type Provider = data.Provider
 type Settings = data.Settings
@@ -254,6 +255,12 @@ local function menu_items(settings: Settings, providers: { Provider }, keys: str
 			opens = choice.label
 		end
 	end
+	table.insert(items, {
+		label = "omp Usage widget…",
+		detail = label_in(data.WIDGET.MODES, settings.widget_mode) .. " · " .. label_in(data.WIDGET.LEADS, settings.widget_lead) .. " · " .. label_in(data.WIDGET.CARDS, settings.widget_card) .. " card",
+		group = "Widget bar",
+		pick = "widget",
+	})
 	table.insert(items, { label = "Widget bar gauge…", detail = "a click opens the " .. string.lower(opens) .. "; it warns while a window runs ahead of its pace", group = "Widget bar", pick = "usage-opens" })
 	table.insert(items, { label = "Alerts…", detail = if alerts.enabled() then "on: " .. ALERTS_SHORT else "off", group = "Alerts", pick = "alerts" })
 	table.insert(items, { label = "Check for updates…", detail = "fetch the plugin's repository and offer what's new", group = "Updates", icon = "download", pick = "update" })
@@ -613,6 +620,128 @@ local function open_card_fill(cx: WindowCx)
 			end
 			store.set(data.CARD_FILL.KV, fill)
 			after_change(cx2)
+		end)
+end
+
+-- Switches part `id` of the omp Usage widget's text (data.luau's WIDGET.PARTS); whether it is one. Only the parts
+-- switched off are stored.
+local function toggle_widget_part(id: string): boolean
+	local settings = load_settings()
+	if settings.widget_parts[id] == nil then
+		return false
+	end
+	local off: { [string]: boolean } = {}
+	for _, part in data.WIDGET.PARTS do
+		local on = settings.widget_parts[part.id]
+		if part.id == id then
+			on = not on
+		end
+		if not on then
+			off[part.id] = false
+		end
+	end
+	store.set(data.WIDGET.KV_PARTS, off)
+	return true
+end
+
+-- The omp Usage widget's settings in the palette, as the panel's Widget section has them: in the widget bar or not,
+-- each choice a list that closes on a pick, its text's parts switched one at a time until Esc. Back here after each.
+local WIDGET_CHOICES: { [string]: { list: { any }, key: string, field: string, placeholder: string } } = {
+	mode = { list = data.WIDGET.MODES, key = data.WIDGET.KV_MODE, field = "widget_mode", placeholder = "What does the omp Usage widget show?" },
+	lead = { list = data.WIDGET.LEADS, key = data.WIDGET.KV_LEAD, field = "widget_lead", placeholder = "Which window does the widget name?" },
+	card = { list = data.WIDGET.CARDS, key = data.WIDGET.KV_CARD, field = "widget_card", placeholder = "How does the widget's card list the windows?" },
+	tabs = { list = data.WIDGET.TABS, key = data.WIDGET.KV_TABS, field = "widget_tabs", placeholder = "A tab per provider in the widget's card?" },
+	click = { list = data.WIDGET.CLICKS, key = data.WIDGET.KV_CLICK, field = "widget_click", placeholder = "What does a click on the widget do?" },
+}
+local open_widget: (cx: WindowCx) -> ()
+
+local function open_widget_choice(cx: WindowCx, kind: string)
+	local choice = WIDGET_CHOICES[kind]
+	local current = (load_settings() :: any)[choice.field]
+	-- the tabs are stored as a switch
+	if kind == "tabs" then
+		current = if current then "on" else "off"
+	end
+	local items: { PickItem } = {}
+	for _, option in choice.list do
+		table.insert(items, { label = option.label, detail = option.detail, current = option.id == current, value = option.id })
+	end
+	cx:pick({ items = items, placeholder = choice.placeholder, icon = "gauge" })
+		:next(function(item: PickItem?, _err: string?, next_cx: WindowCx?)
+			local cx2 = next_cx or cx
+			if item then
+				local value = (item :: any).value
+				store.set(choice.key, if kind == "tabs" then value == "on" else value)
+				after_change(cx2)
+			end
+			open_widget(cx2)
+		end)
+end
+
+local function open_widget_parts(cx: WindowCx)
+	local on = load_settings().widget_parts
+	local items: { PickItem } = {}
+	for _, part in data.WIDGET.PARTS do
+		table.insert(items, { label = part.label, detail = part.detail, current = on[part.id], part = part.id })
+	end
+	cx:pick({ items = items, placeholder = "What does the widget's text say? Esc when done", action = "toggle" })
+		:next(function(item: PickItem?, _err: string?, next_cx: WindowCx?)
+			local cx2 = next_cx or cx
+			if item == nil then
+				open_widget(cx2)
+				return
+			end
+			toggle_widget_part((item :: any).part)
+			after_change(cx2)
+			open_widget_parts(cx2)
+		end)
+end
+
+open_widget = function(cx: WindowCx)
+	local settings = load_settings()
+	local placed = widget.placed(cx)
+	local function label_in(list: { { id: string, label: string, detail: string } }, id: string): string
+		for _, option in list do
+			if option.id == id then
+				return option.label
+			end
+		end
+		return list[1].label
+	end
+	local said: { string } = {}
+	for _, part in data.WIDGET.PARTS do
+		if settings.widget_parts[part.id] then
+			table.insert(said, string.lower(part.label))
+		end
+	end
+	local items: { PickItem } = {
+		{ label = "In the widget bar", detail = if placed then "on" else "off", current = placed, pick = "place" },
+		{ label = "Shows…", detail = label_in(data.WIDGET.MODES, settings.widget_mode), pick = "mode" },
+		{ label = "Names…", detail = label_in(data.WIDGET.LEADS, settings.widget_lead), pick = "lead" },
+		{ label = "Its text…", detail = if #said > 0 then table.concat(said, ", ") else "none: its ring or bar alone", pick = "parts" },
+		{ label = "Card…", detail = label_in(data.WIDGET.CARDS, settings.widget_card), pick = "card" },
+		{ label = "Tabs…", detail = if settings.widget_tabs then "on" else "off", pick = "tabs" },
+		{ label = "A click…", detail = label_in(data.WIDGET.CLICKS, settings.widget_click), pick = "click" },
+	}
+	cx:pick({ items = items, placeholder = "omp Usage widget", icon = "gauge" })
+		:next(function(item: PickItem?, _err: string?, next_cx: WindowCx?)
+			if item == nil then
+				return
+			end
+			local cx2 = next_cx or cx
+			local pick = (item :: any).pick :: string
+			if pick == "place" then
+				local ok, err = widget.place(cx2, not placed)
+				if not ok then
+					cx2:toast("error", "The widget bar didn't change", err)
+				end
+				after_change(cx2)
+				open_widget(cx2)
+			elseif pick == "parts" then
+				open_widget_parts(cx2)
+			else
+				open_widget_choice(cx2, pick)
+			end
 		end)
 end
 
@@ -1027,6 +1156,8 @@ return {
 	card_fill_summary = card_fill_summary,
 	ALERTS_DETAIL = ALERTS_DETAIL,
 	open_usage_opens = open_usage_opens,
+	toggle_widget_part = toggle_widget_part,
+	open_widget = open_widget,
 	toggle_part = toggle_part,
 	open_display = open_display,
 	open_parts = open_parts,

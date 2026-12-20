@@ -537,7 +537,7 @@ type StackRow = { text: string, color: string, dim: boolean? }
 -- `folds`: a stacked line of several rows with, after them, the shorter blocks a pane too short for it shows instead
 -- (see `stack_of`): what the line's boxes draw, one block at a time.
 type Mark = { at: number, ends: number, bytes: number }
-type Line = {
+export type Line = {
 	text: string,
 	glyphs: number,
 	paints: { Paint },
@@ -1530,19 +1530,22 @@ local function host(region: string?): string
 end
 
 -- The quota details' providers' logos (details.luau's headings), whatever the line draws: a rule each, under
--- `scope`, by the provider's place among the model's (its `--ou-gN` colors), and which places have one.
-local function logo_rules(model: Model, settings: Settings, scope: string): (string, { [number]: boolean })
+-- `scope`, by the provider's place among the model's (its `--ou-gN` colors), which places have one, and each
+-- place's image (the widget bar's card draws them itself, see widget.luau).
+local function logo_rules(model: Model, settings: Settings, scope: string): (string, { [number]: boolean }, { [number]: string })
 	local rules: { string } = {}
 	local has: { [number]: boolean } = {}
+	local images: { [number]: string } = {}
 	for g, group in model.groups do
 		local logo, _, color = logo_on(settings, group, true)
 		local image = if logo then icons.image(logo :: string, color, 1) else nil
 		if image then
 			has[g] = true
+			images[g] = image :: string
 			table.insert(rules, string.format("%s .oud-logo[data-group='%d'] {\n\tbackground-image: %s;\n}", scope, g, image :: string))
 		end
 	end
-	return table.concat(rules, "\n"), has
+	return table.concat(rules, "\n"), has, images
 end
 
 -- The card's fill by the Card background setting (data.luau's CARD_FILL), the backdrop filter under it, and the
@@ -3132,9 +3135,11 @@ end
 -- they have left at a glance: the card can't be clicked, so it shows the rest rather than tabs. The card keeps to
 -- the user's limit (`limit` rows, see CARD_ROWS): past it, the accounts the line starts with keep their windows in
 -- full as long as the card fits, and the rest get that one row instead, colored by their lowest window; if even
--- that is too tall, the last of those rows fold into one, `+4 more accounts · lowest 7D 5%`. An account picked in
--- the panel always shows its windows in full: it was picked to be seen. Only when it and the providers without
--- accounts outgrow the limit on their own is the card taller (the panel says so).
+-- that is too tall, the last of those rows fold into one, `+4 more accounts · lowest 7D 5%`. Beside other
+-- providers, a provider without accounts counts as one account: past the ones in full it sums up on a row too
+-- (`Gemini · 5H 74% · 7D 66%`), and the last of those fold into `+3 more providers · lowest Qwen 7D 5%`. An
+-- account picked in the panel always shows its windows in full: it was picked to be seen. Only when it, or a
+-- provider alone on the card, outgrows the limit on its own is the card taller (the panel says so).
 -- Under a window's meter, the estimates its details carry for that window (tokens and API-equivalent value
 -- left), each after its icon, as the writer formatted them; a plan its account names once rides on the
 -- account's heading (the title, for a provider alone on the card) as a pill. The native details view gets
@@ -3180,12 +3185,18 @@ local function account_summary(model: Model, prefix: string, windows: { Window }
 end
 
 -- `fixed` bypasses fitting: "all" measures the hover in full, "least" measures its folded summary, and
--- "details" supplies every scoped fact to the scrollable native view.
+-- "details" supplies every scoped fact to the scrollable native view. "widget" fits as the hover does, for the
+-- widget bar's card (widget.luau), which draws no hint row and no icons (an estimate says its units in words), and
+-- where a window's row, over its meter, counts as two against the limit.
+-- "widget-compact" is that card with a row per window, its countdown beside its share: what goes under a window in
+-- the hover card (its reset, pace, saved resets, estimates) goes nowhere, nor other statuses but the cache's trouble.
 local function card(model: Model, hint: string, limit: number, fixed: string?): { Row }
 	local key = model.signature .. "\n" .. hint .. "\n" .. tostring(limit) .. "\n" .. tostring(fixed)
 	if key == card_for then
 		return card_rows
 	end
+	local compact = fixed == "widget-compact"
+	local native = fixed == "widget" or compact
 	local now = now_ms()
 	-- The plan an account's details name, if they name exactly one (`account` nil: the provider's single account).
 	local function plan_of(details: { Detail }, account: string?): string?
@@ -3213,6 +3224,16 @@ local function card(model: Model, hint: string, limit: number, fixed: string?): 
 		end
 		if tokens == nil and cost == nil then
 			return nil
+		end
+		if native then
+			local amounts: { string } = {}
+			if tokens then
+				table.insert(amounts, (tokens :: string) .. " tokens")
+			end
+			if cost then
+				table.insert(amounts, cost :: string)
+			end
+			return { text = table.concat(amounts, " · "), color = "var(--oc-head)", kind = "estimate" }
 		end
 		local text = ""
 		local icons: { { cell: number, kind: string } } = {}
@@ -3251,6 +3272,47 @@ local function card(model: Model, hint: string, limit: number, fixed: string?): 
 		end
 	end
 	local title_age = if fixed ~= "details" and dimmed > 0 and dimmed == timed then (oldest :: Group).as_of else nil
+	local several = #model.groups > 1
+	-- The providers that count as one account each (see above): beside others, those without accounts (no window
+	-- of an account's, nor a fact about one; a plan alone names no account).
+	local alone: { [number]: boolean } = {}
+	if several then
+		for g, group in model.groups do
+			local named = false
+			for _, window in group.windows do
+				named = named or window.account ~= nil
+			end
+			for _, detail in (group.details or {}) :: { Detail } do
+				named = named or (detail.account ~= nil and detail.kind ~= "plan")
+			end
+			alone[g] = group.rest == nil and not named
+		end
+	end
+	-- Such a provider summed up on one row, as an account is: `Gemini · 5H 74% · 7D 66%` in its colors (a low
+	-- window's tone), heading what's left of it, its logo before it; without windows, what its source says first.
+	local function provider_row(g: number, group: Group): Row
+		local text, low = account_summary(model, group.label, group.windows, group.id)
+		if #group.windows == 0 then
+			for _, detail in (group.details or {}) :: { Detail } do
+				if detail.kind ~= "plan" then
+					local pieces = wrapped(detail.text, math.max(16, NOTE_GLYPHS - glyph_count(text) - 2))
+					text ..= " · " .. pieces[1] .. (if #pieces > 1 then "…" else "")
+					break
+				end
+			end
+		end
+		local tone = tone_of(low)
+		local accent = group_color(g, "a")
+		return {
+			text = text,
+			color = if tone == "ok" then accent else "var(--oc-win-" .. tone .. ")",
+			rule = true,
+			heading = true,
+			a = accent,
+			b = group_color(g, "b"),
+			sum = g,
+		}
+	end
 	local function build(full: number, keep: number): { Row }
 		local shown, kept = 0, 0
 		local rows: { Row } = {
@@ -3259,9 +3321,31 @@ local function card(model: Model, hint: string, limit: number, fixed: string?): 
 				else { text = model.title, color = "var(--oc-head)" },
 		}
 		local runs_rows: { [string]: number } = {}
-		local several = #model.groups > 1
+		-- the providers past `keep`, folded into the last row: how many, and the lowest window among them
+		local folded_providers, lowest_left, lowest_said = 0, 101, ""
 		for g, group in model.groups do
 			local accent = group_color(g, "a")
+			if alone[g] then
+				if shown >= full then
+					if kept < keep then
+						kept += 1
+						table.insert(rows, provider_row(g, group))
+					else
+						folded_providers += 1
+						for _, window in group.windows do
+							if left_read(window) < lowest_left then
+								lowest_left = left_read(window)
+								lowest_said = group.label .. " " .. string.upper(window.bare or window.label) .. " " .. share_label(model, window)
+							end
+						end
+						if #group.windows == 0 and lowest_said == "" then
+							lowest_said = "details"
+						end
+					end
+					continue
+				end
+				shown += 1
+			end
 			local first = group.windows[1]
 			local hover = fixed ~= "details"
 			-- In the hover a heading is ink, as the title is, so its plan pill reads the same in every mode (the
@@ -3420,9 +3504,13 @@ local function card(model: Model, hint: string, limit: number, fixed: string?): 
 					for _, window in run.windows do
 						local tone = tone_of(window.pct)
 						local a, b = window_colors(tone, g)
+						local right = if window.passed then "reset" else share_label(model, window) .. " " .. share_word(model)
+						if compact and window.reset and not window.passed then
+							right ..= " · " .. (window.reset :: string)
+						end
 						table.insert(new, {
 							text = window_name(window.bare or window.label) .. " window",
-							right = if window.passed then "reset" else share_label(model, window) .. " " .. share_word(model),
+							right = right,
 							color = "var(--oc-win-" .. tone .. ")",
 							-- none once its reset has passed: no numbers yet, so no meter, as on the line
 							share = if window.passed then nil else math.clamp(share_of(model, window.pct), 0, 100) / 100,
@@ -3430,17 +3518,19 @@ local function card(model: Model, hint: string, limit: number, fixed: string?): 
 							b = b,
 							lit = accent,
 						})
+						-- what goes under the window (compact: nowhere)
+						local under = if compact then {} else new
 						local estimates = if hover then estimate_row(details, run.name, window.label) else nil
 						if estimates then
-							table.insert(new, estimates)
+							table.insert(under, estimates)
 						end
 						if window.covers then
-							table.insert(new, { text = CARD_INDENT .. (window.covers :: string), color = "var(--oc-mute)" })
+							table.insert(under, { text = CARD_INDENT .. (window.covers :: string), color = "var(--oc-mute)" })
 						end
 						-- the reset, at the time the cache gives (or its countdown counted from when it was written)
 						local at = if window.resets_at then clock_of(window.resets_at :: number, window.exact == true) else nil
 						if window.passed then
-							table.insert(new, {
+							table.insert(under, {
 								text = CARD_INDENT .. "reset" .. (if at then " " .. (at :: string) else "") .. " · waiting for new numbers",
 								color = "var(--oc-mute)",
 							})
@@ -3449,14 +3539,14 @@ local function card(model: Model, hint: string, limit: number, fixed: string?): 
 							if at then
 								row ..= " · " .. (at :: string)
 							end
-							table.insert(new, { text = CARD_INDENT .. row, color = "var(--oc-mute)" })
+							table.insert(under, { text = CARD_INDENT .. row, color = "var(--oc-mute)" })
 						end
 						local pace, ahead = pace_text(window.pace, window.remaining)
 						if pace then
-							table.insert(new, { text = CARD_INDENT .. (pace :: string), color = if ahead then "var(--oc-warn)" else "var(--oc-mute)", kind = "pace" })
+							table.insert(under, { text = CARD_INDENT .. (pace :: string), color = if ahead then "var(--oc-warn)" else "var(--oc-mute)", kind = "pace" })
 						end
 						-- the saved resets with no date (a source may date only some): their count, after any dated ones
-						local dated = add_resets(new, window)
+						local dated = add_resets(under, window)
 						if window.saved and (window.saved :: number) > dated then
 							local saved = (window.saved :: number) - dated
 							local kind = if is_fable(group.id, window) then "Fable reset" else "saved reset"
@@ -3465,7 +3555,7 @@ local function card(model: Model, hint: string, limit: number, fixed: string?): 
 							if expires then
 								row ..= " · expires in " .. (expires :: string)
 							end
-							table.insert(new, {
+							table.insert(under, {
 								text = CARD_INDENT .. row,
 								color = if expires then "var(--oc-warn)" else accent,
 							})
@@ -3538,21 +3628,39 @@ local function card(model: Model, hint: string, limit: number, fixed: string?): 
 				rows[heading_at :: number].bar = #rows - (heading_at :: number) + 1
 			end
 		end
+		if folded_providers > 0 then
+			local tone = tone_of(lowest_left)
+			table.insert(rows, {
+				text = string.format(
+					"+%d more provider%s · %s %s",
+					folded_providers,
+					if folded_providers == 1 then "" else "s",
+					if model.used then "most used" else "lowest",
+					lowest_said
+				),
+				color = if tone == "ok" then "var(--oc-mute)" else "var(--oc-win-" .. tone .. ")",
+				rule = true,
+			})
+		end
 		for _, other in model.others do
+			if compact and other ~= model.trouble then
+				continue
+			end
 			local pieces: { string } = if fixed == "details" then { other } else wrapped(other, NOTE_GLYPHS + 2)
 			for _, piece in pieces do
 				table.insert(rows, { text = piece, color = "var(--oc-soft)", account_note = true })
 			end
 		end
-		if fixed ~= "details" then
+		if fixed ~= "details" and not native then
 			table.insert(rows, { text = hint, color = "var(--oc-hint)", rule = true })
 		end
 		card_runs = runs_rows
 		return rows
 	end
-	-- the accounts that can show in full, and those that can only get a row (the ones beside a picked account)
+	-- the accounts that can show in full (a provider that counts as one too), and those that can only get a row (the
+	-- ones beside a picked account)
 	local accounts, others = 0, 0
-	for _, group in model.groups do
+	for g, group in model.groups do
 		local names: { [string]: boolean } = {}
 		for _, window in group.windows do
 			if window.account then names[window.account] = true end
@@ -3560,7 +3668,9 @@ local function card(model: Model, hint: string, limit: number, fixed: string?): 
 		for _, detail in (group.details or {}) :: { Detail } do
 			if detail.account then names[detail.account] = true end
 		end
-		if group.rest == nil then
+		if alone[g] then
+			accounts += 1
+		elseif group.rest == nil then
 			for _ in names do accounts += 1 end
 		end
 		for i, window in (group.rest or {}) :: { Window } do
@@ -3570,21 +3680,33 @@ local function card(model: Model, hint: string, limit: number, fixed: string?): 
 		end
 	end
 	local every = accounts + others
-	if fixed then
+	if fixed and not native then
 		card_for, card_rows = key, if fixed == "least" then build(0, 0) else build(accounts, every)
 		return card_rows
+	end
+	-- How tall rows are, against the limit: a row each, but in Tern's card (`native`), where a window's row draws its
+	-- meter under its share, as tall as about two rows of text, such a row counts as two.
+	local function size(list: { Row }): number
+		if not native then
+			return #list
+		end
+		local n = 0
+		for _, row in list do
+			n += if row.share ~= nil then 2 else 1
+		end
+		return n
 	end
 	-- every account in full, unless that outgrows the limit: then as many as fit, the first accounts first; with
 	-- none in full still too tall, as many summary rows as fit. Fewer of either only shrinks the card, so halve.
 	local rows = build(accounts, every)
-	if #rows > limit then
+	if size(rows) > limit then
 		rows = build(0, every)
-		if #rows <= limit then
+		if size(rows) <= limit then
 			local low, high = 1, accounts - 1
 			while low <= high do
 				local mid = (low + high) // 2
 				local trial = build(mid, every)
-				if #trial <= limit then
+				if size(trial) <= limit then
 					rows, low = trial, mid + 1
 				else
 					high = mid - 1
@@ -3596,7 +3718,7 @@ local function card(model: Model, hint: string, limit: number, fixed: string?): 
 			while low <= high do
 				local mid = (low + high) // 2
 				local trial = build(0, mid)
-				if #trial <= limit then
+				if size(trial) <= limit then
 					rows, low = trial, mid + 1
 				else
 					high = mid - 1

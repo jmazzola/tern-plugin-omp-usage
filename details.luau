@@ -30,6 +30,8 @@ export type Row = {
 	badge: string?,
 	icons: { { cell: number, kind: string, image: string? } }?,
 	bar: number?,
+	-- a provider summed up on one row (render.luau's `card`): its place among the card's providers
+	sum: number?,
 }
 
 type Amounts = { tokens: string?, cost: string? }

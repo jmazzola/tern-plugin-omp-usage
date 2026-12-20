@@ -70,6 +70,8 @@ local data = require("./data")
 local render = require("./render")
 local pickers = require("./pickers")
 local panel = require("./panel")
+-- The widget bar's omp Usage widget, with its card (widget.luau), beside the Plugin segments gauge (below).
+local widget = require("./widget")
 
 type Cache = data.Cache
 type Dock = data.Dock
@@ -136,6 +138,8 @@ local refresh: (cx: WindowCx) -> ()
 local sync_status: () -> ()
 -- What the installed sheet was built from (see `show_pane`).
 local sheet_key: string? = nil
+-- What the widget was last built from while no omp pane's line fed it (see `idle_widget`).
+local widget_idle: string? = nil
 
 -- A line's pace warning, for the widget bar: `Claude 1.4× pace` for its window running furthest ahead (data.luau's
 -- `furthest_ahead`, which follows Show pace). Nil while none does. Tern's own usage widgets show each provider's
@@ -178,6 +182,8 @@ local function show_pane(cx: WindowCx, pane: number, settings: Settings, cache: 
 	last_seen[pane] = { source = model.source, values = values }
 	last_dock = dock
 	set_warning(warning_of(model))
+	widget.show(cx, model, settings, dock, cache)
+	widget_idle = nil
 	local hint = settings_hint(shortcut(cx))
 	local running = if pulse and tern.now() < pulse.until_ms then pulse.seq else 0
 	-- the facts the line redraws (with Other statuses off, only the extension's own: the rest stay in omp's bar), and
@@ -207,6 +213,23 @@ local function stamp_of(value: any): string
 end
 local function settings_stamp(settings: Settings): string
 	return stamp_of(settings)
+end
+
+-- The widget bar's omp Usage widget while no omp pane's line feeds it: what the quota details would show (All or
+-- Selected providers from the cache; Current model has no agent to follow), built again only when the cache, the
+-- settings or the minute changed. Nothing while the widget isn't in the bar.
+local function idle_widget(cx: WindowCx)
+	if not widget.placed(cx) then
+		widget_idle = nil
+		return
+	end
+	local settings = load_settings()
+	local cache = read_cache(now_ms())
+	local key = table.concat({ tostring(cache), settings_stamp(settings), tostring(now_ms() // 60000), tostring(last_dock) }, "|")
+	if key ~= widget_idle then
+		widget_idle = key
+		widget.show(cx, nil, settings, last_dock or NO_DOCK, cache)
+	end
 end
 
 -- The line in the agent panes beside the focused one (`panes`): one sheet for all of them (render.luau's
@@ -351,6 +374,9 @@ refresh = function(cx: WindowCx)
 	if target == nil then
 		target = live_shown(cx)
 	end
+	if target == nil then
+		idle_widget(cx)
+	end
 	set_line_pane(scope)
 	-- the other agent panes in the tab, unless the line's own scope already takes in every agent pane
 	local others: { number } = {}
@@ -399,6 +425,9 @@ pickers.init(refresh, flush_panel)
 panel.init(function(): Dock?
 	return last_dock
 end, open_details)
+widget.init(open_details, function(cx: WindowCx)
+	open_panel(cx, "widget")
+end, settings_stamp)
 
 -- The poll re-arms first: an error in `refresh` would otherwise end it for good. Its error is logged at most once a
 -- minute, and the next poll tries again.
@@ -424,8 +453,8 @@ tern.on("pane_closed", function(ev: { pane: number }, _cx: WindowCx)
 	end
 end)
 
--- The cache is read every few seconds while something shows it (an omp pane, the panel or the details), else
--- seldom (data.luau's `poll_cache`).
+-- The cache is read every few seconds while something shows it (an omp pane, the panel, the details or the widget
+-- bar's omp Usage widget), else seldom (data.luau's `poll_cache`).
 data.set_watching(function(cx: WindowCx): boolean
 	if panel_pane() ~= nil or detail_view.pane ~= nil then
 		return true
@@ -435,7 +464,7 @@ data.set_watching(function(cx: WindowCx): boolean
 			return true
 		end
 	end
-	return false
+	return widget.placed(cx)
 end)
 
 tern.on("focus", function(_ev: FocusEvent, cx: WindowCx)
@@ -539,6 +568,8 @@ local function open_menu(cx: WindowCx)
 					end)
 			elseif choice.pick == "usage-opens" then
 				pickers.open_usage_opens(cx2)
+			elseif choice.pick == "widget" then
+				pickers.open_widget(cx2)
 			elseif choice.pick == "backdrop" then
 				local items: { PickItem } = {}
 				for _, option in data.BACKDROPS do

@@ -112,6 +112,7 @@ function H.world(opts: any?): any
 		toasts = {} :: { { level: string, text: string, sub: string? } },
 		handlers = {} :: { [string]: { (...any) -> any } },
 		commands = {} :: { [string]: any },
+		widgets = {} :: { [string]: any },
 		kv = o.kv or H.kv_store(),
 		cache_text = nil :: string?,
 		reads = {} :: { string },
@@ -181,6 +182,32 @@ function H.world(opts: any?): any
 			return w.keymap or {}
 		end,
 	}
+	-- Tern's preferences as `w.prefs` holds them (`widgets`: the widget bar's, as settings.json lists them); without
+	-- it, nothing, as a Tern that can't say.
+	cx.settings = {
+		get = function(_self: any, key: string): any
+			return if w.prefs then w.prefs[key] else nil
+		end,
+		set = function(_self: any, key: string, value: any)
+			w.prefs = w.prefs or {}
+			w.prefs[key] = value
+		end,
+	}
+	-- The palette's pickers: each one the plugin opens goes last in `w.picks`, its spec and, once the plugin waits on
+	-- it, `answer` (an item: picked; nil: Esc).
+	w.picks = {} :: { any }
+	function cx.pick(_self: any, spec: any): any
+		local asked: any = { spec = spec }
+		table.insert(w.picks, asked)
+		local a = {}
+		function a.next(self: any, cb: (any, string?, any) -> ()): any
+			asked.answer = function(item: any)
+				cb(item, nil, cx)
+			end
+			return self
+		end
+		return a
+	end
 
 	local function log(level: string): (...any) -> ()
 		return function(...: any)
@@ -243,6 +270,9 @@ function H.world(opts: any?): any
 		chrome = {
 			status = function(fn: any)
 				w.status_formatter = fn
+			end,
+			widget = function(id: string, spec: any)
+				w.widgets[id] = spec
 			end,
 			tab_title = function(_fn: any) end,
 			window_title = function(_fn: any) end,

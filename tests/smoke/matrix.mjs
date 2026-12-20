@@ -395,6 +395,150 @@ scenarios.widget = async () => {
   );
 };
 
+// The omp Usage widget (Tern 0.9.61's card rows), placed in the widget bar: it names the line's lead window, its card
+// draws the hover card's rows (the title, a meter per window, what the card says under it, the last row's buttons),
+// its sheet parses, and with All providers its tabs show one provider at a time.
+scenarios.widget_card = async () => {
+  const ID = "omp-usage/usage";
+  a.ctl("widgets", "set", `${ID}@ring`, "status");
+  const item = () => a.tree(`#widgetbar .wg[data-widget='${ID}']`)[0] ?? null;
+  const card = () => a.tree(`.wgc[data-widget='${ID}']`)[0] ?? null;
+  const rows = () => a.tree(`.wgc[data-widget='${ID}'] .wgc-plugin-row`).map((node) => node.text ?? "");
+  const tabs = () => a.tree(`.wgc[data-widget='${ID}'] [role='tab']`);
+  // A shot of the card and the widget under it, cropped to them; the crop's path, else the shot's.
+  const shoot = (name) => {
+    const png = a.shot(name);
+    const [box, bar] = [card()?.rect, item()?.rect];
+    if (!box || !bar) return png;
+    const x = Math.min(box[0], bar[0]);
+    return crop(png, [x, box[1], Math.max(box[0] + box[2], bar[0] + bar[2]) - x, bar[1] + bar[3] - box[1]]) ?? png;
+  };
+  const t = Date.now();
+  await show(F.doc(t), (v) => v.line.includes("62% left"));
+  const named = await waitFor(() => (/^Claude 5H 62%$/.test(item()?.text ?? "") ? item() : null), 15_000, 300);
+  a.ctl("widgets", "card", ID);
+  const current = await waitFor(() => (rows().some((r) => r.startsWith("5-hour window62% left")) ? rows() : null), 10_000, 300);
+  // the sheet's parse errors, from a copy installed for that, then emptied so it can't outlast the plugin's own
+  const sheet = profile.sheet("widget");
+  const parsed = sheet ? a.ctl("css", "qa:widget", join(profile.data, "qa-widget.css")) : null;
+  writeFileSync(join(profile.root, "empty.css"), "");
+  a.ctl("css", "qa:widget", join(profile.root, "empty.css"));
+  const shots = [shoot("widget-card")];
+  profile.writeKv({ "omp-usage.mode": "all", "omp-usage.order": ["anthropic", "openai-codex"] });
+  const all = await waitFor(() => (tabs().length === 3 ? tabs() : null), 15_000, 300);
+  shots.push(shoot("widget-card-all"));
+  const codex = all?.find((tab) => tab.text === "Codex");
+  if (codex) a.ctl("click", Math.round(codex.rect[0] + codex.rect[2] / 2), Math.round(codex.rect[1] + codex.rect[3] / 2));
+  const alone = await waitFor(() => (rows().includes("Codex usage") ? rows() : null), 10_000, 300);
+  shots.push(shoot("widget-card-codex"));
+  profile.writeKv({ "omp-usage.mode": undefined, "omp-usage.order": undefined });
+  a.ctl("widgets", "card");
+  a.ctl("widgets", "set", "status");
+  const last = current?.at(-1) ?? "";
+  record(
+    "widget: names the lead window, its card draws the hover card's rows, its tabs show a provider each",
+    Boolean(
+      named &&
+        current?.[0] === "Claude usage" &&
+        // two hours out, give or take the minute the countdown rounds to
+        current.some((r) => /^resets in (2h|1h 59m) · /.test(r)) &&
+        last === "Current modelDetailsSettings" &&
+        parsed?.errors?.length === 0 &&
+        all?.map((tab) => tab.text).join(",") === "All,Claude,Codex" &&
+        alone &&
+        !alone.some((r) => r.startsWith("Claude"))
+    ),
+    [
+      `widget: ${named ? `"${named.text}"` : `never the lead window, it read "${item()?.text ?? "(not in the bar)"}"`}`,
+      `Current model card: ${JSON.stringify(current ?? rows())}`,
+      `sheet: ${sheet ? `${sheet.length} chars, errors ${JSON.stringify(parsed?.errors ?? parsed)}` : "never installed"}`,
+      `All providers tabs: ${JSON.stringify(all?.map((tab) => tab.text) ?? tabs().map((tab) => tab.text))}`,
+      `Codex's tab: ${JSON.stringify(alone ?? rows())}`,
+    ].join("\n"),
+    shots
+  );
+};
+
+// The panel's Widget tab in a real Tern: its tab shows the widget's settings, On puts the widget in the widget bar
+// (Tern's own `widgets` setting, which the plugin sets), Compact gives its card a row per window with its countdown,
+// Settings on that card opens the panel on its Widget tab, and Off takes the widget out again.
+scenarios.widget_settings = async () => {
+  const ID = "omp-usage/usage";
+  a.ctl("widgets", "set", "status");
+  const t = Date.now();
+  await show(F.doc(t), (v) => v.line.includes("62% left"));
+  const center = (node) => a.ctl("click", Math.round(node.rect[0] + node.rect[2] / 2), Math.round(node.rect[1] + node.rect[3] / 2));
+  const tabOf = (label) => a.tree(".tn-pane:not(.agent) .oup-tab").find((n) => n.text === label) ?? null;
+  const closePanel = () => {
+    if (!a.tree(".tn-pane:not(.agent).on").length) a.ctl("focus", "right");
+    if (a.tree(".tn-pane:not(.agent).on").length) a.ctl("close");
+    a.ctl("focus", "left");
+  };
+  a.ctl("plugins", "run", "plugin.omp-usage.panel");
+  const tab = await waitFor(() => tabOf("Widget"), 15_000, 300);
+  // the panel slides in: its tabs settle where they stay
+  await sleep(1500);
+  if (tab) center(tabOf("Widget"));
+  // the panel opened beside the omp pane; the window grows tall enough for the preview and the settings under it
+  a.ctl("size", 1400, 1600);
+  await sleep(1500);
+  const section = () => a.tree(".tn-pane:not(.agent) .oup-sec").find((n) => (n.text ?? "").startsWith("Widgeta window of your limits")) ?? null;
+  // Clicks the Widget section's first pill labeled `label`; whether there was one.
+  const press = (label) => {
+    const box = section()?.rect;
+    const pill = box && a.tree(".tn-pane:not(.agent) .oup-pill").find((n) => n.text === label && n.rect[1] >= box[1] && n.rect[1] < box[1] + box[3]);
+    if (!pill) return false;
+    a.ctl("click", Math.round(pill.rect[0] + pill.rect[2] / 2), Math.round(pill.rect[1] + pill.rect[3] / 2));
+    return true;
+  };
+  const ids = () => a.ctl("state").widgets?.ids ?? [];
+  const item = () => a.tree(`#widgetbar .wg[data-widget='${ID}']`)[0] ?? null;
+  const rows = () => a.tree(`.wgc[data-widget='${ID}'] .wgc-plugin-row`).map((node) => node.text ?? "");
+  const opened = await waitFor(() => section(), 10_000, 300);
+  const placed = opened && press("On") ? await waitFor(() => (ids().includes(ID) && item()?.text === "Claude 5H 62%" ? item() : null), 10_000, 300) : null;
+  const before = ids();
+  const stored = press("Compact") ? await waitFor(() => profile.readKv()["omp-usage.widget-card"] === "compact", 10_000, 300) : null;
+  // back on the Line tab, and closed: Settings on the widget's card opens it on the Widget tab
+  if (tabOf("Line")) center(tabOf("Line"));
+  const left = await waitFor(() => !section(), 5_000, 300);
+  closePanel();
+  // the next poll rebuilds the card
+  await sleep(2000);
+  a.ctl("widgets", "card", ID);
+  const compact = stored ? await waitFor(() => (rows().some((row) => /^5-hour window62% left · \d/.test(row)) ? rows() : null), 10_000, 300) : null;
+  const button = a.tree(`.wgc[data-widget='${ID}'] button`).find((n) => n.text === "Settings");
+  if (button) center(button);
+  const reopened = button ? await waitFor(() => section(), 10_000, 300) : null;
+  await sleep(1500);
+  // the preview draws the widget as the bar does: Compact's rows, and its text
+  const preview = a.tree(".tn-pane:not(.agent) .oup-wcard .oup-wc-row").map((n) => n.text ?? "");
+  const previewed = preview.some((row) => /^5-hour window62% left · \d/.test(row)) && a.tree(".tn-pane:not(.agent) .oup-wi")[0]?.text === "Claude 5H 62%";
+  // a low window keeps its warning color in the preview, its row's and the widget's
+  profile.writeCache(F.doc(Date.now(), { claude: F.claude(Date.now(), { r5: 0.2 }) }));
+  const warned = await waitFor(
+    () => a.tree(".tn-pane:not(.agent) .oup-wcard .oup-wc-row[data-wtone='warn']").length > 0 && a.tree(".tn-pane:not(.agent) .oup-wi[data-wtone='warn']").length > 0,
+    15_000,
+    500
+  );
+  const off = reopened && press("Off") ? await waitFor(() => !ids().includes(ID), 10_000, 300) : null;
+  closePanel();
+  a.ctl("size", 1400, 640);
+  profile.writeKv({ "omp-usage.widget-card": undefined, "omp-usage.panel-tab": undefined });
+  a.ctl("widgets", "set", "status");
+  record(
+    "widget settings: the panel's Widget tab puts the widget in the widget bar, Compact gives its card a row per window, Settings on that card opens the Widget tab and its preview, Off takes it out",
+    Boolean(placed && before.join(",") === `${ID},status` && compact && !compact.some((row) => row.startsWith("resets in")) && left && reopened && previewed && warned && off),
+    [
+      `panel: ${opened ? "its Widget tab" : tab ? "no Widget section on its Widget tab" : "no Widget tab"}`,
+      `On: ${placed ? `"${placed.text}" in the bar, ${JSON.stringify(before)}` : `not in the bar: ${JSON.stringify(before)}`}`,
+      `Compact card: ${JSON.stringify(compact ?? rows())}`,
+      `Settings on the card: ${reopened ? "the Widget tab" : button ? "no Widget tab" : "no Settings button on the card"}${left ? "" : " (the Line tab never showed)"}`,
+      `preview: ${previewed ? "as the bar draws it" : JSON.stringify({ rows: preview, widget: a.tree(".tn-pane:not(.agent) .oup-wi")[0]?.text ?? null })}${warned ? ", a low window in amber" : ", a low window not in amber"}`,
+      `Off: ${off ? "out of the bar" : JSON.stringify(ids())}`,
+    ].join("\n")
+  );
+};
+
 scenarios.light_dark = async () => {
   const t = Date.now();
   await show(F.doc(t), (v) => v.line.includes("62% left") && !v.dim);
@@ -728,6 +872,8 @@ const order = [
   "v1",
   "oversize",
   "widget",
+  "widget_card",
+  "widget_settings",
   "light_dark",
   "card_fill",
   "reduce_motion",

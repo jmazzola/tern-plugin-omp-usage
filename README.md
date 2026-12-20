@@ -43,14 +43,16 @@ looking while you work: above the composer, every time you glance down, without 
   show (a provider's logo, its name or both), whether shares say what's left or what's used, and whether it moves
 - [stays readable](docs/settings.md): the line sits on a strip of Liquid Glass (or a solid one, or none), so the
   chat scrolling under the composer only shows through it softened
-- [a hover card that fits](docs/settings.md): you set how many rows it can take, and past that, accounts sum up
-  instead of running off the screen. [Its background](docs/the-line.md#card-background) is Tern's popover color, a
-  deeper one, one tinted in the provider's color, Liquid Glass, or a color of your own
+- [a hover card that fits](docs/settings.md): you set how many rows it can take, and past that, providers and
+  accounts sum up instead of running off the screen. [Its background](docs/the-line.md#card-background) is Tern's
+  popover color, a deeper one, one tinted in the provider's color, Liquid Glass, or a color of your own
 - [quota details](docs/quota-details.md) (Alt+Shift+U): every account and window in full, in a view of its own
-- [a settings panel](docs/settings.md) (Ctrl+Alt+O) for all of the above, each provider's windows and colors, and
-  each account's plan (`Ultra`, `Pro 200`)
-- [the widget bar](docs/widget-bar-and-alerts.md#widget-bar): a gauge that stays quiet until a window in the focused
-  omp pane runs ahead of its pace, then warns (`Claude 1.4× pace`)
+- [a settings panel](docs/settings.md) (Ctrl+Alt+O), in four tabs, for all of the above, each provider's windows and
+  colors, and each account's plan (`Ultra`, `Pro 200`)
+- [the widget bar](docs/widget-bar-and-alerts.md#widget-bar): an omp Usage widget with the lead window of the
+  provider you're using (`Claude 5H 62%`) or the one with the least left, and a card of every window, in full or a
+  row each, a tab per provider (Tern 0.9.61 or later), set up in the panel; and a gauge that stays quiet until a
+  window in the focused omp pane runs ahead of its pace, then warns (`Claude 1.4× pace`)
 - [alerts](docs/widget-bar-and-alerts.md#alerts), if you turn them on: one toast when a window falls to 25%, 10% or
   0% left, and 3 days, 1 day and 2 hours before a saved reset expires
 - [CLIProxyAPI and CPA Usage Keeper](docs/quota-sources.md), if you use them: their accounts next to omp's own, and

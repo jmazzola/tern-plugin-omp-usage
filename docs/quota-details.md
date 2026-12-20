@@ -4,6 +4,8 @@ Every account and window in full, in a view of its own, with no row limit. Open 
 
 - Alt+Shift+U (rebind `plugin.omp-usage.details`)
 - the gauge in the widget bar, if you set it to open the quota details (see [Settings](settings.md))
+- **Details** on the omp Usage widget's card, in the widget bar, or a click on the widget if you set it to (see
+  [Setting it up](widget-bar-and-alerts.md#setting-it-up))
 - **Quota details** at the end of the settings panel's bottom bar
 - **omp Usage: Quota details** in the palette
 

@@ -35,7 +35,7 @@ function shot(name, box) {
 }
 const kvReset = () => {
   const patch = {};
-  for (const k of ["style", "place", "align", "line-align", "motion", "metric", "line-parts", "backdrop", "mode", "selected", "account", "pace", "card-rows", "order", "hidden", "account-order", "account-hidden", "plan-hidden", "colors", "usage-opens"]) patch[`omp-usage.${k}`] = undefined;
+  for (const k of ["style", "place", "align", "line-align", "motion", "metric", "line-parts", "backdrop", "mode", "selected", "account", "pace", "card-rows", "order", "hidden", "account-order", "account-hidden", "plan-hidden", "colors", "usage-opens", "panel-tab"]) patch[`omp-usage.${k}`] = undefined;
   profile.writeKv(patch);
 };
 const nums = (s) => [...String(s).matchAll(/(>99|<1|\d+)%/g)].map((m) => m[1]);
@@ -141,9 +141,31 @@ scenarios.panel = async () => {
   // the line stays drawn in the agent pane beside the focused panel (its composer folds, so it has no hover target)
   const sheet = profile.view().css;
   if (!sheet.includes(".tn-pane.agent")) problems.push("the line's sheet doesn't follow the agent pane while the panel has focus");
-  for (const word of ["Display", "Style", "Position", "On the line", "Shares", "Card height", "Line background", "Show pace", "Widget bar", "Alerts", "Updates"]) {
-    if (text && !text.includes(word)) problems.push(`panel has no "${word}"`);
+  // each tab's sections, the Line tab first (the one it opens on)
+  const tabs = [
+    ["Line", ["Display", "Style", "Position", "On the line", "Shares", "Card height", "Line background", "Show pace"]],
+    ["Providers", ["Top to bottom", "Colors"]],
+    ["Widget", ["In the widget bar", "Gauge"]],
+    ["Alerts & updates", ["Toast when a window runs low", "Check automatically"]],
+  ];
+  let seen = text;
+  for (const [tab, words] of tabs) {
+    if (tab !== "Line") {
+      const node = serve.tree(".tn-pane:not(.agent) .oup-tab").find((n) => n.text === tab);
+      if (!node) {
+        problems.push(`panel has no "${tab}" tab`);
+        continue;
+      }
+      serve.ctl("click", Math.round(node.rect[0] + node.rect[2] / 2), Math.round(node.rect[1] + node.rect[3] / 2));
+      seen = await waitFor(() => canvasText(new RegExp(words[0])), 6_000, 300);
+    }
+    for (const word of words) {
+      if (!seen || !seen.includes(word)) problems.push(`panel's ${tab} tab has no "${word}"`);
+    }
   }
+  const line = serve.tree(".tn-pane:not(.agent) .oup-tab").find((n) => n.text === "Line");
+  if (line) serve.ctl("click", Math.round(line.rect[0] + line.rect[2] / 2), Math.round(line.rect[1] + line.rect[3] / 2));
+  await waitFor(() => canvasText(/Card height/), 6_000, 300);
   const png = shot("panel-open", null);
   record("settings panel opens; the line stays drawn beside it", problems.length === 0, `${problems.join("; ") || "ok"}\n${(text ?? "").slice(0, 900)}`, [png]);
   await closeCanvas();

@@ -88,6 +88,9 @@ const steps = [
   { name: "show pace always", path: ["Show pace…", "Always"], kv: (kv) => kv["omp-usage.pace"] === "always" },
   { name: "line background solid", path: ["Line background…", "Solid"], kv: (kv) => kv["omp-usage.backdrop"] === "solid" },
   { name: "widget bar gauge: details", path: ["Widget bar gauge…", "Quota details"], kv: (kv) => kv["omp-usage.usage-opens"] === "details" },
+  { name: "omp Usage widget: shows all providers", path: ["omp Usage widget…", "Shows…", "All providers"], kv: (kv) => kv["omp-usage.widget-mode"] === "all" },
+  { name: "omp Usage widget: compact card", path: ["omp Usage widget…", "Card…", "Compact"], kv: (kv) => kv["omp-usage.widget-card"] === "compact" },
+  { name: "omp Usage widget: text without the provider", path: ["omp Usage widget…", "Its text…", "Provider"], kv: (kv) => kv["omp-usage.widget-parts"]?.provider === false },
   { name: "alerts on", path: ["Alerts…", "On"], kv: (kv) => kv["omp-usage.alerts"] === true },
   { name: "alerts off", path: ["Alerts…", "Off"], kv: (kv) => kv["omp-usage.alerts"] !== true },
 ];

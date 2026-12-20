@@ -7,7 +7,8 @@ To work on it, link a clone (see [From a clone](install.md#from-a-clone)).
 | `omp/extensions/usage-remaining.js` | The omp extension. Fetches omp's usage and the configured sources' quotas, sets the line as an extension status, and caches every model's and provider's line and details. `omp/package.json` names it, so `omp plugin link` loads the `omp/` folder as omp's plugin `omp-usage` |
 | `omp/extensions/usage-sources/` | The CLIProxyAPI and Keeper clients, the sources file, freshness, and the amounts and estimates |
 | `plugin.toml`, `bar.css` | The Tern plugin's manifest, and the style sheet for the Update omp Usage pill, the widget bar's gauge and omp's bar |
-| `window.luau` | The Tern plugin's entry point. Polls the focused omp pane, draws its line (and the other omp panes' in its tab, while they'd all show the same one), and registers the commands and the widget bar's segment (a gauge, with a warning while a window runs ahead of its pace) |
+| `window.luau` | The Tern plugin's entry point. Polls the focused omp pane, draws its line (and the other omp panes' in its tab, while they'd all show the same one), feeds the widget bar's omp Usage widget, and registers the commands and the widget bar's segment (a gauge, with a warning while a window runs ahead of its pace) |
+| `widget.luau` | The widget bar's omp Usage widget: the line's lead window (or its lowest), and a card Tern draws from the hover card's rows, in full or a row per window (headings, a meter per window, tabs per provider), with a sheet of its own for the providers' colors and logos. It builds only while the widget is in the bar, puts itself in the bar or takes itself out for the panel's Widget tab and the palette, and gives that tab what it previews |
 | `data.luau` | What the views draw from: the cache, the settings in `tern.kv`, the providers and their colors, and omp's composer as read from a pane |
 | `render.luau` | The line, its comets and its card, as CSS |
 | `icons.luau` | Providers' logos (LobeHub's lobe-icons, MIT), as data-URL SVGs in a provider's colors, for the line and the quota details' headings |
@@ -83,8 +84,9 @@ GitHub Actions runs the same tests on Node 22 on Ubuntu and Windows for every pu
 (`.github/workflows/ci.yml`). The Luau half's tests (below) need the Luau CLI, and the smoke matrix Tern itself, so CI
 doesn't run them yet.
 
-Tested with Tern 0.9.57 and omp 19.6.1 on Windows. Alerts toast at the `warning` level, which Tern's SDK gained on
-2026-12-12, the day after 0.9.53 shipped, so it needs 0.9.54 or later; older builds were not tried with it. The quota
+Tested with Tern 0.9.61 and omp 19.8.4 on Windows. Alerts toast at the `warning` level, which Tern's SDK gained on
+2026-12-12, the day after 0.9.53 shipped, so it needs 0.9.54 or later; older builds were not tried with it. The omp
+Usage widget's card needs 0.9.61, which gave widget cards headings, tabs and meters. The quota
 details with Keeper data were checked against a redacted Keeper quota-cache replay on Linux (Tern 0.9.18, omp 18.18.9),
 not against every CPA quota plugin or a live deployment.
 
@@ -94,7 +96,10 @@ They test the Luau half without Tern: parsing the extension's line, combining ac
 colors, pace and freshness; the line's model from fixture caches (fresh, old, stale, passed resets, reset times,
 first-version and compact caches, a cache too big or unreadable, Zai and Zai Coding Plan, remote and WSL panes, and
 each form omp 19.4's model chip takes); alert candidates and the alerts across two windows; the line, the widget
-segment and the hidden status facts as a window draws them, and the line over the other omp panes in the tab;
+segment and the hidden status facts as a window draws them, and the line over the other omp panes in the tab; the
+omp Usage widget (its lead window, its card's rows, tabs, row limits and buttons, in the bar or out of it, each of its
+settings, set from the panel and from the palette, and the panel's preview of it); the settings panel's tabs (each
+tab's sections, and the tab it opens on);
 Display (each style's line, shares left and used, the parts on the line, a stacked line's rows, the sheet that
 places each position and alignment, Motion Reduced, and settings from before it reading as they did); and a linked
 clone's Download Update.
@@ -114,7 +119,9 @@ window, a "world":
 - a `tern` stand-in: timers on a clock the test moves, a `tern.kv` several windows can share (optionally seeing each
   other's writes late), and a `tern.json` whose arrays carry the protected metatable Tern's do;
 - `os.time` on that clock;
-- a `cx` whose `docs:read` returns the cache the test sets, and whose panes, surfaces and hosts the test describes.
+- a `cx` whose `docs:read` returns the cache the test sets, whose panes, surfaces and hosts the test describes, and
+  whose `settings:get` and `settings:set` read and write the preferences the test sets (`w.prefs`, such as the widget
+  bar's widgets), and whose `pick` keeps each palette picker the plugin opens for the test to answer (`w.picks`).
 
 A test reaches a file's local functions through `expose`: they're added to its return value as `__test` when it
 loads, and the file itself doesn't change. `release = "v0.7.10"` loads the last release's reader from git, for what
@@ -130,7 +137,9 @@ string instead of raising it, so `run.mjs` checks for it.
 `tests/smoke/matrix.mjs` drives a headless Tern (`tern.com serve`, `tern.com ctl`) with a real omp in an agent pane
 and fixture caches. It checks freshness (fresh, 10 minutes, 30 minutes, back), reset times across cache age, passed
 resets, Show pace, card height, a combined pool with a stale seat, Zai and Zai Coding Plan, a first-version and an
-oversize cache, the widget segment, light and dark, each Card background, Motion Reduced, a short pane, Display (each
+oversize cache, the widget segment, the omp Usage widget (its text, its card's rows, its sheet parsing, All providers'
+tabs) and the panel's Widget tab (On and Off in the widget bar, a Compact card, its preview), light and dark, each Card
+background, Motion Reduced, a short pane, Display (each
 style, shares used, and each position and alignment with a block right above the composer: the sheet parses, the
 block ends clear of the line, and the line sits at the composer's left, middle or right), a model switch, the usage
 status in unfocused panes and the line over an unfocused pane's folded composer, alerts with two windows open, and a
@@ -155,9 +164,9 @@ pane are judged by eye.
 They write only to `OUT_DIR`:
 
 - Tern runs with its config, local data, home and fixtures there, and loads a snapshot of the plugin as a fixture,
-  with update checks off. The snapshot's `render.luau` gets a marked scaffold that writes each sheet it installs to
-  the plugin's data folder: a pseudo-element's text isn't in `ctl tree`, so that's how the matrix reads the line and
-  the card.
+  with update checks off. The snapshot's `render.luau` and `widget.luau` get a marked scaffold that writes each sheet
+  they install to the plugin's data folder: a pseudo-element's text isn't in `ctl tree`, so that's how the matrix
+  reads the line and the card, and checks the widget's sheet parses.
 - omp runs through a wrapper with a home of its own there, so no extension writes the cache the plugin reads, or
   yours. Its only extension is the overlay's, which sets a usage-shaped status the test controls.
 - The updater checks use temp repositories, and a fake `omp`, built with the .NET Framework's `csc.exe` (part of

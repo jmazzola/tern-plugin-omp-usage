@@ -177,6 +177,47 @@ local USAGE_OPENS: { { id: string, label: string, detail: string } } = {
 	{ id = "details", label = "Quota details", detail = "every account and window in full" },
 }
 local USAGE_OPENS_DEFAULT = "panel"
+-- The widget bar's omp Usage widget (widget.luau), set in the panel's Widget section: what it shows (`line`: what the
+-- line does, else a Show of its own), which window it names (the line's lead, or the one with the least left), what
+-- its text says of that window, whether its card is the hover card's rows in full or a row per window, whether that
+-- card has a tab per provider, and what a click on it does (`card`: Tern shows the card). Each list's first unless
+-- set; the text's parts and the tabs on unless switched off.
+local WIDGET = {
+	KV_MODE = "omp-usage.widget-mode",
+	MODES = {
+		{ id = "line", label = "Same as the line", detail = "the line's Show, whatever it is" },
+		{ id = "current", label = "Current model", detail = "the provider of the omp pane you're in" },
+		{ id = "all", label = "All providers", detail = "every provider with limits" },
+		{ id = "selected", label = "Selected providers", detail = "the ones switched on under Providers" },
+	},
+	KV_LEAD = "omp-usage.widget-lead",
+	LEADS = {
+		{ id = "lead", label = "Lead window", detail = "the first window that hasn't reset, of the provider you're using" },
+		{ id = "lowest", label = "Lowest window", detail = "whichever window it shows has the least left" },
+	},
+	KV_PARTS = "omp-usage.widget-parts",
+	PARTS = {
+		{ id = "provider", label = "Provider", detail = "Claude" },
+		{ id = "window", label = "Window", detail = "5H, 7D, FABLE 7D" },
+		{ id = "share", label = "Share", detail = "62%" },
+	},
+	KV_CARD = "omp-usage.widget-card",
+	CARDS = {
+		{ id = "full", label = "Full", detail = "the hover card's rows: each window's reset, pace and saved resets under its bar" },
+		{ id = "compact", label = "Compact", detail = "a row per window: its share and countdown over its bar" },
+	},
+	KV_TABS = "omp-usage.widget-tabs",
+	TABS = {
+		{ id = "on", label = "On", detail = "a tab per provider, while two to five fit across the card" },
+		{ id = "off", label = "Off", detail = "every provider on one card" },
+	},
+	KV_CLICK = "omp-usage.widget-click",
+	CLICKS = {
+		{ id = "card", label = "Its card", detail = "as resting the pointer on it does; its buttons open the details and the settings" },
+		{ id = "panel", label = "Settings panel", detail = "every setting" },
+		{ id = "details", label = "Quota details", detail = "every account and window in full" },
+	},
+}
 -- How the line looks (render.luau's `line_of`), set in the panel's Display section: which of its parts show (by
 -- part id, those switched from their default), whether a share is what's left of a window or what's gone (the
 -- card and the quota details say it the same way), the style its windows are drawn in, and where it sits. A part's
@@ -382,6 +423,12 @@ export type Settings = {
 	place: string,
 	align: string,
 	motion: string,
+	widget_mode: string,
+	widget_lead: string,
+	widget_parts: { [string]: boolean },
+	widget_card: string,
+	widget_tabs: boolean,
+	widget_click: string,
 }
 
 -- The cache file as last read (decoded or not: each text is decoded once), the last parse that decoded, the
@@ -1468,11 +1515,21 @@ local function load_settings(): Settings
 		place = choice_in(PLACES, store.get(KV_PLACE)),
 		align = "left",
 		motion = choice_in(MOTIONS, store.get(KV_MOTION)),
+		widget_mode = choice_in(WIDGET.MODES, store.get(WIDGET.KV_MODE)),
+		widget_lead = choice_in(WIDGET.LEADS, store.get(WIDGET.KV_LEAD)),
+		widget_parts = {},
+		widget_card = choice_in(WIDGET.CARDS, store.get(WIDGET.KV_CARD)),
+		widget_tabs = store.get(WIDGET.KV_TABS) ~= false,
+		widget_click = choice_in(WIDGET.CLICKS, store.get(WIDGET.KV_CLICK)),
 	}
 	local parts = store.get(KV_PARTS)
 	for _, part in PARTS do
 		local stored = if type(parts) == "table" then parts[part.id] else nil
 		settings.parts[part.id] = if type(stored) == "boolean" then stored else part.default
+	end
+	local widget_parts = store.get(WIDGET.KV_PARTS)
+	for _, part in WIDGET.PARTS do
+		settings.widget_parts[part.id] = not (type(widget_parts) == "table" and widget_parts[part.id] == false)
 	end
 	local mode = store.get(KV_MODE)
 	if mode == "all" or mode == "selected" then
@@ -2898,6 +2955,7 @@ return {
 	CARD_FILL = CARD_FILL,
 	KV_USAGE_OPENS = KV_USAGE_OPENS,
 	USAGE_OPENS = USAGE_OPENS,
+	WIDGET = WIDGET,
 	KV_PARTS = KV_PARTS,
 	PARTS = PARTS,
 	KV_METRIC = KV_METRIC,
@@ -2935,6 +2993,7 @@ return {
 	is_fable = is_fable,
 	resets_for = resets_for,
 	pct_text = pct_text,
+	left_of = left_of,
 	share_text = share_text,
 	pace = pace,
 	pace_text = pace_text,

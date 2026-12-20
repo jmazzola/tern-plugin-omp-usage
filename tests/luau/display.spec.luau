@@ -1679,4 +1679,67 @@ describe("Display, provider logos", function()
 	end)
 end)
 
+describe("the card, with more providers than fit", function()
+	-- Claude and Codex, then four providers more, each with a 5-hour window at 50% and a weekly one at 8% left
+	local function six(now: number): any
+		local doc = two_providers(now)
+		for _, id in { "kimi-code", "google-gemini-cli", "minimax-code", "synthetic" } do
+			doc.providers[id] = F.provider(id, id, {
+				F.win({ label = "5h", key = "5h", ms = 5 * F.H, r = 0.5, at = now + 2 * F.H, provider = id }),
+				F.win({ label = "7d", key = "7d", ms = 7 * F.D, r = 0.08, at = now + 3 * F.D, provider = id }),
+			}, now)
+		end
+		return doc
+	end
+	-- Each row's text and what it is: a provider's heading in full (`full`), summed up on one row (`sum`), or the
+	-- providers' last row (`fold`).
+	local function shown(rows: { any }): { full: { string }, sum: { string }, fold: string? }
+		local out = { full = {}, sum = {}, fold = nil :: string? }
+		for _, row in rows do
+			local text = plain(row.text)
+			if row.sum then
+				table.insert(out.sum, text)
+			elseif row.heading and row.a then
+				table.insert(out.full, text)
+			elseif string.match(text, "^%+%d+ more providers? · ") then
+				out.fold = text
+			end
+		end
+		return out
+	end
+
+	it("keeps the first providers in full and sums up the others a row each, then folds the last of those", function()
+		local _, data, render = setup(ALL, six(NOW))
+		local _, model, settings = drawn(data, render, nil)
+		eq(#model.groups, 6, "six providers")
+		local function label(g: number): string
+			return model.groups[g].label
+		end
+		local rows = render.card(model, "hint", settings.card_rows)
+		local seen = shown(rows)
+		ok(#rows <= settings.card_rows, string.format("Card height %d: %d rows", settings.card_rows, #rows))
+		ok(#seen.full >= 1 and seen.full[1] == label(1), "the first in full: " .. table.concat(seen.full, ", "))
+		eq(#seen.full + #seen.sum, 6, "every provider, in full or on a row")
+		eq(seen.sum[#seen.sum], label(6) .. " · 5H 50% · 7D 8%", "the last on one row, its windows' shares")
+		local row = rows[#rows - 1]
+		eq({ row.sum, row.color }, { 6, "var(--oc-win-bad)" }, "in the tone of its lowest window")
+		eq(seen.fold, nil, "nothing folded")
+		rows = render.card(model, "hint", 6)
+		seen = shown(rows)
+		eq(#rows, 6, "a card of six rows")
+		eq({ #seen.full, #seen.sum }, { 0, 3 }, "three providers on a row each, none in full")
+		eq(seen.fold, "+3 more providers · lowest " .. label(4) .. " 7D 8%", "the last three on the row before the hint")
+		eq(render.card(model, "", 6, "details")[2].text, label(1), "the quota details keep every provider in full")
+	end)
+
+	it("keeps a provider alone on the card in full, however tall", function()
+		local _, data, render = setup({ ["omp-usage.mode"] = "selected", ["omp-usage.selected"] = { "kimi-code" } }, six(NOW))
+		local _, model = drawn(data, render, nil)
+		eq(#model.groups, 1, "one provider")
+		local rows = render.card(model, "hint", 3)
+		eq(#shown(rows).sum, 0, "not summed up")
+		ok(#rows > 3, "taller than the limit")
+	end)
+end)
+
 return true -- run.mjs checks it: the Luau CLI's `require` returns a file's compile error instead of raising it

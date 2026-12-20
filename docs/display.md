@@ -1,8 +1,8 @@
 # Display
 
-**Display** in the panel changes how the line looks and where it sits (from the palette: **Line style…**, **Line
-position…**, **Line alignment…**, **What the line shows…**, **Shares…** and **Motion…** under **omp Usage:
-Settings…**). Until you pick something there, the line is drawn as it always was.
+**Display**, on the panel's **Line** tab, changes how the line looks and where it sits (from the palette: **Line
+style…**, **Line position…**, **Line alignment…**, **What the line shows…**, **Shares…** and **Motion…** under **omp
+Usage: Settings…**). Until you pick something there, the line is drawn as it always was.
 
 ## Style
 

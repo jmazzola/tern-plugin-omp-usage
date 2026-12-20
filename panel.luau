@@ -1,11 +1,13 @@
 --!strict
--- omp Usage's settings panel (`omp Usage: Settings panel`, Ctrl+Alt+O, or Settings in the quota details).
+-- omp Usage's settings panel (`omp Usage: Settings panel`, Ctrl+Alt+O, or Settings in the quota details), in tabs:
+-- Line, Providers, Widget, and Alerts & updates.
 local data = require("./data")
 local render = require("./render")
 local pickers = require("./pickers")
 local update = require("./update")
 local detail_view = require("./details")
 local alerts = require("./alerts")
+local widget = require("./widget")
 
 type Cache = data.Cache
 type Dock = data.Dock
@@ -27,6 +29,7 @@ local KV_PACE = data.KV_PACE
 local PACES = data.PACES
 local KV_USAGE_OPENS = data.KV_USAGE_OPENS
 local USAGE_OPENS = data.USAGE_OPENS
+local SETUP = data.WIDGET
 local PARTS = data.PARTS
 local KV_METRIC = data.KV_METRIC
 local METRICS = data.METRICS
@@ -119,14 +122,36 @@ local flush_panel: (cx: WindowCx) -> ()
 -- previews changes. Its clicks arrive as `canvas_action` events. Tern keeps canvases across reloads, so a
 -- reload takes over the one it finds.
 local PANEL_TITLE = "omp Usage settings"
-local PANEL_ABOUT = "Settings for the omp Usage line by omp's composer: how it looks and where it sits, what it shows, "
-	.. "the providers' order, their windows and their colors. Each button changes one setting at once and runs nothing else."
+local PANEL_ABOUT = "Settings for the omp Usage line by omp's composer, in four tabs: Line (how it looks and where it sits, "
+	.. "and what it shows), Providers (their order, their windows and their colors), Widget (the omp Usage widget and "
+	.. "the gauge in Tern's widget bar), and Alerts & updates. Each button changes one setting at once and runs nothing else."
 local PANEL_SHEET = "panel"
 local PANEL_ROLE = "omp-usage.panel"
 local DOCK_ROLE = "omp-usage.panel-dock"
 local PANEL = "[data-role='" .. PANEL_ROLE .. "']"
 local PANEL_DOCK = "[data-role='" .. DOCK_ROLE .. "']"
 local ui = tern.ui
+-- The panel's tabs, each a few of its sections (see `panel_parts`), and the one it shows: the last one picked, kept
+-- in `tern.kv` so a reload opens it again; Line until then.
+local KV_TAB = "omp-usage.panel-tab"
+local TABS: { { id: string, label: string } } = {
+	{ id = "line", label = "Line" },
+	{ id = "providers", label = "Providers" },
+	{ id = "widget", label = "Widget" },
+	{ id = "alerts", label = "Alerts & updates" },
+}
+-- `id` if it is a tab's.
+local function tab_of(id: any): string?
+	if type(id) == "string" then
+		for _, tab in TABS do
+			if tab.id == id then
+				return id
+			end
+		end
+	end
+	return nil
+end
+local panel_tab: string = tab_of(store.get(KV_TAB)) or "line"
 
 local PANEL_CSS = fill(
 	[==[
@@ -156,6 +181,71 @@ $P button {
 	background: none;
 	box-shadow: none;
 	transform: none;
+}
+/* the tabs over the sections, as Tern draws a segmented control (the one shown on a raised plate), on a bar that
+   stays at the top of the pane as the panel scrolls; a tab with something waiting (an update) has a dot */
+$P .oup-tabbar {
+	position: sticky;
+	top: 0;
+	z-index: 3;
+	display: flex;
+	/* up into the panel's padding and Tern's 6px over it, so it sits where it sticks and doesn't move as the panel
+	   starts to scroll */
+	margin: -26px -22px 0;
+	padding: 20px 22px 12px;
+	background-color: var(--bg-3);
+	box-shadow: 0 1px 0 var(--l1);
+}
+/* what scrolls under it fades out under its hairline */
+$P .oup-tabbar::after {
+	content: "";
+	position: absolute;
+	left: 0;
+	right: 0;
+	top: calc(100% + 1px);
+	height: 14px;
+	background: linear-gradient(var(--bg-3), transparent);
+	pointer-events: none;
+}
+$P .oup-tabs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 2px;
+	padding: 2px;
+	border-radius: 9px;
+	background-color: var(--l1);
+	box-shadow: 0 0 0 1px var(--l1);
+}
+$P .oup-tab {
+	height: 24px;
+	padding: 0 12px;
+	border-radius: 7px;
+	font: 500 12.5px/24px var(--sans);
+	white-space: nowrap;
+	color: var(--t3);
+	cursor: pointer;
+	transition:
+		color 0.14s var(--ease),
+		background-color 0.14s var(--ease),
+		box-shadow 0.14s var(--ease);
+}
+$P .oup-tab:hover {
+	color: var(--t1);
+}
+$P .oup-tab[data-on] {
+	color: var(--t1);
+	background-color: var(--sel-bg, var(--bg-5));
+	box-shadow: var(--sel-shadow, 0 0 0 1px var(--l1));
+}
+$P .oup-tab[data-dot]::after {
+	content: "";
+	flex: none;
+	align-self: center;
+	width: 6px;
+	height: 6px;
+	margin-left: 6px;
+	border-radius: 3px;
+	background-color: var(--accent);
 }
 $P .oup-sec {
 	display: flex;
@@ -903,6 +993,259 @@ $P .oup-pill[aria-disabled] {
 	opacity: 0.55;
 	cursor: default;
 }
+/* the Widget tab: its settings as a form (a column of labels, each setting's choices and its note under them) beside
+   the widget as Tern draws it, or over it where the pane is too narrow for both */
+$P .oup-wlay {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	gap: 20px 24px;
+}
+$P .oup-form {
+	flex: 1 1 320px;
+	min-width: 0;
+	display: grid;
+	grid-template-columns: 92px minmax(0, 1fr);
+	column-gap: 14px;
+	row-gap: 12px;
+	align-items: start;
+}
+$P .oup-flabel {
+	padding-top: 5px;
+	font: 400 11.5px/14px var(--sans);
+	color: var(--t3);
+}
+$P .oup-fbody {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-width: 0;
+}
+$P .oup-fsep {
+	grid-column: 1 / -1;
+	height: 1px;
+	background-color: var(--l1);
+}
+/* the widget's preview: its card open over the widget bar, as a hover opens it, drawn as Tern draws them (a 296px
+   card of glass, 12px rows, a section from each heading on, a 4px meter under a window's share; the widget's icon,
+   its ring or bar, and its text), on a stage as the line's preview has */
+$P .oup-wstage {
+	flex: none;
+	display: flex;
+	flex-direction: column;
+	width: 328px;
+	overflow: hidden;
+	border-radius: 12px;
+	background-color: var(--bg-1, var(--code-bg));
+	background-image: radial-gradient(120% 160% at 0% 0%, rgb(from var(--accent) r g b / 10%), transparent 62%);
+	box-shadow: 0 0 0 1px var(--l2), inset 0 1px 0 var(--glass-hi);
+}
+$P .oup-wcard {
+	display: flex;
+	flex-direction: column;
+	width: 296px;
+	margin: 16px 16px 0;
+	border-radius: 14px;
+	background-color: var(--pop-fill, transparent);
+	backdrop-filter: var(--pop-filter, none);
+	box-shadow:
+		0 0 0 1px var(--l2),
+		0 16px 36px -16px rgba(0, 0, 0, 0.6);
+	font: 400 12px/22px var(--sans);
+	color: var(--t2);
+}
+$P .oup-wc-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: 34px;
+	padding: 0 12px;
+	box-shadow: inset 0 -1px 0 var(--l1);
+	font: 600 13px/16px var(--sans);
+	color: var(--t1);
+}
+$P .oup-wc-head .sf-icon {
+	flex: none;
+	color: var(--t3);
+}
+$P .oup-wc-sec {
+	display: flex;
+	flex-direction: column;
+	padding: 9px 12px 8px;
+}
+$P .oup-wc-sec + .oup-wc-sec {
+	box-shadow: inset 0 1px 0 var(--l1);
+}
+$P .oup-wc-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	column-gap: 8px;
+	min-height: 22px;
+}
+$P .oup-wc-row > .wgc-plugin-v {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+$P .oup-wc-k {
+	flex: none;
+	white-space: nowrap;
+	color: var(--t2);
+}
+$P .oup-wc-row > .oup-wc-v {
+	text-align: right;
+	color: var(--t1);
+}
+/* a row's tone, as Tern tints the text (and the meter) of a row in its card (`data-tone` is Tern's own: a view node
+   gets it from its `tone` prop alone, which would tint the whole row) */
+$P .oup-wc-row[data-wtone='muted'] > .wgc-plugin-v {
+	color: var(--t4);
+}
+$P .oup-wc-row[data-wtone='warn'] > .wgc-plugin-v {
+	color: var(--warn-ink, var(--warn));
+}
+$P .oup-wc-row[data-wtone='error'] > .wgc-plugin-v {
+	color: var(--bad-ink, var(--bad));
+}
+$P .oup-wc-sh {
+	min-height: 16px;
+	margin-bottom: 4px;
+	line-height: 16px;
+}
+$P .oup-wc-sh > .wgc-plugin-v {
+	font-weight: 600;
+	color: var(--t2);
+}
+$P .oup-wc-meta {
+	flex: none;
+	color: var(--t3);
+}
+$P .oup-wc-meter {
+	flex: 0 0 100%;
+	height: 4px;
+	margin: 4px 0 6px;
+	overflow: hidden;
+	border-radius: 2px;
+	background-color: var(--l2);
+}
+$P .oup-wc-fill {
+	height: 100%;
+	border-radius: 2px;
+	background-color: var(--t2);
+	background-image: var(--wgc-fill, none);
+}
+$P .oup-wc-row[data-wtone='warn'] .oup-wc-fill {
+	background-color: var(--warn);
+	background-image: none;
+}
+$P .oup-wc-row[data-wtone='error'] .oup-wc-fill {
+	background-color: var(--bad);
+	background-image: none;
+}
+$P .oup-wc-acts {
+	display: flex;
+	gap: 14px;
+	margin-left: auto;
+}
+$P .oup-wc-act {
+	font-weight: 500;
+	color: var(--t2);
+}
+$P .oup-wc-tabs {
+	flex: 0 0 100%;
+	display: flex;
+	height: 24px;
+	border-radius: 7px;
+	background-color: var(--l1);
+	box-shadow: 0 0 0 1px var(--l1);
+}
+$P .oup-wc-tab {
+	flex: 1 1 0;
+	min-width: 0;
+	overflow: hidden;
+	border-radius: 6px;
+	text-align: center;
+	white-space: nowrap;
+	font: 500 12px/24px var(--sans);
+	color: var(--t3);
+}
+$P .oup-wc-tab[data-on] {
+	color: var(--t1);
+	background-color: var(--sel-bg, var(--bg-5));
+	box-shadow: var(--sel-shadow, 0 0 0 1px var(--l2));
+}
+$P .oup-wbar {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	height: 27px;
+	margin-top: 1px;
+	padding: 0 10px;
+	background-color: var(--bg-2);
+	box-shadow: inset 0 1px 0 var(--l1);
+}
+/* the widget at rest, as Tern draws a plugin's: its icon and text in its tone (quiet without one), its ring's arc or
+   bar's fill always in Tern's plain fill (a plugin's widget can't tint those) */
+$P .oup-wi {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	height: 20px;
+	white-space: nowrap;
+	font: 400 12px/16px var(--sans);
+	color: var(--t3);
+	--oup-wi-arc: var(--t2);
+}
+$P .oup-wi .sf-icon {
+	flex: none;
+}
+$P .oup-wi .sf-icon,
+$P .oup-wi .sf-icon .ico {
+	width: 12px;
+	height: 12px;
+}
+$P .oup-wi[data-wtone='warn'] {
+	color: var(--warn-ink, var(--warn));
+}
+$P .oup-wi[data-wtone='error'] {
+	color: var(--bad-ink, var(--bad));
+}
+/* the ring: its track, and its arc (`build.widget_preview` sets how far it goes), cut to a 1.6px band */
+$P .oup-wi-ring {
+	flex: none;
+	width: 13px;
+	height: 13px;
+	border-radius: 50%;
+	background-color: var(--l2);
+	mask-image: radial-gradient(circle, transparent 4.8px, #000 5.2px);
+}
+$P .oup-wi-bar {
+	flex: none;
+	width: 40px;
+	height: 5px;
+	overflow: hidden;
+	border-radius: 999px;
+	background-color: var(--fill-3, var(--l2));
+}
+$P .oup-wi-fill {
+	display: block;
+	height: 100%;
+	border-radius: 999px;
+	background-color: var(--oup-wi-arc);
+}
+$P .oup-wbar-note {
+	margin-left: auto;
+	font: 400 11px/14px var(--sans);
+	color: var(--t3);
+}
+/* out of the widget bar: shown as it would be, faded */
+$P .oup-wstage[data-off] .oup-wcard,
+$P .oup-wstage[data-off] .oup-wi {
+	opacity: 0.5;
+}
 /* a setting whose note sits on a line of its own, under its pills (the card's height limit under the Preview, the
    line background, Show pace, the widget bar, alerts), and the warning while the card outgrows the limit */
 $P .oup-limit {
@@ -1064,8 +1407,8 @@ function build.most_rows(settings: Settings, providers: { Provider }, cache: Cac
 	local most = 0
 	local memo_for, memo_rows = card_memo()
 	-- the card's rows with every account in full, after counting the state toward `most`: as many, up to the
-	-- limit; past it, the card sums accounts up, which only leaves it over the limit if summing up all of them
-	-- does. Also how many rows each account in full takes (see `card_runs`).
+	-- limit; past it, the card sums accounts and providers up, which only leaves it over the limit if summing up all
+	-- of them does. Also how many rows each account in full takes (see `card_runs`).
 	local function measure(model: Model): (number, { [string]: number })
 		if #model.groups == 0 and #model.others == 0 then
 			return 0, {}
@@ -1110,8 +1453,39 @@ end
 -- window that doesn't fit wraps onto the line that is cut off here as it is there; the panel is seldom as wide
 -- as the composer, so the line can end a window sooner or later. The stage is as tall as the card can get with
 -- the usage last fetched (`most_rows`), so a click that changes the card leaves the rest of the panel, and the
--- pointer over it, where they were. Under it, the card's height limit, and a warning while the card outgrows it.
-function build.preview(settings: Settings, preview: Model, rules: { string }, hint: string, providers: { Provider }, cache: Cache?): Node
+-- pointer over it, where they were. Under it, a warning while the card outgrows its height limit, and with
+-- `controls` (the Line tab), the settings of the card and what is behind the line: its height limit, the line's and
+-- the card's backgrounds, and pace.
+function build.preview(settings: Settings, preview: Model, rules: { string }, hint: string, providers: { Provider }, cache: Cache?, controls: boolean): Node
+	local below: { Node } = {}
+	if controls then
+		below = build.preview_controls(settings)
+	end
+	-- the stage's padding, the card (its rows and padding), the gap and the line's box: see `.oup-stage`, CARD_CSS
+	-- (the line as a pane with room draws it: the preview has no narrow copy to switch to)
+	local line = line_of(preview, settings, true)
+	local stacked = settings.place == "stack"
+	local line_box = if stacked then line_height(line) + 2 else 15
+	local most = build.most_rows(settings, providers, cache, hint)
+	if most > 0 then
+		table.insert(rules, string.format("%s .oup-stage {\n\tmin-height: %dpx;\n}", PANEL, 28 + most * CARD_ROW + 14 + 8 + line_box))
+	end
+	if #preview.groups == 0 and #preview.others == 0 then
+		local children: { Node } = {
+			ui.el("div", { class = "oup-stage" }, {
+				ui.el("div", { class = "oup-empty", text = "Nothing to show. Focus an omp pane, or show a window under Providers." }),
+			}),
+		}
+		for _, node in below do
+			table.insert(children, node)
+		end
+		return section("preview", "Preview", "what the composer shows, its card open as on a hover", children)
+	end
+	return build.preview_stage(settings, preview, rules, hint, line, stacked, line_box, below)
+end
+
+-- The Line tab's rows under the preview: the card's height limit, the line's and the card's backgrounds, and pace.
+function build.preview_controls(settings: Settings): { Node }
 	local limit = settings.card_rows
 	local pills: { Node } = {}
 	for _, rows in CARD_ROWS do
@@ -1207,26 +1581,13 @@ function build.preview(settings: Settings, preview: Model, rules: { string }, hi
 		ui.el("div", { class = "oup-pills", attrs = { role = "group", ["aria-label"] = "Which windows say their pace" } }, pace_pills),
 		ui.el("span", { class = "oup-note", text = pace_note }),
 	})
-	-- the stage's padding, the card (its rows and padding), the gap and the line's box: see `.oup-stage`, CARD_CSS
-	-- (the line as a pane with room draws it: the preview has no narrow copy to switch to)
-	local line = line_of(preview, settings, true)
-	local stacked = settings.place == "stack"
-	local line_box = if stacked then line_height(line) + 2 else 15
-	local most = build.most_rows(settings, providers, cache, hint)
-	if most > 0 then
-		table.insert(rules, string.format("%s .oup-stage {\n\tmin-height: %dpx;\n}", PANEL, 28 + most * CARD_ROW + 14 + 8 + line_box))
-	end
-	if #preview.groups == 0 and #preview.others == 0 then
-		return section("preview", "Preview", "what the composer shows, its card open as on a hover", {
-			ui.el("div", { class = "oup-stage" }, {
-				ui.el("div", { class = "oup-empty", text = "Nothing to show. Focus an omp pane, or show a window below." }),
-			}),
-			height,
-			backdrop,
-			fill,
-			pace,
-		})
-	end
+	return { height, backdrop, fill, pace }
+end
+
+-- The preview's stage, drawn from `line` (`line_box` px tall, `stacked` or not), the card over it, then a warning
+-- while the card outgrows its height limit, then `below`.
+function build.preview_stage(settings: Settings, preview: Model, rules: { string }, hint: string, line: render.Line, stacked: boolean, line_box: number, below: { Node }): Node
+	local limit = settings.card_rows
 	table.insert(rules, palette_css(preview, settings, PANEL .. " .oup-stage"))
 	-- the line's background, as wide as the line and its 6px at each end, or the stage where that is narrower; at
 	-- the side Display's Align puts the line, as on the composer
@@ -1303,24 +1664,27 @@ function build.preview(settings: Settings, preview: Model, rules: { string }, hi
 			ui.el("div", { class = "oup-host" }),
 			ui.el("div", { class = "oup-line", text = line.text }),
 		}),
-		height,
 	}
+	-- the card's height limit first, then the warning that it outgrows it, then the rest
+	if below[1] then
+		table.insert(children, below[1])
+	end
 	if #rows > limit then
 		table.insert(
 			children,
 			ui.el("div", {
 				class = "oup-over",
 				text = string.format(
-					"This card takes %d rows, more than %d: a picked account and the providers without accounts don't fold. A short pane cuts its top off; raise the limit, or show less.",
+					"This card takes %d rows, more than %d: a picked account, or a provider alone on the card, doesn't fold. A short pane cuts its top off; raise the limit, or show less.",
 					#rows,
 					limit
 				),
 			})
 		)
 	end
-	table.insert(children, backdrop)
-	table.insert(children, fill)
-	table.insert(children, pace)
+	for i = 2, #below do
+		table.insert(children, below[i])
+	end
 	return section("preview", "Preview", "what the composer shows, its card open as on a hover", children)
 end
 
@@ -1890,28 +2254,178 @@ function build.alerts(): Node
 	})
 end
 
--- What a click on the widget bar's gauge opens (see data.luau's USAGE_OPENS), and what the gauge shows.
-function build.widget_bar(settings: Settings): Node
+-- `text` as a sentence: its first letter up, a period after it.
+local function sentence(text: string): string
+	return string.upper(string.sub(text, 1, 1)) .. string.sub(text, 2) .. "."
+end
+
+-- One pill per choice of `list`, the one `current` names on, each sending `<act>=<id>`; and that one's detail.
+function build.choices(list: { { id: string, label: string, detail: string } }, current: string, act: string): ({ Node }, string)
 	local pills: { Node } = {}
-	local note = ""
-	for _, choice in USAGE_OPENS do
-		local on = choice.id == settings.usage_opens
+	local detail = ""
+	for _, choice in list do
+		local on = choice.id == current
 		if on then
-			note = choice.label .. ": " .. choice.detail .. "."
+			detail = choice.detail
 		end
 		table.insert(pills, ui.el("button", {
 			class = "oup-pill",
 			text = choice.label,
-			actions = { click = "usage-opens=" .. choice.id },
+			actions = { click = act .. "=" .. choice.id },
 			attrs = { ["data-on"] = if on then true else nil, ["aria-pressed"] = if on then "true" else "false" },
 		}))
 	end
-	return section("widget-bar", "Widget bar", "its Plugin segments widget (palette › Edit widgets…) shows a gauge, and a warning like Claude 1.4× pace while a window in the focused omp pane runs ahead. It never warns while Show pace is off", {
-		ui.el("div", { class = "oup-urow oup-limit" }, {
-			ui.el("span", { class = "oup-ulabel", text = "A click opens" }),
-			ui.el("div", { class = "oup-pills", attrs = { role = "group", ["aria-label"] = "What a click on the widget bar segment opens" } }, pills),
-			ui.el("span", { class = "oup-note", text = note }),
+	return pills, detail
+end
+
+-- A setting in a form (`.oup-form`): its label, then its pills (a group read out as `aria`), its note under them.
+function build.field(form: { Node }, label: string, aria: string, pills: { Node }, note: string?)
+	local body: { Node } = { ui.el("div", { class = "oup-pills", attrs = { role = "group", ["aria-label"] = aria } }, pills) }
+	if note then
+		table.insert(body, ui.el("span", { class = "oup-note", text = note }))
+	end
+	table.insert(form, ui.el("span", { class = "oup-flabel", text = label }))
+	table.insert(form, ui.el("div", { class = "oup-fbody" }, body))
+end
+
+-- The widget as Tern draws it, from `view` (widget.luau's `preview`): its card open over the widget bar, as a hover
+-- opens it, with Tern's sections (one from each heading on), rows, tabs and meters, and the widget in the bar under it
+-- in `style`, its ring or bar as full as its share; faded, and saying so, while it isn't in the bar. The rows keep
+-- the ids and classes widget.luau's rules paint (logos, swatches, meters in a provider's colors).
+function build.widget_preview(view: WidgetView, style: string, placed: boolean, rules: { string }): Node
+	local card = PANEL .. " .oup-wcard"
+	local sections: { Node } = {}
+	local rows: { Node } = {}
+	local function close()
+		if #rows > 0 then
+			table.insert(sections, ui.el("div", { class = "oup-wc-sec" }, rows))
+			rows = {}
+		end
+	end
+	for _, row in view.card or {} do
+		local id = row.id or ""
+		local attrs = { ["data-row"] = id, ["data-wtone"] = row.tone }
+		if row.tabs then
+			local tabs: { Node } = {}
+			for _, action in row.actions or {} do
+				table.insert(tabs, ui.el("span", { class = "oup-wc-tab", text = action.label, attrs = { ["data-on"] = if action.selected then true else nil } }))
+			end
+			table.insert(rows, ui.el("div", { class = "oup-wc-tabs" }, tabs))
+		elseif row.heading then
+			close()
+			local parts: { Node } = { ui.el("span", { class = "wgc-plugin-v", text = row.text or "" }) }
+			if row.label then
+				table.insert(parts, ui.el("span", { class = "oup-wc-meta wgc-plugin-meta", text = row.label }))
+			end
+			table.insert(rows, ui.el("div", { class = "wgc-plugin-row oup-wc-row oup-wc-sh", attrs = attrs }, parts))
+		else
+			local parts: { Node } = {}
+			if row.label then
+				table.insert(parts, ui.el("span", { class = "oup-wc-k", text = row.label }))
+				table.insert(parts, ui.el("span", { class = "wgc-plugin-v oup-wc-v", text = row.text or "" }))
+			else
+				table.insert(parts, ui.el("span", { class = "wgc-plugin-v", text = row.text or "" }))
+			end
+			if row.actions then
+				local acts: { Node } = {}
+				for _, action in row.actions do
+					table.insert(acts, ui.el("span", { class = "oup-wc-act", text = action.label }))
+				end
+				table.insert(parts, ui.el("span", { class = "oup-wc-acts" }, acts))
+			end
+			if row.meter then
+				table.insert(parts, ui.el("div", { class = "oup-wc-meter" }, { ui.el("div", { class = "oup-wc-fill" }) }))
+				table.insert(rules, string.format("%s .wgc-plugin-row[data-row='%s'] .oup-wc-fill {\n\twidth: %.1f%%;\n}", card, id, math.clamp(row.meter :: number, 0, 1) * 100))
+			end
+			table.insert(rows, ui.el("div", { class = "wgc-plugin-row oup-wc-row", attrs = attrs }, parts))
+		end
+	end
+	close()
+	local children: { Node } = {
+		ui.el("div", { class = "oup-wc-head" }, {
+			ui.node("icon", { name = "gauge" }),
+			ui.el("span", { text = "omp Usage" }),
 		}),
+	}
+	for _, node in sections do
+		table.insert(children, node)
+	end
+	-- the widget in the bar: its icon, its ring or bar (empty without a share), its text
+	local item: { Node } = { ui.node("icon", { name = "gauge" }) }
+	local share = if view.value then math.clamp(view.value :: number, 0, 1) else 0
+	if style == "ring" then
+		table.insert(item, ui.el("span", { class = "oup-wi-ring" }))
+		table.insert(rules, string.format("%s .oup-wi-ring {\n\tbackground-image: conic-gradient(rgb(from var(--oup-wi-arc) r g b) %.1fdeg, transparent 0deg);\n}", PANEL, share * 360))
+	elseif style == "bar" then
+		table.insert(item, ui.el("span", { class = "oup-wi-bar" }, { ui.el("span", { class = "oup-wi-fill" }) }))
+		table.insert(rules, string.format("%s .oup-wi-fill {\n\twidth: %.1f%%;\n}", PANEL, share * 100))
+	end
+	if view.text ~= "" then
+		table.insert(item, ui.el("span", { class = "oup-wi-text", text = view.text }))
+	end
+	local bar: { Node } = { ui.el("span", { class = "oup-wi", attrs = { ["data-style"] = style, ["data-wtone"] = view.tone } }, item) }
+	if not placed then
+		table.insert(bar, ui.el("span", { class = "oup-wbar-note", text = "Not in the widget bar" }))
+	end
+	return ui.el("div", { class = "oup-wstage", attrs = { ["data-off"] = if placed then nil else true } }, {
+		ui.el("div", { class = "oup-wcard" }, children),
+		ui.el("div", { class = "oup-wbar" }, bar),
+	})
+end
+
+-- The widget bar's omp Usage widget (widget.luau, data.luau's WIDGET): its settings as a form, beside the widget as
+-- they draw it (`view` from widget.luau's `preview`, in the widget bar's `style`): whether it is in the bar, what it
+-- shows, which window it names and what its text says of it, its card and tabs, and what a click on it does.
+function build.widget(settings: Settings, placed: boolean, view: WidgetView, style: string, rules: { string }): Node
+	local form: { Node } = {}
+	local function rule()
+		table.insert(form, ui.el("div", { class = "oup-fsep" }))
+	end
+	local places = build.choices({
+		{ id = "on", label = "On", detail = "" },
+		{ id = "off", label = "Off", detail = "" },
+	}, if placed then "on" else "off", "widget-place")
+	build.field(form, "In the widget bar", "Whether the omp Usage widget is in the widget bar", places, if placed
+		then "Its ring, bar or text, and its place: the bar's editor (palette › Edit widgets…)."
+		else "On puts it beside the Plugin segments.")
+	rule()
+	local shows, shown = build.choices(SETUP.MODES, settings.widget_mode, "widget-mode")
+	build.field(form, "Shows", "What the omp Usage widget shows", shows, sentence(shown))
+	local names, named = build.choices(SETUP.LEADS, settings.widget_lead, "widget-lead")
+	build.field(form, "Names", "Which window the omp Usage widget names", names, sentence(named))
+	local parts: { Node } = {}
+	for _, part in SETUP.PARTS do
+		local on = settings.widget_parts[part.id]
+		table.insert(parts, ui.el("button", {
+			class = "oup-pill",
+			text = part.label,
+			actions = { click = "widget-part=" .. part.id },
+			attrs = { ["data-on"] = if on then true else nil, ["aria-pressed"] = if on then "true" else "false", title = part.detail },
+		}))
+	end
+	build.field(form, "Its text", "What the omp Usage widget's text says", parts, nil)
+	rule()
+	build.field(form, "Card", "How the omp Usage widget's card lists the windows", (build.choices(SETUP.CARDS, settings.widget_card, "widget-card")), nil)
+	local tabs, tabbed = build.choices(SETUP.TABS, if settings.widget_tabs then "on" else "off", "widget-tabs")
+	build.field(form, "Tabs", "Whether the omp Usage widget's card has a tab per provider", tabs, if settings.widget_tabs then sentence(tabbed) else nil)
+	rule()
+	local clicks, clicked = build.choices(SETUP.CLICKS, settings.widget_click, "widget-click")
+	build.field(form, "A click", "What a click on the omp Usage widget does", clicks, sentence(clicked))
+	return section("widget", "Widget", "a window of your limits in Tern's widget bar, and a card of every window", {
+		ui.el("div", { class = "oup-wlay" }, {
+			ui.el("div", { class = "oup-form" }, form),
+			build.widget_preview(view, style, placed, rules),
+		}),
+	})
+end
+
+-- What a click on the widget bar's gauge opens (see data.luau's USAGE_OPENS), and what the gauge shows.
+function build.widget_bar(settings: Settings): Node
+	local pills, detail = build.choices(USAGE_OPENS, settings.usage_opens, "usage-opens")
+	local form: { Node } = {}
+	build.field(form, "A click opens", "What a click on the widget bar's gauge opens", pills, sentence(detail))
+	return section("widget-bar", "Gauge", "in the widget bar's Plugin segments (palette › Edit widgets…): a warning like Claude 1.4× pace while a window runs ahead, unless Show pace is Off", {
+		ui.el("div", { class = "oup-form" }, form),
 	})
 end
 
@@ -1953,6 +2467,29 @@ function build.updates(): Node
 	})
 end
 
+-- The tabs over the sections (see TABS), `current` pressed; Alerts & updates with a dot while an update waits.
+function build.tabs(current: string): Node
+	local tabs: { Node } = {}
+	for _, tab in TABS do
+		local on = tab.id == current
+		table.insert(tabs, ui.el("button", {
+			key = "tab-" .. tab.id,
+			class = "oup-tab",
+			text = tab.label,
+			actions = { click = "tab=" .. tab.id },
+			attrs = {
+				role = "tab",
+				["data-on"] = if on then true else nil,
+				["aria-selected"] = if on then "true" else "false",
+				["data-dot"] = if tab.id == "alerts" and update.pending() then true else nil,
+			},
+		}))
+	end
+	return ui.el("div", { key = "tabs", class = "oup-tabbar" }, {
+		ui.el("div", { class = "oup-tabs", attrs = { role = "tablist", ["aria-label"] = "omp Usage settings" } }, tabs),
+	})
+end
+
 local function panel_dock(keys: string?): Node
 	local children: { Node } = {
 		ui.node("icon", { name = "check" }),
@@ -1984,13 +2521,37 @@ end
 
 -- What the panel shows now: the settings, the providers in order, the line it previews (the last pane's, drawn
 -- with these settings), the cache it came from and the shortcut; `sig` changes whenever any of it does.
-type PanelState = { settings: Settings, providers: { Provider }, preview: Model, cache: Cache?, keys: string?, sig: string }
+-- `tab`: the tab shown; `placed`: whether the omp Usage widget is in the widget bar; on the Widget tab, the model the
+-- widget follows (`widget_model`), the style the bar draws it in (`widget_style`) and whether an omp pane fed that
+-- model (`widget_followed`).
+type PanelState = {
+	tab: string,
+	settings: Settings,
+	providers: { Provider },
+	preview: Model,
+	cache: Cache?,
+	keys: string?,
+	placed: boolean,
+	widget_model: Model?,
+	widget_style: string,
+	widget_followed: boolean,
+	sig: string,
+}
 
 local function panel_state(cx: WindowCx, settings: Settings, cache: Cache?): PanelState
 	local providers = ordered(offered_providers(cache), settings.order)
-	local preview = build_model(settings, last_dock() or NO_DOCK, cache)
+	local dock = last_dock() or NO_DOCK
+	local preview = build_model(settings, dock, cache)
 	local keys = shortcut(cx)
+	local placed = widget.placed(cx)
+	local widget_model: Model? = nil
+	local widget_style = "ring"
+	if panel_tab == "widget" then
+		widget_model = widget.model_for(settings, dock, cache, preview)
+		widget_style = widget.style(cx)
+	end
 	local parts: { string } = {
+		panel_tab,
 		settings.mode,
 		table.concat(settings.selected, ","),
 		table.concat(settings.order, ","),
@@ -2005,6 +2566,14 @@ local function panel_state(cx: WindowCx, settings: Settings, cache: Cache?): Pan
 		tostring(alerts.enabled()),
 		settings.metric,
 		display_key(settings),
+		settings.widget_mode,
+		settings.widget_lead,
+		tostring(settings.widget_parts.provider) .. tostring(settings.widget_parts.window) .. tostring(settings.widget_parts.share),
+		settings.widget_card,
+		tostring(settings.widget_tabs),
+		settings.widget_click,
+		tostring(placed),
+		if widget_model then (widget_model :: Model).signature .. "\n" .. widget_style .. "\n" .. tostring(dock.seen) else "\0",
 		update.interval().id,
 		(function(): string
 			local title, sub = update_status()
@@ -2032,7 +2601,19 @@ local function panel_state(cx: WindowCx, settings: Settings, cache: Cache?): Pan
 	end
 	table.insert(parts, if moving then moving.kind .. ":" .. moving.id .. ":" .. (moving.name or "") else "")
 	table.insert(parts, preview.signature)
-	return { settings = settings, providers = providers, preview = preview, cache = cache, keys = keys, sig = table.concat(parts, "\n") }
+	return {
+		tab = panel_tab,
+		settings = settings,
+		providers = providers,
+		preview = preview,
+		cache = cache,
+		keys = keys,
+		placed = placed,
+		widget_model = widget_model,
+		widget_style = widget_style,
+		widget_followed = dock.seen,
+		sig = table.concat(parts, "\n"),
+	}
 end
 
 -- The panel's view, its bottom bar and its sheet.
@@ -2058,17 +2639,28 @@ local function panel_parts(state: PanelState): (Node, Node, string)
 	if longest_account > 0 then
 		table.insert(rules, string.format("%s .oup-arow > .oup-aname {\n\tflex-basis: %spx;\n}", PANEL, tostring(math.min(172, math.ceil(longest_account * 6.9 + 12)))))
 	end
-	local view = ui.el("div", { role = PANEL_ROLE }, {
-		build.preview(state.settings, state.preview, rules, settings_hint(state.keys), state.providers, state.cache),
-		build.display(state.settings),
-		build.show(state.settings, state.providers),
-		build.providers(state.settings, state.providers),
-		build.colors(state.settings, state.providers, rules),
-		build.widget_bar(state.settings),
-		build.alerts(),
-		build.updates(),
-	})
-	return view, panel_dock(state.keys), table.concat(rules, "\n")
+	-- the tab's sections: the line's (its preview with the card's and the line's settings under it), the providers'
+	-- (under the same preview, so a change shows at once), the widget bar's, and the rest
+	local sections: { Node } = { build.tabs(state.tab) }
+	local hint = settings_hint(state.keys)
+	if state.tab == "line" then
+		table.insert(sections, build.preview(state.settings, state.preview, rules, hint, state.providers, state.cache, true))
+		table.insert(sections, build.display(state.settings))
+		table.insert(sections, build.show(state.settings, state.providers))
+	elseif state.tab == "providers" then
+		table.insert(sections, build.preview(state.settings, state.preview, rules, hint, state.providers, state.cache, false))
+		table.insert(sections, build.providers(state.settings, state.providers))
+		table.insert(sections, build.colors(state.settings, state.providers, rules))
+	elseif state.tab == "widget" then
+		local view, css = widget.preview(state.widget_model or state.preview, state.settings, PANEL .. " .oup-wcard", state.widget_style, state.widget_followed)
+		table.insert(rules, css)
+		table.insert(sections, build.widget(state.settings, state.placed, view, state.widget_style, rules))
+		table.insert(sections, build.widget_bar(state.settings))
+	else
+		table.insert(sections, build.alerts())
+		table.insert(sections, build.updates())
+	end
+	return ui.el("div", { role = PANEL_ROLE }, sections), panel_dock(state.keys), table.concat(rules, "\n")
 end
 
 local panel_sig: string? = nil
@@ -2113,7 +2705,8 @@ sync_panel = function(cx: WindowCx, force: boolean, settings: Settings?, cache: 
 			later.canvas:set(pane :: number, { view = view, dock = dock })
 		end)
 		if not ok then
-			panel_pane = nil -- closed meanwhile
+			-- The next poll draws it again (`pane_closed` forgets a panel closed meanwhile): a drawing scheduled as it
+			-- opens, by the focus it takes, can run before Tern has made its pane a canvas.
 			panel_sig = nil
 		end
 	end
@@ -2180,13 +2773,23 @@ local function find_panel(cx: WindowCx): number?
 	return nil
 end
 
-local function open_panel(cx: WindowCx)
+-- Opens the panel, or shows the one open, on tab `tab` (a tab's id: the Widget tab from the widget's card), else on
+-- the tab it showed last; a new one, on the tab last picked in any window.
+local function open_panel(cx: WindowCx, tab: string?)
+	local picked = tab_of(tab)
+	if picked and picked ~= panel_tab then
+		panel_tab = picked :: string
+		store.set(KV_TAB, panel_tab)
+	end
 	local pane = find_panel(cx)
 	if pane then
 		panel_pane = pane
 		sync_panel(cx, true)
 		cx.layout:focus(pane :: number)
 		return
+	end
+	if picked == nil then
+		panel_tab = tab_of(store.get(KV_TAB)) or panel_tab
 	end
 	local state = panel_state(cx, load_settings(), read_cache(now_ms()))
 	local view, dock, css = panel_parts(state)
@@ -2311,6 +2914,43 @@ tern.on("canvas_action", function(ev: CanvasAction, cx: WindowCx): boolean
 			return false
 		end
 		store.set(KV_USAGE_OPENS, value)
+	elseif act == "tab" then
+		local picked = tab_of(value)
+		if picked == nil then
+			return false
+		end
+		panel_tab = picked :: string
+		store.set(KV_TAB, panel_tab)
+	elseif act == "widget-place" then
+		if value ~= "on" and value ~= "off" then
+			return false
+		end
+		local ok, err = widget.place(cx, value == "on")
+		if not ok then
+			cx:toast("error", "The widget bar didn't change", err)
+		end
+	elseif act == "widget-part" then
+		if not pickers.toggle_widget_part(value) then
+			return false
+		end
+	elseif act == "widget-mode" or act == "widget-lead" or act == "widget-card" or act == "widget-tabs" or act == "widget-click" then
+		local lists: { [string]: { list: { any }, key: string } } = {
+			["widget-mode"] = { list = SETUP.MODES, key = SETUP.KV_MODE },
+			["widget-lead"] = { list = SETUP.LEADS, key = SETUP.KV_LEAD },
+			["widget-card"] = { list = SETUP.CARDS, key = SETUP.KV_CARD },
+			["widget-tabs"] = { list = SETUP.TABS, key = SETUP.KV_TABS },
+			["widget-click"] = { list = SETUP.CLICKS, key = SETUP.KV_CLICK },
+		}
+		local list, key = lists[act].list, lists[act].key
+		local known = false
+		for _, choice in list do
+			known = known or choice.id == value
+		end
+		if not known then
+			return false
+		end
+		-- the tabs are stored as a switch
+		store.set(key, if act == "widget-tabs" then value == "on" else value)
 	elseif act == "pace" then
 		local known = false
 		for _, choice in PACES do

@@ -40,7 +40,7 @@ after the plugin's folder moved:
 
 <img src="images/toast-extension-updated.png" alt="The toast omp Usage updated its omp extension, Restart omp sessions to use it" width="549">
 
-The panel's Updates section says where things stand:
+The panel's Updates section, on its **Alerts & updates** tab, says where things stand:
 
 | It says | Meaning |
 | --- | --- |

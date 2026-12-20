@@ -54,10 +54,12 @@ of two panes, Tern's agents tray open under the line, Reader's opening screen), 
 composer by just as much as it lacks, so its title and first rows always show.
 
 The card can take up to the number of rows you set in the panel (26 by default). Past that, accounts sum up to a row
-each, and then the last few fold into one (`+4 more accounts · lowest 7D 5%`). With several providers or accounts,
-each gets a heading in the title's color, and a bar in its provider's colors down the card's edge beside its rows
-(there's a picture under [Settings](settings.md)). A window whose reset has passed says so: `reset 1:41 AM · waiting
-for new numbers`.
+each, and then the last few fold into one (`+4 more accounts · lowest 7D 5%`). Beside other providers, a provider
+without accounts counts as one: past the ones in full, it sums up to a row too (`Gemini · 5H 74% · 7D 66%`), and the
+last of those fold into `+3 more providers · lowest Qwen 7D 5%`. With several providers or accounts, each gets a
+heading in the title's color, and a bar in its provider's colors down the card's edge beside its rows (there's a
+picture under [Settings](settings.md)). A window whose reset has passed says so: `reset 1:41 AM · waiting for new
+numbers`.
 
 Each account's heading carries its plan as a gold pill (the title does, when the card shows a single account),
 whenever its provider says which plan it's on. omp reports it for Claude (since omp 19), Codex, Z.ai, Kiro, Gemini
@@ -70,7 +72,7 @@ Where Keeper has an estimate, the tokens and API-equivalent value left go under 
 <img src="images/hover-summary.png" alt="Quota hover summary over the usage line: Codex@dashboard usage with a gold Pro 200 pill, the weekly window at 71% left, under its bar a tokens icon with 633.03M and a dollar icon with $533.09, then the reset time, one saved reset and a last row naming the details and settings shortcuts" width="312">
 
 Clicking the line does nothing - it's drawn over omp's composer, and Tern doesn't give plugins clicks there. Use the
-shortcuts, or the gauge in the widget bar.
+shortcuts, or the [omp Usage widget](widget-bar-and-alerts.md#the-omp-usage-widget) or the gauge in the widget bar.
 
 ## Card background
 

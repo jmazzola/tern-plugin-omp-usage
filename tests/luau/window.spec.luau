@@ -53,6 +53,7 @@ local function agent_window(opts: any?): any
 	local o = opts or {}
 	local w = H.world({ now = NOW, kv = H.kv_store(o.kv) })
 	w.tern.runtime.os = "ios" -- keeps the updater's git timers off
+	w.prefs = o.prefs
 	w.panes = o.panes or { { pane = 1, kind = "agent", tab = 1, cwd = "C:\\work", title = "omp" } }
 	w.focused = o.focused or 1
 	w.surfaces = o.surfaces or { [1] = dock_tree(o.chip or "Opus 5.5", o.facts or {}) }
@@ -138,6 +139,682 @@ describe("the widget bar's segment", function()
 		w.kv.set("omp-usage.usage-opens", "details")
 		w:advance(2000)
 		eq(widget(w).command, "plugin.omp-usage.details", "the quota details")
+	end)
+end)
+
+describe("the widget bar's omp Usage widget", function()
+	local PLACED = { widgets = { { id = "cwd" }, { id = "omp-usage/usage", style = "ring" } } }
+	local ALL = { ["omp-usage.mode"] = "all", ["omp-usage.order"] = { "anthropic", "openai-codex" } }
+
+	-- What the widget draws for the focused pane (nil: nothing).
+	local function usage(w: any): any
+		local spec = w.widgets.usage
+		return if spec then spec.render({ pane = 1, kind = "agent", program = "omp", busy = false, title = "omp" }) else nil
+	end
+	local function row_labeled(rows: { any }, label: string): any
+		for _, row in rows do
+			if row.label == label then
+				return row
+			end
+		end
+		return nil
+	end
+	local function heading_with(rows: { any }, text: string): boolean
+		for _, row in rows do
+			if row.heading and row.text == text then
+				return true
+			end
+		end
+		return false
+	end
+	local function selected_of(actions: { any }): string?
+		for _, action in actions do
+			if action.selected then
+				return action.label
+			end
+		end
+		return nil
+	end
+	-- A click on one of the card's buttons, as Tern delivers it: whether a handler took it.
+	local function click(w: any, row: string, act: string): boolean
+		for _, handler in w.handlers.widget_action or {} do
+			if handler({ widget = "usage", row = row, act = act }, w.cx) then
+				return true
+			end
+		end
+		return false
+	end
+	local function has(s: string?, part: string): boolean
+		return s ~= nil and string.find(s :: string, part, 1, true) ~= nil
+	end
+	-- Claude and Codex, for All providers.
+	local function two_providers(now: number): any
+		local codex = {
+			F.win({ label = "5h", key = "5h", ms = 5 * F.H, r = 0.91, at = now + 3 * F.H, provider = "openai-codex" }),
+			F.win({ label = "7d", key = "7d", ms = 7 * F.D, r = 0.58, at = now + 5 * F.D, provider = "openai-codex" }),
+		}
+		return F.doc(now, { extra_providers = { ["openai-codex"] = F.provider("openai-codex", "Codex", codex, now) } })
+	end
+
+	it("names the line's lead window and draws the hover card's rows as Tern's card rows", function()
+		local w = agent_window({ prefs = PLACED })
+		w:write_cache(F.doc(NOW))
+		w:advance(2000)
+		local view = usage(w)
+		eq({ view.text, view.value, view.tone }, { "Claude 5H 62%", 0.62, nil }, "the lead window, filled to its share")
+		local rows = view.card
+		eq({ rows[1].heading, rows[1].text }, { true, "Claude usage" }, "the title heads a provider alone on the card")
+		local five = row_labeled(rows, "5-hour window")
+		eq({ five.text, five.meter, five.tone }, { "62% left", 0.62, nil }, "a window: its share over its meter")
+		T.matches(rows[3].text, "^resets in 2h · ", "what the hover card says under it")
+		eq(rows[3].tone, "muted", "quiet, as there")
+		local last = rows[#rows]
+		eq({ last.id, last.text, last.actions[1].id, last.actions[2].id }, { "open", "Current model", "details", "settings" }, "the last row")
+		for _, row in rows do
+			ok(not has(row.text, "settings") and not has(row.text, "palette"), "no hint row: the buttons say it")
+		end
+		local sheet = w.sheets.widget
+		ok(has(sheet, ".wgc[data-widget='omp-usage/usage'] {\n\t--ou-g1-a: light-dark("), "Claude's colors on the card")
+		ok(has(sheet, "[data-id='r1'] .wgc-plugin-v::before {\n\tcontent: \"\";"), "its logo before the title")
+		ok(has(sheet, "[data-id='r2'] {\n\t--wgc-fill: linear-gradient(90deg, rgb(from var(--ou-g1-a) r g b), rgb(from var(--ou-g1-b) r g b));"), "a meter in Claude's colors")
+		local saved: string? = nil
+		for _, row in rows do
+			if string.match(row.text or "", "^saved reset · in 10d") then
+				saved = row.id
+			end
+		end
+		ok(saved ~= nil, "the saved reset's row")
+		ok(has(sheet, "[data-id='" .. tostring(saved) .. "'] .wgc-plugin-v {\n\tcolor: rgb(from var(--ou-g1-a) r g b);"), "in Claude's color, as the hover card has it")
+	end)
+
+	it("turns amber and red with its window, and says a used share as the line does", function()
+		local w = agent_window({ prefs = PLACED })
+		w:write_cache(F.doc(NOW, { claude = F.claude(NOW, { r5 = 0.2 }) }))
+		w:advance(2000)
+		eq({ usage(w).text, usage(w).tone }, { "Claude 5H 20%", "warn" }, "25% left or less")
+		eq(row_labeled(usage(w).card, "5-hour window").tone, "warn", "the window's row: Tern tints its meter")
+		ok(not has(w.sheets.widget, "[data-id='r2'] {"), "no provider colors over Tern's tint")
+		w:write_cache(F.doc(w.epoch_ms, { claude = F.claude(w.epoch_ms, { r5 = 0.08 }) }))
+		w:advance(2000)
+		eq({ usage(w).text, usage(w).tone }, { "Claude 5H 8%", "error" }, "10% left or less")
+		w.kv.set("omp-usage.metric", "used")
+		w:advance(2000)
+		eq({ usage(w).text, usage(w).value, usage(w).tone }, { "Claude 5H 92%", 0.92, "error" }, "Shares: Used, toned by what's left")
+		eq(row_labeled(usage(w).card, "5-hour window").text, "92% used", "the card says it the same")
+	end)
+
+	it("shows one provider at a time in tabs, while the line shows two to five", function()
+		local w = agent_window({ prefs = PLACED, kv = ALL })
+		w:write_cache(two_providers(NOW))
+		w:advance(2000)
+		local view = usage(w)
+		eq(view.text, "Claude 5H 62%", "the focused agent's provider leads")
+		local tabs = view.card[1]
+		eq({ tabs.id, tabs.tabs, #tabs.actions, selected_of(tabs.actions) }, { "tab", true, 3, "All" }, "All, then each provider")
+		eq({ tabs.actions[2].label, tabs.actions[3].label }, { "Claude", "Codex" }, "in the line's order")
+		ok(heading_with(view.card, "Claude") and heading_with(view.card, "Codex"), "All: a heading each")
+		ok(click(w, "tab", tabs.actions[3].id), "the tab's click is taken")
+		view = usage(w)
+		eq(selected_of(view.card[1].actions), "Codex", "the tab shows")
+		eq({ view.card[2].heading, view.card[2].text }, { true, "Codex usage" }, "Codex alone, titled")
+		ok(not heading_with(view.card, "Claude"), "without Claude")
+		eq(view.text, "Claude 5H 62%", "the widget still names the lead window")
+		w:advance(2000)
+		eq(selected_of(usage(w).card[1].actions), "Codex", "kept across polls")
+		ok(click(w, "tab", "all"), "All")
+		eq(selected_of(usage(w).card[1].actions), "All", "every provider again")
+		ok(click(w, "tab", tabs.actions[3].id), "Codex again")
+		w.kv.set("omp-usage.mode", "current")
+		w:advance(2000)
+		ok(not usage(w).card[1].tabs, "one provider: no tabs")
+		w.kv.set("omp-usage.mode", "all")
+		w:advance(2000)
+		eq(selected_of(usage(w).card[1].actions), "All", "back on All once the tab's provider had gone")
+	end)
+
+	it("shows tabs only while their names fit across the card", function()
+		local function provider(id: string, label: string): any
+			return F.provider(id, label, {
+				F.win({ label = "5h", key = "5h", ms = 5 * F.H, r = 0.5, at = NOW + 2 * F.H, provider = id }),
+				F.win({ label = "7d", key = "7d", ms = 7 * F.D, r = 0.5, at = NOW + 3 * F.D, provider = id }),
+			}, NOW)
+		end
+		local doc = two_providers(NOW)
+		doc.providers["kimi-code"] = provider("kimi-code", "Kimi")
+		doc.providers["google-gemini-cli"] = provider("google-gemini-cli", "Gemini")
+		local w = agent_window({ prefs = PLACED, kv = ALL })
+		w:write_cache(doc)
+		w:advance(2000)
+		local tabs = usage(w).card[1]
+		eq({ tabs.tabs, #tabs.actions }, { true, 5 }, "All and four short names")
+		doc.providers["google-antigravity"] = provider("google-antigravity", "Antigravity")
+		w:write_cache(doc)
+		w:advance(2000)
+		local rows = usage(w).card
+		ok(not rows[1].tabs, "five, one of them long: past the card's width")
+		ok(heading_with(rows, "Antigravity") or #rows >= 30, "every provider on the card instead")
+	end)
+
+	it("opens the quota details and the settings panel from its last row", function()
+		local w = agent_window({ prefs = PLACED })
+		w:write_cache(F.doc(NOW))
+		w:advance(2000)
+		local opened: { string } = {}
+		w.cx.canvas.open = function(_self: any, spec: any): (number?, string?)
+			table.insert(opened, spec.title)
+			return nil, "no canvases in the Luau tests"
+		end
+		ok(click(w, "open", "details"), "Details")
+		ok(click(w, "open", "settings"), "Settings")
+		eq(opened, { "omp Usage details", "omp Usage settings" }, "what each opened")
+	end)
+
+	it("builds nothing while it isn't in the widget bar, and draws within a poll once it is", function()
+		local w = agent_window({ prefs = { widgets = { { id = "cwd" } } } })
+		w:write_cache(F.doc(NOW))
+		w:advance(2000)
+		ok(usage(w) == nil and w.sheets.widget == nil, "out of the bar: no view, no sheet")
+		T.matches(line_text(w), "62%% left", "the line draws as ever")
+		w.prefs = PLACED
+		w:advance(1000)
+		eq(usage(w).text, "Claude 5H 62%", "placed")
+	end)
+
+	it("keeps its card to Card height, and to the 32 rows Tern keeps", function()
+		local windows: { any } = {}
+		local names: { string } = {}
+		for i = 1, 12 do
+			local name = "team" .. i
+			table.insert(names, name)
+			table.insert(windows, F.win({ label = name .. " 5h", key = "5h", ms = 5 * F.H, r = 0.75, at = NOW + F.H, account = name }))
+			table.insert(windows, F.win({ label = name .. " 7d", key = "7d", ms = 7 * F.D, r = 0.75, at = NOW + F.D, account = name }))
+		end
+		local doc = F.doc(NOW, { claude = windows, resets = {} })
+		doc.providers.anthropic.accounts = H.json.array(names)
+		local w = agent_window({ prefs = PLACED, kv = { ["omp-usage.card-rows"] = 50 } })
+		w:write_cache(doc)
+		w:advance(2000)
+		local rows = usage(w).card
+		ok(#rows <= 32, string.format("Card height 50: %d rows", #rows))
+		eq(rows[#rows].id, "open", "the last row kept")
+		w.kv.set("omp-usage.card-rows", 16)
+		w:advance(2000)
+		rows = usage(w).card
+		ok(#rows <= 17, string.format("Card height 16: %d rows", #rows))
+		local summed = 0
+		for _, row in rows do
+			if row.label and string.match(row.label, "^team%d+$") or string.match(row.text or "", "more account") then
+				summed += 1
+			end
+		end
+		ok(summed > 0, "accounts sum up as in the hover card")
+	end)
+
+	it("sums up the providers past what fits, and ends with its last row however many the line shows", function()
+		local doc = two_providers(NOW)
+		for _, id in { "kimi-code", "google-gemini-cli", "google-antigravity", "minimax-code", "opencode-go", "alibaba-token-plan", "synthetic" } do
+			doc.providers[id] = F.provider(id, id, {
+				F.win({ label = "5h", key = "5h", ms = 5 * F.H, r = 0.5, at = NOW + 2 * F.H, provider = id }),
+				F.win({ label = "7d", key = "7d", ms = 7 * F.D, r = 0.5, at = NOW + 3 * F.D, provider = id }),
+			}, NOW)
+		end
+		local w = agent_window({ prefs = PLACED, kv = { ["omp-usage.mode"] = "all", ["omp-usage.card-rows"] = 50 } })
+		w:write_cache(doc)
+		w:advance(2000)
+		local rows = usage(w).card
+		ok(#rows <= 32, string.format("nine providers: %d rows", #rows))
+		eq(rows[#rows].id, "open", "its last row kept")
+		local headings, summed = 0, 0
+		for _, row in rows do
+			if row.heading then
+				headings += 1
+				if row.label == "5H 50% · 7D 50%" then
+					summed += 1
+				end
+			end
+			ok(row.text ~= "More in the quota details", "none left for the details")
+		end
+		eq(headings, 9, "a heading for every provider")
+		ok(summed >= 1, "the last ones summed up on theirs, their windows at its right")
+	end)
+
+	it("says an estimate's units in words", function()
+		local doc = F.doc(NOW)
+		local details = H.json.array({
+			{ text = "2.15M tokens left", kind = "tokens-estimate", valueText = "2.15M tokens", window = "5h" },
+			{ text = "USD 32.71 left", kind = "cost-estimate", valueText = "USD 32.71", window = "5h" },
+		})
+		doc.providers.anthropic.details = details
+		doc.models["Opus 5.5"].details = details
+		local w = agent_window({ prefs = PLACED })
+		w:write_cache(doc)
+		w:advance(2000)
+		eq(row_labeled(usage(w).card, "Estimated remaining").text, "2.15M tokens · $32.71")
+	end)
+
+	it("shows All providers without an omp pane, and Current model's lack of one", function()
+		local w = H.world({ now = NOW, kv = H.kv_store(ALL) })
+		w.tern.runtime.os = "ios"
+		w.prefs = PLACED
+		w.panes = { { pane = 1, kind = "terminal", tab = 1, cwd = "C:\\work", title = "pwsh" } }
+		w.focused = 1
+		w:load("window")
+		w:write_cache(two_providers(NOW))
+		w:advance(2000)
+		eq(usage(w).text, "Claude 5H 62%", "All providers, from the cache")
+		w.kv.set("omp-usage.mode", "current")
+		w:advance(2000)
+		local view = usage(w)
+		eq({ view.text, view.card[1].text, view.card[2].text }, { "", "No omp pane here, so no model to follow", "Current model" }, "no agent to follow")
+	end)
+
+	it("shows what it's set to show, whatever the line shows", function()
+		local w = agent_window({ prefs = PLACED, kv = { ["omp-usage.order"] = { "anthropic", "openai-codex" }, ["omp-usage.widget-mode"] = "all" } })
+		w:write_cache(two_providers(NOW))
+		w:advance(2000)
+		local rows = usage(w).card
+		ok(heading_with(rows, "Claude") and heading_with(rows, "Codex"), "All providers on its card")
+		eq(rows[#rows].text, "All providers", "its last row says so")
+		ok(has(line_text(w), "Claude") and not has(line_text(w), "Codex"), "the line shows the current model's provider")
+		w.kv.set("omp-usage.widget-mode", "line")
+		w:advance(2000)
+		rows = usage(w).card
+		eq({ rows[1].heading, rows[1].text, rows[#rows].text }, { true, "Claude usage", "Current model" }, "Same as the line")
+	end)
+
+	it("names the window with the least left of all it shows, set to", function()
+		local function doc(codex_7d: number): any
+			local codex = {
+				F.win({ label = "5h", key = "5h", ms = 5 * F.H, r = 0.91, at = NOW + 3 * F.H, provider = "openai-codex" }),
+				F.win({ label = "7d", key = "7d", ms = 7 * F.D, r = codex_7d, at = NOW + 5 * F.D, provider = "openai-codex" }),
+			}
+			return F.doc(NOW, { extra_providers = { ["openai-codex"] = F.provider("openai-codex", "Codex", codex, NOW) } })
+		end
+		local w = agent_window({ prefs = PLACED, kv = ALL })
+		w:write_cache(doc(0.58))
+		w:advance(2000)
+		eq(usage(w).text, "Claude 5H 62%", "the lead window unless set")
+		w.kv.set("omp-usage.widget-lead", "lowest")
+		w:advance(2000)
+		eq({ usage(w).text, usage(w).value }, { "Claude 7D 41%", 0.41 }, "Claude's 7d, under Codex's 58%")
+		w:write_cache(doc(0.3))
+		w:advance(2000)
+		eq({ usage(w).text, usage(w).value }, { "Codex 7D 30%", 0.3 }, "another provider's")
+		-- `<1%` and `0%` both read as no whole percent: the cache's own share tells them apart
+		w:write_cache(F.doc(NOW, {
+			claude = {
+				F.win({ label = "5h", key = "5h", ms = 5 * F.H, r = 0.004, at = NOW + 2 * F.H }),
+				F.win({ label = "7d", key = "7d", ms = 7 * F.D, r = 0, at = NOW + 3 * F.D }),
+			},
+			resets = {},
+		}))
+		w:advance(2000)
+		eq(usage(w).text, "Claude 7D 0%", "0% under <1%")
+	end)
+
+	it("says which account the window it names is of", function()
+		local doc = F.doc(NOW, {
+			claude = {
+				F.win({ label = "alice 5h", key = "5h", ms = 5 * F.H, r = 0.55, at = NOW + 2 * F.H, account = "alice" }),
+				F.win({ label = "alice 7d", key = "7d", ms = 7 * F.D, r = 0.38, at = NOW + 3 * F.D, account = "alice" }),
+				F.win({ label = "bob 5h", key = "5h", ms = 5 * F.H, r = 0.2, at = NOW + 2 * F.H, account = "bob" }),
+				F.win({ label = "bob 7d", key = "7d", ms = 7 * F.D, r = 0.09, at = NOW + 3 * F.D, account = "bob" }),
+			},
+			resets = {},
+		})
+		doc.providers.anthropic.accounts = H.json.array({ "alice", "bob" })
+		local w = agent_window({ prefs = PLACED })
+		w:write_cache(doc)
+		w:advance(2000)
+		eq(usage(w).text, "Claude alice 5H 55%", "the lead window, the first account's")
+		w.kv.set("omp-usage.widget-lead", "lowest")
+		w:advance(2000)
+		eq(usage(w).text, "Claude bob 7D 9%", "the one with the least left, another account's")
+		w.kv.set("omp-usage.widget-parts", { window = false })
+		w:advance(2000)
+		eq(usage(w).text, "Claude 9%", "the account goes with the window")
+	end)
+
+	it("says only the parts of its text that are on, and is its ring or bar alone with none", function()
+		local w = agent_window({ prefs = PLACED, kv = { ["omp-usage.widget-parts"] = { provider = false } } })
+		w:write_cache(F.doc(NOW))
+		w:advance(2000)
+		eq(usage(w).text, "5H 62%", "Provider off")
+		w.kv.set("omp-usage.widget-parts", { provider = false, window = false, share = false })
+		w:advance(2000)
+		eq({ usage(w).text, usage(w).value }, { "", 0.62 }, "none: filled to its share as before")
+		w.prefs = { widgets = { { id = "omp-usage/usage", style = "text" } } }
+		w:advance(2000)
+		eq(usage(w).text, "62%", "as text, which has no ring or bar: its share")
+	end)
+
+	it("lists a row per window in its Compact card, each with its countdown", function()
+		local w = agent_window({ prefs = PLACED, kv = { ["omp-usage.widget-card"] = "compact" } })
+		w:write_cache(F.doc(NOW))
+		w:advance(2000)
+		local rows = usage(w).card
+		local five = row_labeled(rows, "5-hour window")
+		eq({ five.text, five.meter }, { "62% left · 2h", 0.62 }, "its share and countdown over its meter")
+		for _, row in rows do
+			ok(not has(row.text, "resets in") and not has(row.text, "saved reset"), "nothing under a window: " .. tostring(row.text))
+		end
+		eq(#rows, 5, "the title, three windows and the last row")
+	end)
+
+	it("shows every provider on one card while Tabs is off", function()
+		local w = agent_window({ prefs = PLACED, kv = { ["omp-usage.mode"] = "all", ["omp-usage.order"] = { "anthropic", "openai-codex" }, ["omp-usage.widget-tabs"] = false } })
+		w:write_cache(two_providers(NOW))
+		w:advance(2000)
+		local rows = usage(w).card
+		ok(not rows[1].tabs, "no tabs")
+		ok(heading_with(rows, "Claude") and heading_with(rows, "Codex"), "a heading each")
+	end)
+
+	it("shows its card on a click, or opens the settings panel or the quota details, as set", function()
+		local w = agent_window({ prefs = PLACED })
+		w:write_cache(F.doc(NOW))
+		w:advance(2000)
+		eq(usage(w).command, nil, "Its card: Tern shows it")
+		w.kv.set("omp-usage.widget-click", "panel")
+		w:advance(2000)
+		eq(usage(w).command, "plugin.omp-usage.panel", "Settings panel")
+		w.kv.set("omp-usage.widget-click", "details")
+		w:advance(2000)
+		eq(usage(w).command, "plugin.omp-usage.details", "Quota details")
+	end)
+
+	it("is put in the widget bar and set up from the settings panel's Widget tab", function()
+		local BAR = { { id = "cwd" }, { id = "status", style = "full" }, { id = "clock" } }
+		local w = agent_window({ prefs = { widgets = table.clone(BAR) } })
+		w:write_cache(F.doc(NOW))
+		w:advance(2000)
+		local view: any = nil
+		w.cx.canvas.open = function(_self: any, spec: any): (number?, string?)
+			view = spec.view
+			return 7, nil
+		end
+		w.cx.canvas.set = function(_self: any, _pane: number, spec: any)
+			view = spec.view
+		end
+		w.commands.panel.run(w.cx)
+		-- the props of the panel's first node that `test` takes
+		local function node(test: (any) -> boolean): any
+			local found: any = nil
+			local function walk(at: any)
+				if found ~= nil or type(at) ~= "table" then
+					return
+				end
+				if at.ui == "el" and type(at.args[2]) == "table" and test(at.args[2]) then
+					found = at.args[2]
+					return
+				end
+				for _, child in (if at.ui then at.args else at) do
+					walk(child)
+				end
+			end
+			walk(view)
+			return found
+		end
+		local function pressed(click: string): boolean
+			local pill = node(function(props: any): boolean
+				return props.actions ~= nil and props.actions.click == click
+			end)
+			return pill ~= nil and pill.attrs["data-on"] == true
+		end
+		local function says(text: string): boolean
+			return node(function(props: any): boolean
+				return props.text == text
+			end) ~= nil
+		end
+		local function act(name: string, value: string): boolean
+			for _, handler in w.handlers.canvas_action do
+				if handler({ title = "omp Usage settings", pane = 7, act = name, value = value }, w.cx) then
+					return true
+				end
+			end
+			return false
+		end
+		ok(act("tab", "widget"), "the Widget tab")
+		ok(pressed("widget-place=off") and not pressed("widget-place=on"), "out of the bar")
+		ok(act("widget-place", "on"), "On")
+		eq(w.prefs.widgets, { { id = "cwd" }, { id = "omp-usage/usage" }, { id = "status", style = "full" }, { id = "clock" } }, "just before the Plugin segments")
+		eq(usage(w).text, "Claude 5H 62%", "drawn at once")
+		ok(pressed("widget-place=on") and says("Claude 5H 62%"), "the panel says it's there, and shows what it reads")
+		ok(act("widget-part", "provider"), "Provider off")
+		eq(w.kv.raw("omp-usage.widget-parts"), '{"provider":false}', "only what's off is stored")
+		ok(says("5H 62%") and not pressed("widget-part=provider") and pressed("widget-part=share"), "its text without the provider")
+		eq(act("widget-part", "plan"), false, "not a part of its text")
+		ok(act("widget-tabs", "off"), "Tabs Off")
+		eq(w.kv.raw("omp-usage.widget-tabs"), "false", "stored as a switch")
+		ok(pressed("widget-tabs=off"), "the panel says so")
+		eq(act("widget-mode", "everything"), false, "not a Show")
+		ok(act("widget-place", "off"), "Off")
+		eq(w.prefs.widgets, BAR, "the bar as it was, the gauge's style kept")
+		ok(pressed("widget-place=off"), "the panel says so")
+		ok(act("widget-place", "on"), "On again")
+		w.prefs.widgets[2].style = "text" -- picked in the bar's editor
+		ok(act("widget-place", "off") and act("widget-place", "on"), "Off, then On")
+		eq(w.prefs.widgets[2], { id = "omp-usage/usage", style = "text" }, "back in the style it had")
+		ok(act("widget-place", "off"), "Off for good")
+		w.prefs = nil
+		ok(act("widget-place", "on"), "with a Tern that can't say which widgets its bar has")
+		eq(w.toasts[#w.toasts].text, "The widget bar didn't change", "said")
+	end)
+
+	it("is previewed on the panel's Widget tab as Tern draws it, following each setting", function()
+		local codex = {
+			F.win({ label = "5h", key = "5h", ms = 5 * F.H, r = 0.91, at = NOW + 3 * F.H, provider = "openai-codex" }),
+			F.win({ label = "7d", key = "7d", ms = 7 * F.D, r = 0.58, at = NOW + 5 * F.D, provider = "openai-codex" }),
+		}
+		local doc = F.doc(NOW, { extra_providers = { ["openai-codex"] = F.provider("openai-codex", "Codex", codex, NOW) } })
+		local w = agent_window({ prefs = { widgets = { { id = "status" } } }, kv = { ["omp-usage.order"] = { "anthropic", "openai-codex" } } })
+		w:write_cache(doc)
+		w:advance(2000)
+		local view: any = nil
+		w.cx.canvas.open = function(_self: any, spec: any): (number?, string?)
+			view = spec.view
+			return 7, nil
+		end
+		w.cx.canvas.set = function(_self: any, _pane: number, spec: any)
+			view = spec.view
+		end
+		-- the props of every node of the panel's that `test` takes
+		local function all(test: (any) -> boolean): { any }
+			local found: { any } = {}
+			local function walk(at: any)
+				if type(at) ~= "table" then
+					return
+				end
+				if at.ui == "el" and type(at.args[2]) == "table" and test(at.args[2]) then
+					table.insert(found, at.args[2])
+				end
+				for _, child in (if at.ui then at.args else at) do
+					walk(child)
+				end
+			end
+			walk(view)
+			return found
+		end
+		local function of(class: string): { any }
+			return all(function(props: any): boolean
+				return props.class == class
+			end)
+		end
+		local function texts(class: string): { string }
+			local out: { string } = {}
+			for _, props in of(class) do
+				table.insert(out, props.text)
+			end
+			return out
+		end
+		local function act(name: string, value: string)
+			for _, handler in w.handlers.canvas_action do
+				if handler({ title = "omp Usage settings", pane = 7, act = name, value = value }, w.cx) then
+					return
+				end
+			end
+			error("no handler took " .. name)
+		end
+		w.commands.panel.run(w.cx)
+		act("tab", "widget")
+		eq({ of("oup-wstage")[1].attrs["data-off"], of("oup-wi")[1].attrs["data-style"] }, { true, "ring" }, "out of the bar: its default style, faded")
+		eq(texts("oup-wi-text"), { "Claude 5H 62%" }, "the widget's text")
+		eq(texts("wgc-plugin-v")[1], "Claude usage", "its card: the title, as Tern heads one provider")
+		eq({ texts("oup-wc-k")[1], texts("wgc-plugin-v oup-wc-v")[1] }, { "5-hour window", "62% left" }, "a window and its share")
+		local sheet = string.gsub(w.sheets.panel or "", "\n", " ")
+		ok(string.find(sheet, "%.oup%-wcard {%s+%-%-ou%-g1%-a:") ~= nil, "Claude's colors on the card")
+		ok(string.find(sheet, "%[data%-row='r2'%] %.oup%-wc%-fill {%s+width: 62%.0%%;") ~= nil, "its meter as full as its share")
+		ok(string.find(sheet, "%[data%-row='r2'%] {%s+%-%-wgc%-fill: linear%-gradient") ~= nil, "in Claude's colors")
+		ok(string.find(sheet, "conic%-gradient%(rgb%(from var%(%-%-oup%-wi%-arc%) r g b%) 223%.2deg") ~= nil, "the ring as full as the share")
+		act("widget-card", "compact")
+		eq(texts("wgc-plugin-v oup-wc-v")[1], "62% left · 2h", "Compact")
+		act("widget-mode", "all")
+		local tabs = of("oup-wc-tab")
+		eq({ #tabs, tabs[1].text, tabs[1].attrs["data-on"], tabs[3].text }, { 3, "All", true, "Codex" }, "All providers: their tabs, All on")
+		act("widget-place", "on")
+		w.prefs.widgets[1].style = "bar"
+		w:advance(2000)
+		eq({ of("oup-wstage")[1].attrs["data-off"], of("oup-wi")[1].attrs["data-style"], #of("oup-wi-fill") }, { nil, "bar", 1 }, "in the bar, as a bar")
+		w.kv.set("omp-usage.widget-parts", { provider = false, window = false, share = false })
+		w:advance(2000)
+		eq(#of("oup-wi-text"), 0, "no text: the bar alone")
+	end)
+
+	it("is set up from the palette as from the panel", function()
+		local w = agent_window({ prefs = { widgets = { { id = "status" } } } })
+		w:write_cache(F.doc(NOW))
+		w:advance(2000)
+		-- picks the item labeled `label` in the picker last opened (nil: Esc)
+		local function answer(label: string?)
+			local asked = w.picks[#w.picks]
+			if label == nil then
+				asked.answer(nil)
+				return
+			end
+			for _, item in asked.spec.items do
+				if item.label == label then
+					asked.answer(item)
+					return
+				end
+			end
+			error("no item labeled " .. tostring(label))
+		end
+		w.commands.settings.run(w.cx)
+		answer("omp Usage widget…")
+		answer("In the widget bar")
+		eq(w.prefs.widgets, { { id = "omp-usage/usage" }, { id = "status" } }, "placed")
+		answer("Shows…")
+		answer("All providers")
+		eq(w.kv.raw("omp-usage.widget-mode"), '"all"', "Shows")
+		answer("Its text…")
+		answer("Window")
+		answer(nil)
+		eq(w.kv.raw("omp-usage.widget-parts"), '{"window":false}', "Its text")
+		answer("Tabs…")
+		answer("Off")
+		eq(w.kv.raw("omp-usage.widget-tabs"), "false", "Tabs")
+		local menu = w.picks[#w.picks].spec.items
+		eq({ menu[1].detail, menu[2].detail, menu[4].detail, menu[6].detail }, { "on", "All providers", "provider, share", "off" }, "the menu says what's set")
+		eq(usage(w).text, "Claude 62%", "the widget follows")
+		answer(nil)
+		eq(#w.picks, 10, "Esc closes the menu")
+	end)
+end)
+
+describe("the settings panel's tabs", function()
+	-- The panel as it opens, and as each change draws it again (`w.panel`: its view).
+	local function panel_window(opts: any?): any
+		local w = agent_window(opts)
+		w:write_cache(F.doc(NOW))
+		w:advance(2000)
+		w.cx.canvas.open = function(_self: any, spec: any): (number?, string?)
+			w.panel = spec.view
+			return 7, nil
+		end
+		w.cx.canvas.set = function(_self: any, _pane: number, spec: any)
+			w.panel = spec.view
+		end
+		return w
+	end
+	-- What the panel's view holds: its sections' keys in order, and its buttons' props by what a click sends.
+	local function drawn(w: any): ({ string }, { [string]: any })
+		local keys: { string } = {}
+		local buttons: { [string]: any } = {}
+		local function walk(at: any)
+			if type(at) ~= "table" then
+				return
+			end
+			if at.ui == "el" and type(at.args[2]) == "table" then
+				local props = at.args[2]
+				if props.class == "oup-sec" then
+					table.insert(keys, props.key)
+				end
+				if props.actions and props.actions.click then
+					buttons[props.actions.click] = props
+				end
+			end
+			for _, child in (if at.ui then at.args else at) do
+				walk(child)
+			end
+		end
+		walk(w.panel)
+		return keys, buttons
+	end
+	local function act(w: any, name: string, value: string): boolean
+		for _, handler in w.handlers.canvas_action do
+			if handler({ title = "omp Usage settings", pane = 7, act = name, value = value }, w.cx) then
+				return true
+			end
+		end
+		return false
+	end
+
+	it("show one tab's sections at a time, Line first, and keep the one picked", function()
+		local w = panel_window()
+		w.commands.panel.run(w.cx)
+		local keys, buttons = drawn(w)
+		eq(keys, { "preview", "display", "show" }, "Line: the preview, Display and Show")
+		eq(buttons["tab=line"].attrs["aria-selected"], "true", "Line shown")
+		ok(buttons["card-rows=26"] ~= nil and buttons["pace=ahead"] ~= nil, "the card's settings under the preview")
+		ok(act(w, "tab", "providers"), "Providers")
+		keys, buttons = drawn(w)
+		eq(keys, { "preview", "providers", "colors" }, "Providers: the same preview over Providers and Colors")
+		ok(buttons["card-rows=26"] == nil, "without the card's settings")
+		eq({ buttons["tab=providers"].attrs["aria-selected"], buttons["tab=line"].attrs["aria-selected"] }, { "true", "false" }, "Providers shown")
+		ok(act(w, "tab", "widget"), "Widget")
+		eq((drawn(w)), { "widget", "widget-bar" }, "Widget: the widget and the gauge")
+		ok(act(w, "tab", "alerts"), "Alerts & updates")
+		eq((drawn(w)), { "alerts", "updates" }, "Alerts & updates")
+		eq(act(w, "tab", "everything"), false, "not a tab")
+		eq((drawn(w)), { "alerts", "updates" }, "still Alerts & updates")
+		eq(w.kv.raw("omp-usage.panel-tab"), '"alerts"', "kept")
+		ok(act(w, "close", ""), "closed")
+		w.commands.panel.run(w.cx)
+		eq((drawn(w)), { "alerts", "updates" }, "it opens again where it was")
+		ok(act(w, "close", ""), "closed again")
+		w.kv.set("omp-usage.panel-tab", "widget") -- picked in another window
+		w.commands.panel.run(w.cx)
+		eq((drawn(w)), { "widget", "widget-bar" }, "it opens on the tab picked last in any window")
+	end)
+
+	it("open on the tab picked before a reload, and on the Widget tab from the widget's card", function()
+		local w = panel_window({ prefs = { widgets = { { id = "omp-usage/usage" } } }, kv = { ["omp-usage.panel-tab"] = "providers" } })
+		w.commands.panel.run(w.cx)
+		eq((drawn(w)), { "preview", "providers", "colors" }, "the tab kept across the reload")
+		for _, handler in w.handlers.widget_action do
+			if handler({ widget = "usage", row = "open", act = "settings" }, w.cx) then
+				break
+			end
+		end
+		eq((drawn(w)), { "widget", "widget-bar" }, "Settings on the widget's card")
+		eq(w.kv.raw("omp-usage.panel-tab"), '"widget"', "kept as the last tab")
+	end)
+
+	it("mark Alerts & updates while an update waits", function()
+		local w = panel_window({ kv = { ["omp-usage.update-pending"] = { sha = string.rep("c2", 20), short = "c2c2c2c", version = "9.1.0", latest = string.rep("c2", 20) } } })
+		w.commands.panel.run(w.cx)
+		local _, buttons = drawn(w)
+		eq({ buttons["tab=alerts"].attrs["data-dot"], buttons["tab=line"].attrs["data-dot"] }, { true, nil }, "a dot on Alerts & updates alone")
 	end)
 end)
 
