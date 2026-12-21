@@ -21,7 +21,7 @@ the hover card, when it resets, its pace and its saved resets. While the line sh
 fit across the card, tabs show one at a time. The last row says what it shows, and **Details** and **Settings** open
 the quota details and the settings panel.
 
-<img src="images/widget-card.png" alt="The omp Usage widget's card over the widget bar, with All providers: All, Claude and Codex tabs, All picked; Claude's heading with its logo and Ultra, its 5-hour window at 62% left, its weekly window at 88% left with a saved reset in Claude's color and its Fable weekly window at 87% left, each over a clay bar with when it resets under it; Codex's heading with its logo and Pro 200, its 5-hour window at 91% left and its weekly window at 100% left over blue bars, with two saved resets; the last row says All providers beside the Details and Settings buttons; under the card, the widget reads Claude 5H 62% beside its ring" width="320">
+<img src="images/widget-card.png" alt="The omp Usage widget's card over the widget bar, with All providers: All, Stencil, Claude and Codex tabs, All picked; Stencil's heading with Max, its 5-hour window at 90% left and weekly window at 96% left over blue bars with when each resets under it; Claude's heading with its logo and Ultra, its weekly window at 88% left with a saved reset in Claude's color and its Fable weekly window at 87% left over clay bars; Codex's heading with its logo and Pro 200, its weekly window at 100% left over a blue bar with two saved resets; the last row says All providers beside the Details and Settings buttons; under the card, the widget reads Claude 7D 88% beside its ring" width="320">
 
 Unless you give it a Show of its own, it shows what the line and its hover card show: the same providers, accounts
 and windows, with **Card height** limiting it too, where a window's row, over its bar, counts as two. Past it, the
@@ -32,7 +32,7 @@ outgrow the 32 rows Tern keeps of a card, its last row before the buttons says `
 an omp pane in the window, it still shows All or Selected providers; with Current model there's no model to follow
 there, and the card says so.
 
-<img src="images/widget-card-providers.png" alt="The omp Usage widget's card with ten providers: Claude's heading with its logo and Ultra, and its 5-hour, weekly and Fable weekly windows over clay bars; then a heading each for Codex, Kimi, Gemini, Antigravity, MiniMax, OpenCode, Qwen, Synthetic and Z.ai, its logo and name, and its windows' shares at its right in its colors, Synthetic's 5H 84% · 7D 18% in amber; the last row says All providers beside the Details and Settings buttons" width="320">
+<img src="images/widget-card-providers.png" alt="The omp Usage widget's card with ten providers: Stencil's heading with Max and its 5-hour and weekly windows, then Claude's heading with its logo and Ultra and its weekly and Fable weekly windows over clay bars; then a row each for Codex, Kimi, Gemini, Antigravity, MiniMax, OpenCode, Qwen and Synthetic, with its logo, name and shares in its colors, Synthetic's 5H 84% · 7D 18% in amber; the last row says All providers beside the Details and Settings buttons" width="320">
 
 It needs Tern 0.9.61 or later. Older ones draw its card as plain rows of text, without headings, tabs or bars.
 
@@ -54,7 +54,7 @@ Settings… › omp Usage widget…** in the palette has the same settings:
 
 Here it shows All providers in a Compact card, while the line shows the current model:
 
-<img src="images/widget-card-compact.png" alt="The omp Usage widget's Compact card over the widget bar: All, Claude and Codex tabs, All picked; Claude's heading with its logo and Ultra, then a row per window, its 5-hour window at 62% left with 1h 58m to go, its weekly window at 88% left and its Fable weekly window at 87% left, each over a clay bar; Codex's heading with its logo and Pro 200, its 5-hour window at 91% left and its weekly window at 100% left over blue bars; the last row says All providers beside the Details and Settings buttons; under the card, the widget reads Claude 5H 62% beside its ring" width="320">
+<img src="images/widget-card-compact.png" alt="The omp Usage widget's Compact card over the widget bar: All, Stencil, Claude and Codex tabs, All picked; Stencil's heading with Max, its 5-hour window at 90% left with 4h 17m to go and weekly window at 96% left; Claude's heading with its logo and Ultra, its weekly window at 88% left and Fable weekly window at 87% left over clay bars; Codex's heading with its logo and Pro 200, its weekly window at 100% left over a blue bar; the last row says All providers beside the Details and Settings buttons; under the card, the widget reads Claude 7D 88% beside its ring" width="320">
 
 ### The gauge
 

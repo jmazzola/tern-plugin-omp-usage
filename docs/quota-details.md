@@ -20,10 +20,10 @@ resets, pace and notes. A window running low is ringed amber, and red when it's 
 minutes get their age beside the heading. It always shows the same providers, accounts and windows as the hover
 card: with one account picked, that account in full and each of the others on one summary row.
 
-Each account's heading also gets its plan as a chip when its provider names one. Here are Claude and Codex with All
-providers:
+Each account's heading also gets its plan as a chip when its provider names one. Here are Stencil, Claude and Codex
+with All providers:
 
-<img src="images/details-plans.png" alt="Quota details for Claude and Codex: Claude's heading with its clay logo and Ultra chip, its weekly window at 89% left with a saved reset beside its Fable weekly window at 87% left; Codex's heading with its blue OpenAI logo and Pro 200 chip, its weekly window at 100% left with two saved resets" width="800">
+<img src="images/details-plans.png" alt="Quota details for Stencil, Claude and Codex: Stencil's heading with its Max chip, its 5-hour window at 90% left beside its weekly window at 96% left; Claude's heading with its clay logo and Ultra chip, its weekly window at 88% left with a saved reset beside its Fable weekly window at 87% left; Codex's heading with its blue OpenAI logo and Pro 200 chip, its weekly window at 100% left with two saved resets" width="800">
 
 With a [CLIProxyAPI or Keeper](quota-sources.md) source, the heading also says when the account's numbers
 were observed, notes call out a stale or failing source, and windows Keeper has usage for get **Observed usage** and

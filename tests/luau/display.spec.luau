@@ -126,14 +126,29 @@ describe("Display, styles", function()
 		eq(#line.bars, 0, "no bars")
 	end)
 
-	it("keeps each style with several providers on the line", function()
+	it("keeps each style with several providers on the line, shortening bars to four glyphs with three or more", function()
 		local function line(style: string): string
 			return text_of(with(ALL, { ["omp-usage.style"] = style }), two_providers(NOW))
 		end
-		eq(line("instrument"), "Claude  5H ━━━━━━ 62%  7D ━━━━━━ 41% +1  FABLE 7D ━━━━━━ 83% · Codex  5H ━━━━━━ 91%  7D ━━━━━━ 58%", "as before")
+		eq(line("instrument"), "Claude  5H ━━━━━━ 62%  7D ━━━━━━ 41% +1  FABLE 7D ━━━━━━ 83% · Codex  5H ━━━━━━ 91%  7D ━━━━━━ 58%", "two providers: six-glyph bars")
 		eq(line("blocks"), "Claude  5H ▰▰▰▰▱▱ 62%  7D ▰▰▱▱▱▱ 41% +1  FABLE 7D ▰▰▰▰▰▱ 83% · Codex  5H ▰▰▰▰▰▱ 91%  7D ▰▰▰▱▱▱ 58%")
 		eq(line("ring"), "Claude  ◑ 5H 62%  ◑ 7D 41% +1  ◕ FABLE 7D 83% · Codex  ● 5H 91%  ◑ 7D 58%")
 		eq(line("compact"), "Claude  5H 62%  7D 41% +1  FABLE 7D 83% · Codex  5H 91%  7D 58%")
+		local three = two_providers(NOW)
+		three.providers.stencil = F.provider("stencil", "Stencil", {
+			F.win({ label = "5h", key = "5h", ms = 5 * F.H, r = 1, at = NOW + 5 * F.H, provider = "stencil" }),
+		}, NOW)
+		local order3 = { ["omp-usage.mode"] = "all", ["omp-usage.order"] = { "anthropic", "openai-codex", "stencil" } }
+		eq(
+			text_of(with(order3, { ["omp-usage.style"] = "instrument" }), three),
+			"Claude  5H ━━━━ 62%  7D ━━━━ 41% +1  FABLE 7D ━━━━ 83% · Codex  5H ━━━━ 91%  7D ━━━━ 58% · Stencil  5H ━━━━ 100%",
+			"three providers: four-glyph Instrument bars"
+		)
+		eq(
+			text_of(with(order3, { ["omp-usage.style"] = "blocks" }), three),
+			"Claude  5H ▰▰▱▱ 62%  7D ▰▰▱▱ 41% +1  FABLE 7D ▰▰▰▱ 83% · Codex  5H ▰▰▰▰ 91%  7D ▰▰▱▱ 58% · Stencil  5H ▰▰▰▰ 100%",
+			"three providers: four-glyph Blocks bars"
+		)
 	end)
 
 	it("reads `reset` for a window whose reset has passed, in every style", function()
@@ -249,7 +264,7 @@ describe("Display, shares left or used", function()
 			"three dots after the first window, while it fits (with their room) and the second, ending at glyph 66, doesn't"
 		)
 		ok(has(sheet, "::before {\n\tpadding-right: clamp(0px, calc((611.5px - 100%) * 1000), 12px);\n}"), "in room the line keeps free at its end while it doesn't fit whole")
-		ok(has(sheet, "\n\tpadding-right: clamp(0px, calc((611.5px - calc(100% - 12px)) * 1000), 12px);"), "the hover's copy too")
+		ok(has(sheet, "\n\tpadding-right: clamp(0px, calc((611.5px - calc(100% - 12px)) * 1000), 10px);"), "the hover's copy too, sized to what visibly fits")
 	end)
 
 	it("gives a pane too narrow for the first window's share a narrow copy, so the share is the last thing lost", function()
@@ -478,16 +493,17 @@ describe("Display, shares left or used", function()
 		local _, data, render = setup()
 		local line, model, settings = drawn(data, render, nil)
 		local sheet = render.sheet(model, settings, nil, "details Alt+Shift+U · settings Ctrl+Alt+O")
-		ok(has(sheet, "\n\tmax-width: calc(100% + 12px);\n\toverflow: hidden;\n\ttext-fit: shrink consistent;"), "a line longer than its card: the target is as wide as the pane's room when that is less")
-		ok(has(sheet, "\twidth: min(624px, calc(100% - 44px));"), "(its target, as before)")
+		-- the line wraps to 204px (target 216px) right where the pane still has room for the card (~282px): uncap that step
+		ok(has(sheet, "\n\tmax-width: calc(100% + 12px + clamp(0px, calc((0.5px - max(100% - 216px, 216px - 100%)) * 100000), 100000px));\n\toverflow: hidden;\n\ttext-fit: shrink consistent;"), "a line that wraps below its card width uncapped at that step, capped at the pane's room below it")
+		ok(has(sheet, "\t--ou-hw: calc(min(max(calc(min(calc(calc(100% - 44px) - 12px), calc(48px + "), "the target hugs each wrapped step, widening to the room only when the pane is narrower than the card")
 		-- a line shorter than its card: in a pane too narrow for the card its target takes the room, so the card can tell
 		local _, data2, render2 = setup({ ["omp-usage.style"] = "compact", ["omp-usage.line-parts"] = { provider = false, reset = false, saved = false } })
 		local short_line, model2, settings2 = drawn(data2, render2, nil)
 		eq(plain(short_line.text), "5H 62% · 7D 41% · FABLE 7D 83%")
 		local sheet2 = render2.sheet(model2, settings2, nil, "details Alt+Shift+U · settings Ctrl+Alt+O")
 		ok(
-			has(sheet2, "\twidth: calc(min(max(192px, clamp(0px, calc((282.35px - calc(100% - 44px)) * 100000), 282.35px)), calc(100% - 44px)) - clamp(0px, calc((1px - max(calc(100% - 44px) - 192px, 192px - calc(100% - 44px))) * 1000), 2px));"),
-			"the target: its line's width, or the room in a pane with less than the card needs"
+			has(sheet2, "clamp(0px, calc((282.35px - calc(100% - 44px)) * 100000), 282.35px)), calc(100% - 44px)) - min(clamp(0px, calc((0.75px - max(calc(100% - 44px) - 192px, 192px - calc(100% - 44px))) * 1000), 2px), clamp(0px, calc((282.35px - calc(100% - 44px)) * 100000), 2px)));"),
+			"the target: its visible width, or the room in a pane with less than the card needs"
 		)
 		ok(
 			has(sheet2, "\n\tmax-width: calc(100% + 12px + clamp(0px, calc((0.5px - max(100% - 192px, 192px - 100%)) * 100000), 100000px));"),
@@ -1403,14 +1419,14 @@ describe("Display, where the line sits", function()
 		ok(not has(left, "Display's Align"), "Left, unset for a single line: as it always was")
 		ok(not has(sheet_of({ ["omp-usage.align"] = "right" }), "Display's Align"), "0.9's Stacked at Right doesn't move a single line")
 		local right = sheet_of({ ["omp-usage.line-align"] = "right" })
-		ok(has(right, "left: auto;\n\tright: 0;\n\twidth: min(612px, 100%);\n\tbox-sizing: border-box;"), "the line as wide as it is, at the meter's right end")
+		ok(has(right, "\tleft: auto;\n\tright: 0;\n\twidth: var(--ou-w);\n\tbox-sizing: border-box;"), "the line as wide as what visibly fits, at the meter's right end")
 		ok(has(right, "left: auto;\n\tright: 10px;"), "its target over it")
-		ok(has(right, ":not(.omp-usage-none)::before {\n\tleft: auto;\n\tright: 6px;\n\twidth: min(612px, calc(100% - 12px));"), "its copy at the target's right end, as wide as the line")
+		ok(has(right, "\tleft: auto;\n\tright: 6px;\n\twidth: var(--ou-cw);\n\tbox-sizing: border-box;"), "its copy at the target's right end, as wide as what fits")
 		ok(has(right, "position: sticky;\n\ttop: 5px;\n\tfloat: right;\n"), "the card opens from the right")
 		local center = sheet_of({ ["omp-usage.line-align"] = "center" })
-		ok(has(center, "left: calc(0px + max(0px, (100% - 0px - 0px - 612px) / 2));\n\tright: auto;\n\twidth: min(612px, 100%);"), "the line in the meter's middle, at its left where it doesn't fit")
-		T.matches(center, "left: calc%(10px %+ max%(0px, %(100%% %- 10px %- 10px %- min%(", "its target over it, by the width it's drawn at")
-		ok(has(center, ":not(.omp-usage-none)::before {\n\tleft: calc(50% - min(612px, calc(100% - 12px)) / 2);\n\tright: auto;"), "its copy in the target's middle")
+		ok(has(center, "\tleft: calc(0px + max(0px, (100% - 0px - 0px - var(--ou-w)) / 2));\n\tright: auto;\n\twidth: var(--ou-w);\n\tbox-sizing: border-box;"), "the line in the meter's middle, centered even when wrapped")
+		ok(has(center, "left: calc(10px + max(0px, (100% - 10px - 10px - var(--ou-hw)) / 2));"), "its target over it, by the wrapped width it's drawn at")
+		ok(has(center, "\tleft: calc(50% - var(--ou-cw) / 2);\n\tright: auto;\n\twidth: var(--ou-cw);\n\tbox-sizing: border-box;"), "its copy in the target's middle")
 		ok(has(center, "transform-origin: 50% 100%;"), "the card rises from its middle")
 		T.matches(center, "float: left;\n\tmargin: calc%([^\n]*%) 0 %-100000px calc%(50%% %- min%([%d.]+px, calc%(100%% %+ ", "over the line's middle, no wider than the pane lets it")
 		local stacked = sheet_of({ ["omp-usage.place"] = "stack", ["omp-usage.line-align"] = "center" })

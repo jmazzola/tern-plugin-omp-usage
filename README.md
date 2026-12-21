@@ -1,8 +1,8 @@
 # tern-plugin-omp-usage
 
-Your omp usage limits, right above the omp composer's context bar in [Tern](https://stencil.so/tern):
+Your omp usage limits, near your omp composer's context bar in [Tern](https://github.com/stencil-hq/tern):
 
-<img src="docs/images/line-overview.png" alt="The usage line above the omp composer with All providers and Provider logo on: Claude's clay logo and name, its weekly window at 88% left with a saved reset and its Fable weekly window at 87% left, then OpenAI's blue logo for Codex at 100% left with two saved resets; above it the hover card, Usage, with a heading per provider led by its logo and plan pill (Ultra, Pro 200), each window's share, bar, reset time and saved resets, and the shortcuts for the details and settings" width="748">
+<img src="docs/images/line-overview.png" alt="The usage line above the omp composer with All providers and Provider logo on: Stencil's 5-hour window at 90% left and weekly window at 96% left, Claude's clay logo and name with its weekly window at 88% left with a saved reset and its Fable weekly window at 87% left, then OpenAI's blue logo for Codex at 100% left with two saved resets; above it the hover card, Usage, with a heading per provider led by its plan pill (Max, Ultra, Pro 200), each window's share, bar, reset time and saved resets, and the shortcuts for the details and settings" width="748">
 
 ## Quick start
 

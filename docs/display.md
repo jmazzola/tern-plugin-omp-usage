@@ -13,7 +13,7 @@ How each window is drawn. Top to bottom, Instrument, Blocks, Ring and Compact:
 | Style | A window reads |
 | --- | --- |
 | **Instrument** (default) | `7D ━━━━━━━━ 40% left`: a slim bar filled to the share, with a lit tip |
-| **Blocks** | `7D ▰▰▰▱▱▱▱▱ 40% left`: eight blocks (six with several providers on the line), filled one by one. One stays filled while anything is left |
+| **Blocks** | `7D ▰▰▰▱▱▱▱▱ 40% left`: eight blocks (six with two providers on the line, four with three or more), filled one by one. One stays filled while anything is left |
 | **Ring** | `◑ 7D 40% left`: a dial before the window, in quarter steps (`○ ◔ ◑ ◕ ●`), whichever is nearest |
 | **Compact** | `7D 40%`: text only, without the bar or the word `left`. With Shares on Used it keeps the word (`7D 60% used`), so a bare share always means what's left |
 
@@ -32,7 +32,7 @@ comets run on Instrument's and Blocks' bars; Ring and Compact print the line aga
   rows; with more, the last row sums up the rest (`+2 more · lowest 7D 58%`), and fades with old numbers as the
   rows it stands for would.
 
-<img src="images/display-stacked.png" alt="Stacked, at the composer's right edge: a block of three rows over the end of a chat, Claude's weekly window, its Fable weekly window in amber at 18% left with Claude repeated faintly before it, and Codex's weekly window, each with its bar, share, countdown and saved resets in lined-up columns" width="748">
+<img src="images/display-stacked.png" alt="Stacked, at the composer's right edge: a block of four rows over the composer, Stencil's 5-hour window at 90% left and weekly window at 96% left with Stencil repeated faintly before it, Claude's Fable weekly window in amber at 18% left, and Codex's weekly window at 100% left with two saved resets, each with its bar, share, countdown and saved resets in lined-up columns" width="748">
 
 A provider with several windows is named on its first row and repeated, faintly, on the others, so every row starts
 at the same column (an account, too; a name in East Asian characters or with an emoji keeps the columns lined up
@@ -102,8 +102,8 @@ fit. A source's long note (a stale Keeper snapshot, a failed refresh) takes as m
 
 Where the line sits across the composer, in every position: **Left**, **Center** or **Right**. Until you pick one,
 a single line starts at the left and a stacked block sits at the right (or where 0.9's **Stacked at** put it). The
-hover card opens from the same side, or from the middle. A line wider than its pane fills it from the left, as it
-always did.
+hover card opens from the same side, or from the middle. A line that wraps to fit its pane keeps its backdrop tight
+around the part that shows and stays aligned there.
 
 <img src="images/display-align.png" alt="The usage line above the composer's context bar twice, centered over the composer, then at its right edge: Claude's weekly window at 98% left with a saved reset and its Fable weekly window at 98% left, on its strip of glass" width="748">
 

@@ -44,7 +44,8 @@ local GLYPH = 6
 local NBSP = "\194\160" -- U+00A0, which joins a window's parts so it wraps whole
 local BAR = "━"
 local BAR_GLYPHS = 8
-local COMPACT_BAR_GLYPHS = 6 -- with several providers on the line
+local COMPACT_BAR_GLYPHS = 6 -- with two providers on the line
+local CROWDED_BAR_GLYPHS = 4 -- with three or more providers on the line
 local BAR_Y = 7.25 -- px: the bar glyphs' center in the line's 13px box
 local TIP_W, TIP_H = 10, 6
 -- Blocks' filled and empty blocks, and Ring's dials, a quarter apart (all 0.6em wide in the line's font, too).
@@ -968,7 +969,7 @@ local function single_line(model: Model, settings: Settings, short: boolean): Li
 	local several = #model.groups > 1
 	-- several providers on the line, or its narrow copy: no countdown, no `left`, a saved reset's expiry as `!`
 	local brief = several or short
-	local bar_glyphs = if several then COMPACT_BAR_GLYPHS else BAR_GLYPHS
+	local bar_glyphs = if #model.groups >= 3 then CROWDED_BAR_GLYPHS elseif several then COMPACT_BAR_GLYPHS else BAR_GLYPHS
 	local dim = false
 	local function add(s: string, color: string?)
 		local n = cells(s)
@@ -1259,11 +1260,13 @@ local function wide_while(from: number?, to: number?): string
 	return string.format("clamp(0px, calc((%spx - 100%%) * 1000000), 100000px)", num((to :: number) - EDGE))
 end
 
--- The room a single line keeps free at its end, as a padding: DOTS_PX while its box (`box`, its width as a
--- length; a padding's percentage is of the containing block's width, the meter's or the target's) is too narrow
--- for all of it, where three dots then say that windows are missing (`statics`).
-local function reserve(line: Line, box: string): string
-	return string.format("clamp(0px, calc((%spx - %s) * 1000), %spx)", num(line.glyphs * GLYPH - 0.5), box, num(DOTS_PX))
+-- The room a single line keeps free at its end, as a padding: `pad` (DOTS_PX by default; DOTS_PX - 2 inside a box
+-- already sized to `visible_width`, leaving 2px of subpixel slack over the last glyph that fits while still
+-- wrapping the next) while its box (`box`, its width as a length; a padding's percentage is of the containing
+-- block's width, the meter's or the target's) is too narrow for all of it, where three dots then say that windows
+-- are missing (`statics`).
+local function reserve(line: Line, box: string, pad: number?): string
+	return string.format("clamp(0px, calc((%spx - %s) * 1000), %spx)", num(line.glyphs * GLYPH - 0.5), box, num(pad or DOTS_PX))
 end
 
 -- `size` while what ends at glyph `ends` of `line` is on the row of the box drawing it, and the box shows that
@@ -1827,30 +1830,35 @@ $UNDER_STYLES
 $HOST {
 	left: 10px;
 	top: $HOST_TOP;
-	width: $WIDTH;
+	--ou-hw: $WIDTH;
+	width: var(--ou-hw);
 }
 $HOST_READER {
 	left: 22px;
-	width: $WIDTH_READER;
+	--ou-hw: $WIDTH_READER;
+	width: var(--ou-hw);
 }
 /* Spine's composer column isn't a stacking context of its own, so a target under it (-1) would lie behind the
    column's box and never take the pointer: at rest it sits level with it, still under the line (the meter's) */
 $HOST_SPINE {
 	left: calc(var(--sp-side) - 6px);
 	top: $SPINE_TOP;
-	width: $WIDTH_SPINE;
+	--ou-hw: $WIDTH_SPINE;
+	width: var(--ou-hw);
 	z-index: 0;
 }
 $HOST_CONSOLE {
 	left: calc(max(0px, (100% - 1040px) / 2) + var(--cn-gut) - 12px);
-	width: $WIDTH_CONSOLE;
+	--ou-hw: $WIDTH_CONSOLE;
+	width: var(--ou-hw);
 }
 /* over the tray, the target follows the line: else it would sit on the tray's cards, taking their hover and
    clicks */
 $HOST_TRAY {
 	left: calc(var(--sf-tray-ctx-l, 22px) - 6px);
 	top: $TRAY_HOST_TOP;
-	width: $WIDTH_TRAY;
+	--ou-hw: $WIDTH_TRAY;
+	width: var(--ou-hw);
 }]==]
 
 -- Stacked: the block of rows over the meter's right (or left) end, in every chat style (Spine's too), as wide as
@@ -2648,26 +2656,147 @@ local function room_css(line: Line, settings: Settings): string
 end
 
 -- Whether a target `host` px wide is narrower than its card (`card` px) even with what the card may pass it by: a
--- short line's.
+-- short line's, or a wrapped line's visible portion.
 local function hugs(host: number, card: number): boolean
 	return host + CARD_PASS < card
 end
 
--- The hover target's width: its line's (`host` px, the capsule's pad included), or the room its pane has for it
--- (`avail`) when that is less. The card takes its width from the target, the one box it can measure (it can't see
--- the pane), so a line shorter than its card would hide from it that the pane is too narrow for the card: in such
--- a pane that line's target is as wide as the room instead. The card then caps itself there (`card_css`), and
--- tells that case from a wide pane by the target not being its line's width: so 2px come off where the room is
--- within a px of that width.
-local function host_width(host: number, avail: string, card: number?): string
-	local w = num(host) .. "px"
-	if card == nil or not hugs(host, card :: number) then
-		return "min(" .. w .. ", " .. avail .. ")"
+-- Breakpoints `{ at, width }` for how wide a single line draws inside a box of width `W`: below `steps[1].at`, it
+-- clips at `W`; on `[steps[i].at, steps[i+1].at)`, it wraps to `steps[i].width` (text up to the mark plus DOTS_PX
+-- for the three dots); from `full - 0.5` on, it draws its full `line.glyphs * GLYPH`. Stacked lines and single
+-- lines with no wrap points have only the full width.
+type Step = { at: number, width: number }
+local function visible_steps(line: Line): { Step }
+	local full = line.glyphs * GLYPH
+	if line.rows ~= nil then
+		return { { at = full - 0.5, width = full } }
+	end
+	local steps: { Step } = {}
+	local short = line.short
+	if short then
+		local s = short :: Line
+		local under = s.to :: number
+		if s.marks then
+			for _, mark in s.marks :: { Mark } do
+				local from = fit_px(s, mark.at)
+				local to = math.min(fit_px(s, mark.ends), under)
+				if from < to then
+					table.insert(steps, { at = from, width = mark.at * GLYPH + DOTS_PX })
+				end
+			end
+		end
+		local w_end = s.glyphs * GLYPH + DOTS_PX
+		if w_end < under and (#steps == 0 or steps[#steps].at < w_end - 0.001) then
+			table.insert(steps, { at = w_end, width = w_end })
+		end
+	end
+	if line.marks then
+		for _, mark in line.marks :: { Mark } do
+			local from, to = fit_px(line, mark.at), fit_px(line, mark.ends)
+			if line.from then
+				from = math.max(from, line.from :: number)
+			end
+			if from < to then
+				table.insert(steps, { at = from, width = mark.at * GLYPH + DOTS_PX })
+			end
+		end
+	end
+	table.insert(steps, { at = full - 0.5, width = full })
+	return steps
+end
+
+-- Evaluates `visible_steps(line)` at a concrete room width `w` (px).
+local function eval_visible(steps: { Step }, w: number): number
+	if #steps <= 1 then
+		return math.min(w, steps[1].width)
+	end
+	local v = steps[1].width
+	for i = 2, #steps do
+		if w >= steps[i].at - EDGE then
+			v = steps[i].width
+		end
+	end
+	return math.min(w, v)
+end
+
+-- The CSS length for how wide `line` visibly draws inside a room `box` wide: exact at every wrap point (including
+-- `line.short`), and idempotent (`V(V(W)) == V(W)`).
+local function visible_width(line: Line, box: string): string
+	local steps = visible_steps(line)
+	if #steps <= 1 then
+		return "min(" .. num(steps[1].width) .. "px, " .. box .. ")"
+	end
+	local terms: { string } = { num(steps[1].width) .. "px" }
+	for i = 2, #steps do
+		local d = steps[i].width - steps[i - 1].width
+		if math.abs(d) > 0.001 then
+			local sign = if d > 0 then " + " else " - "
+			table.insert(terms, string.format(
+				"%sclamp(0px, calc((%s - %spx) * 1000), %spx)",
+				sign,
+				box,
+				num(steps[i].at - EDGE),
+				num(math.abs(d))
+			))
+		end
+	end
+	return "min(" .. box .. ", calc(" .. table.concat(terms) .. "))"
+end
+
+-- The one target width below `card - CARD_PASS` that a target hugging `line` can take while its pane still has room
+-- for the card (`avail >= card - CARD_PASS`): the whole line's width for a short line, or the single wrap step that
+-- straddles `card - CARD_PASS - 12px` for a line that wraps; nil when none can fall below it.
+local function hug_width(line: Line, card: number?): number?
+	if card == nil then
+		return nil
+	end
+	local host = line.glyphs * GLYPH + 12
+	local room = (card :: number) - CARD_PASS
+	if hugs(host, card :: number) then
+		return host
+	end
+	local steps = visible_steps(line)
+	if #steps <= 1 then
+		return nil
+	end
+	local w_room = room - 12
+	if w_room <= 0 then
+		return nil
+	end
+	local h = eval_visible(steps, w_room) + 12
+	return if h < room - 0.001 then h else nil
+end
+
+-- The hover target's width: its line's visible width (the capsule's 12px pad included, hugging wrapped lines too),
+-- or the room its pane has for it (`avail`) when the pane is narrower than the card. The card takes its width from
+-- the target, the one box it can measure (it can't see the pane), so a target shorter than the card would hide from
+-- it that the pane is too narrow for the card: in such a pane the target widens to `avail` instead. The card caps
+-- itself there (`card_css`) and uncappedly allows the one discrete width `hug_width` can produce in a wide pane;
+-- 2px come off when `avail` itself falls within 0.75px of that width while narrow, so the two never collide.
+local function host_width(line: Line, avail: string, card: number?): string
+	local host = line.glyphs * GLYPH + 12
+	local steps = visible_steps(line)
+	local wraps = #steps > 1
+	local w = if wraps then "calc(" .. visible_width(line, "calc(" .. avail .. " - 12px)") .. " + 12px)" else num(host) .. "px"
+	local hug = hug_width(line, card)
+	if card == nil or (hug == nil and not wraps) then
+		return if wraps then w else "min(" .. w .. ", " .. avail .. ")"
 	end
 	local room = num((card :: number) - CARD_PASS - EDGE) .. "px"
+	local base = string.format("min(max(%s, clamp(0px, calc((%s - %s) * 100000), %s)), %s)", w, room, avail, room, avail)
+	if hug == nil then
+		return base
+	end
+	local hp = num(hug :: number) .. "px"
+	if not wraps then
+		return string.format(
+			"calc(%s - clamp(0px, calc((1px - max(%s - %s, %s - %s)) * 1000), 2px))",
+			base, avail, hp, hp, avail
+		)
+	end
 	return string.format(
-		"calc(min(max(%s, clamp(0px, calc((%s - %s) * 100000), %s)), %s) - clamp(0px, calc((1px - max(%s - %s, %s - %s)) * 1000), 2px))",
-		w, room, avail, room, avail, avail, w, w, avail
+		"calc(%s - min(clamp(0px, calc((0.75px - max(%s - %s, %s - %s)) * 1000), 2px), clamp(0px, calc((%s - %s) * 100000), 2px)))",
+		base, avail, hp, hp, avail, room, avail
 	)
 end
 
@@ -2686,17 +2815,18 @@ local function aligned(align: string, l: string, r: string, w: string): string
 	return "left: " .. l .. ";\n\tright: auto;"
 end
 
--- A single line centered or at the right (Display's Align): the line and its tips' layer as wide as the line, or
--- as their room where that is less (then as at the left: the room's padding keeps the dots), the hover target over
--- them at the edges a stacked line takes, and its copy over the line (see COPY_CSS).
+-- A single line centered or at the right (Display's Align): the line and its tips' layer as wide as what visibly
+-- fits (`visible_width`), placed across the meter, the hover target over them at the edges a stacked line takes,
+-- and its copy over the line (see COPY_CSS).
 local ROW_ALIGN_CSS = [==[
-/* Display's Align: the line as wide as it is, placed across the meter */
+/* Display's Align: the line as wide as what fits, placed across the meter */
 $METER::before,
 $METER::after,
 $METER_TRAY::before,
 $METER_TRAY::after {
+	--ou-w: $VIS_WIDTH;
 	$METER_SIDE
-	width: min($LINE_WIDTH, 100%);
+	width: var(--ou-w);
 	box-sizing: border-box;
 }
 $SPINE
@@ -2717,13 +2847,14 @@ $HOST_TRAY {
 }
 $COPY]==]
 
--- The target's copy of the line, centered or at its right end (Display's Align): a target is as wide as its pane's
--- room when that is narrower than the card (see `host_width`), so the copy keeps to the line's width where the line
--- is drawn.
+-- The target's copy of the line: sized to what visibly fits (`visible_width`), placed at its side inside the target
+-- (needed whenever the line aligns center/right or wraps, since the target widens to the pane's room when narrower
+-- than the card: see `host_width`).
 local COPY_CSS = [==[
 $HOST:not(.omp-usage-none)::before {
+	--ou-cw: $COPY_WIDTH;
 	$COPY_SIDE
-	width: min($LINE_WIDTH, calc(100% - 12px));
+	width: var(--ou-cw);
 	box-sizing: border-box;
 }]==]
 
@@ -2738,15 +2869,16 @@ $METER_SPINE::after {
 local ALIGN_SPINE_CSS = [==[
 $METER_SPINE::before,
 $METER_SPINE::after {
+	--ou-w: $SPINE_VIS_WIDTH;
 	$SPINE_METER_SIDE
-	width: min($LINE_WIDTH, $COL);
+	width: var(--ou-w);
 	box-sizing: border-box;
 }]==]
 
 -- Reader with attachments (see room_css): the target as wide as without them, its room the row's plus the padding
 -- the row starts inside; centered, across the composer's width as without them (`l`, `r`: its edges' insets there,
 -- Reader's or the tray's), from the row's left, which is the padding further in.
-local function reader_attached_css(host_px: number, card: number?, align: string): string
+local function reader_attached_css(line: Line, card: number?, align: string): string
 	local rules: { string } = {}
 	local spots = {
 		{ ctx = ":not(.sf-tray-ctx)", avail = READER_AVAIL, l = "22px", r = "22px" },
@@ -2760,12 +2892,12 @@ local function reader_attached_css(host_px: number, card: number?, align: string
 	for _, pad in READER_PADS do
 		local more = num(pad.left + pad.right) .. "px"
 		for _, at in spots do
-			local width = host_width(host_px, "calc(" .. at.avail .. " + " .. more .. ")", card)
-			local body = "width: " .. width .. ";"
+			local width = host_width(line, "calc(" .. at.avail .. " + " .. more .. ")", card)
+			local body = "--ou-hw: " .. width .. ";\n\twidth: var(--ou-hw);"
 			if align == "center" then
 				body ..= string.format(
-					"\n\tleft: calc(%s - %spx + max(0px, (100%% + %s - %s - %s - %s) / 2));\n\tright: auto;",
-					at.l, num(pad.left), more, at.l, at.r, width
+					"\n\tleft: calc(%s - %spx + max(0px, (100%% + %s - %s - %s - var(--ou-hw)) / 2));\n\tright: auto;",
+					at.l, num(pad.left), more, at.l, at.r
 				)
 			end
 			table.insert(rules, line_pane .. " .sf-dock.sf-chat-reader" .. pad.dock .. at.ctx .. " " .. EXPAND_SLOT .. " {\n\t" .. body .. "\n}")
@@ -2792,9 +2924,9 @@ local function console_attached_css(align: string, top: string, width: string, b
 	-- (Under the bar, in the input's box: the capsule's pad in from its sides, see UNDER_STYLES)
 	local inset = if below then "6px" else "0px"
 	local css = row .. " {\n\tposition: relative;\n}\n"
-		.. row .. slot .. " {\n\t"
-		.. aligned(align, inset, inset, width)
-		.. "\n\ttop: calc(100% + 20px + " .. top .. ");\n\twidth: " .. width .. ";\n}"
+		.. row .. slot .. " {\n\t--ou-hw: " .. width .. ";\n\t"
+		.. aligned(align, inset, inset, "var(--ou-hw)")
+		.. "\n\ttop: calc(100% + 20px + " .. top .. ");\n\twidth: var(--ou-hw);\n}"
 	if not below then
 		-- (not folded: that row has no height, and the target is over the composer, as without attachments)
 		local live = ".sf-chat-console:not(.sf-tray-ctx):not(.sf-folded)"
@@ -2852,7 +2984,10 @@ end
 -- The geometry for Display's Position (ROW_CSS or STACK_CSS), filled for the line's pane; `card`: its card's
 -- width in px (see `host_width`).
 local function geometry_css(line: Line, settings: Settings, card: number?): string
-	local host_px = line.glyphs * GLYPH + 12
+	local align = settings.align
+	local stacked = settings.place == "stack"
+	local wraps = not stacked and #visible_steps(line) > 1
+	local meter_pad = if align ~= "left" and wraps then DOTS_PX - 2 else DOTS_PX
 	local vars: { [string]: string } = {
 		METER = meter(),
 		METER_TRAY = meter(".sf-tray-ctx"),
@@ -2861,11 +2996,11 @@ local function geometry_css(line: Line, settings: Settings, card: number?): stri
 		HOST_SPINE = host(".sf-chat-spine"),
 		HOST_CONSOLE = host(".sf-chat-console"),
 		HOST_TRAY = host(".sf-tray-ctx"),
-		WIDTH = host_width(host_px, "calc(100% - 20px)", card),
-		WIDTH_READER = host_width(host_px, READER_AVAIL, card),
-		WIDTH_SPINE = host_width(host_px, "calc(100% - 2 * var(--sp-side) + 12px)", card),
-		WIDTH_CONSOLE = host_width(host_px, "calc(min(100%, 1040px) - var(--cn-gut) + 12px)", card),
-		WIDTH_TRAY = host_width(host_px, TRAY_AVAIL, card),
+		WIDTH = host_width(line, "calc(100% - 20px)", card),
+		WIDTH_READER = host_width(line, READER_AVAIL, card),
+		WIDTH_SPINE = host_width(line, "calc(100% - 2 * var(--sp-side) + 12px)", card),
+		WIDTH_CONSOLE = host_width(line, "calc(min(100%, 1040px) - var(--cn-gut) + 12px)", card),
+		WIDTH_TRAY = host_width(line, TRAY_AVAIL, card),
 		LIFT = num(LIFT_PX) .. "px",
 	}
 	-- the target's top above the hairline: the meter METER_ABOVE px above the column's top, the line LIFT_PX over
@@ -2874,18 +3009,19 @@ local function geometry_css(line: Line, settings: Settings, card: number?): stri
 	local function above_top(height: number): string
 		return num(-(METER_ABOVE + 1 + LIFT_PX + height)) .. "px"
 	end
-	local align = settings.align
 	-- the line's width, as its hover copy's, so the two lie glyph for glyph
 	local line_w = num(line.glyphs * GLYPH) .. "px"
 	-- Spine's rules (`template`) for each column width, the line placed across the column (8px into the meter)
 	local function spine(template: string): string
 		local parts: { string } = {}
 		for _, width in SPINE_COLS do
+			local vis = visible_width(line, width.col)
 			table.insert(parts, fill(template, {
 				METER_SPINE = meter(width.region),
 				COL = width.col,
-				SPINE_METER_SIDE = aligned(align, "8px", "calc(100% - 8px - " .. width.col .. ")", line_w),
-				RESERVE_SPINE = reserve(line, width.col),
+				SPINE_VIS_WIDTH = vis,
+				SPINE_METER_SIDE = aligned(align, "8px", "calc(100% - 8px - " .. width.col .. ")", if stacked then line_w else "var(--ou-w)"),
+				RESERVE_SPINE = reserve(line, width.col, meter_pad),
 				LINE_WIDTH = line_w,
 				SPINE_UNDER = num(SPINE_UNDER) .. "px",
 			}))
@@ -2895,29 +3031,32 @@ local function geometry_css(line: Line, settings: Settings, card: number?): stri
 	local console_l = "calc(max(0px, (100% - 1040px) / 2) + var(--cn-gut) - 12px)"
 	local console_r = "max(0px, calc((100% - 1040px) / 2))"
 	vars.LINE_WIDTH = line_w
-	vars.METER_SIDE = aligned(align, "0", "0", line_w)
+	vars.VIS_WIDTH = visible_width(line, "100%")
+	vars.METER_SIDE = aligned(align, "0", "0", if stacked then line_w else "var(--ou-w)")
 	-- each target by the width it is drawn at (`host_width`'s), so a target widened to its pane's room stays in it
 	-- the meter's edges less the capsule's 6px pad: Tern (0.9.53) draws the meter 16px in from the composer's edges,
 	-- Reader's 28px
-	vars.HOST_SIDE = aligned(align, "10px", "10px", vars.WIDTH)
-	vars.READER_SIDE = aligned(align, "22px", "22px", vars.WIDTH_READER)
-	vars.SPINE_HOST_SIDE = aligned(align, "calc(var(--sp-side) - 6px)", "calc(var(--sp-side) - 6px)", vars.WIDTH_SPINE)
-	vars.CONSOLE_SIDE = aligned(align, console_l, console_r, vars.WIDTH_CONSOLE)
+	local host_ref = if stacked then nil else "var(--ou-hw)"
+	vars.HOST_SIDE = aligned(align, "10px", "10px", host_ref or vars.WIDTH)
+	vars.READER_SIDE = aligned(align, "22px", "22px", host_ref or vars.WIDTH_READER)
+	vars.SPINE_HOST_SIDE = aligned(align, "calc(var(--sp-side) - 6px)", "calc(var(--sp-side) - 6px)", host_ref or vars.WIDTH_SPINE)
+	vars.CONSOLE_SIDE = aligned(align, console_l, console_r, host_ref or vars.WIDTH_CONSOLE)
 	-- Under the bar, Console's target in the input's box, the capsule's pad in from its sides
-	local console_in = host_width(host_px, "calc(min(100%, 1040px) - var(--cn-gut))", card)
-	vars.TRAY_SIDE = aligned(align, "calc(var(--sf-tray-ctx-l, 22px) - 6px)", "calc(var(--sf-tray-ctx-r, 22px) - 6px)", vars.WIDTH_TRAY)
-	vars.COPY = if align == "left"
+	local console_in = host_width(line, "calc(min(100%, 1040px) - var(--cn-gut))", card)
+	vars.TRAY_SIDE = aligned(align, "calc(var(--sf-tray-ctx-l, 22px) - 6px)", "calc(var(--sf-tray-ctx-r, 22px) - 6px)", host_ref or vars.WIDTH_TRAY)
+	vars.COPY = if align == "left" and not wraps
 		then ""
 		else fill(COPY_CSS, {
 			HOST = vars.HOST,
-			LINE_WIDTH = line_w,
+			COPY_WIDTH = visible_width(line, "calc(100% - 12px)"),
 			COPY_SIDE = if align == "right"
 				then "left: auto;\n\tright: 6px;"
-				else "left: calc(50% - min(" .. line_w .. ", calc(100% - 12px)) / 2);\n\tright: auto;",
+				elseif align == "center" then "left: calc(50% - var(--ou-cw) / 2);\n\tright: auto;"
+				else "left: 6px;\n\tright: auto;",
 		})
 	-- Spine's target, 1px over the line under the hairline and Tern's labels (SPINE_UNDER)
 	vars.SPINE_TOP = num(SPINE_UNDER + 14 - METER_ABOVE - 1) .. "px"
-	if settings.place ~= "stack" then
+	if not stacked then
 		local below = settings.place == "below"
 		vars.LINE_Y = if below
 			then "top: calc(100% + 4px);\n\tbottom: auto;\n\tmargin-bottom: 0;"
@@ -2941,10 +3080,11 @@ local function geometry_css(line: Line, settings: Settings, card: number?): stri
 		-- Console's line in the box, as far in from the box's sides as the capsule's pad (6px in from the meter's ends,
 		-- `l` and `r`: at the ends the capsule lay on the box's border and round corners), and CONSOLE_INSET down
 		local function console_line(region: string, l: string, r: string): string
+			local box = "calc(100% - " .. l .. " - " .. r .. ")"
 			return meter(region) .. "::before,\n" .. meter(region) .. "::after {\n\t"
 				.. (if align == "left"
 					then "left: " .. l .. ";\n\tright: " .. r .. ";"
-					else aligned(align, l, r, line_w) .. "\n\twidth: min(" .. line_w .. ", calc(100% - " .. l .. " - " .. r .. "));")
+					else "--ou-w: " .. visible_width(line, box) .. ";\n\t" .. aligned(align, l, r, "var(--ou-w)") .. "\n\twidth: var(--ou-w);\n\tbox-sizing: border-box;")
 				.. "\n\tmargin-top: " .. num(CONSOLE_INSET) .. "px;\n}\n"
 		end
 		-- Over the tray the meter runs between the tray's sides, not the box's: the same place in the box from there
@@ -2968,23 +3108,23 @@ local function geometry_css(line: Line, settings: Settings, card: number?): stri
 				)
 				.. host(".sf-chat-console") .. " {\n\tz-index: 1;\n}\n"
 				-- the target in the box, placed from the composer whether Tern lifted the meter or not
-				.. host(".sf-dock.sf-chat-console") .. " {\n\t"
-				.. aligned(align, "calc(" .. console_l .. " + 6px)", "calc(" .. console_r .. " + 6px)", console_in)
-				.. "\n\ttop: " .. vars.HOST_TOP .. ";\n\twidth: " .. console_in .. ";\n\tmargin-top: " .. num(CONSOLE_INSET) .. "px;\n}\n"
+				.. host(".sf-dock.sf-chat-console") .. " {\n\t--ou-hw: " .. console_in .. ";\n\t"
+				.. aligned(align, "calc(" .. console_l .. " + 6px)", "calc(" .. console_r .. " + 6px)", "var(--ou-hw)")
+				.. "\n\ttop: " .. vars.HOST_TOP .. ";\n\twidth: var(--ou-hw);\n\tmargin-top: " .. num(CONSOLE_INSET) .. "px;\n}\n"
 				.. host(".sf-chat-console") .. ":hover {\n\tz-index: 5;\n}"
 			else console_tray_host(vars.HOST_TOP)
-		vars.RESERVE = reserve(line, "100%")
+		vars.RESERVE = reserve(line, "100%", meter_pad)
 		vars.SPINE = spine(ROW_SPINE_CSS)
 		local css = fill(ROW_CSS, vars)
 		local attached = console_attached_css(
 			align,
 			vars.HOST_TOP,
-			host_width(host_px, if below then "calc(100% - 12px)" else "100%", card),
+			host_width(line, if below then "calc(100% - 12px)" else "100%", card),
 			below
 		)
-			.. "\n" .. reader_attached_css(host_px, card, align)
+			.. "\n" .. reader_attached_css(line, card, align)
 		if align == "left" then
-			return css .. "\n" .. attached
+			return css .. (if vars.COPY ~= "" then "\n" .. vars.COPY else "") .. "\n" .. attached
 		end
 		vars.SPINE = spine(ALIGN_SPINE_CSS)
 		return css .. "\n" .. fill(ROW_ALIGN_CSS, vars) .. "\n" .. attached
@@ -3004,8 +3144,8 @@ local function geometry_css(line: Line, settings: Settings, card: number?): stri
 	vars.SPINE = spine(STACK_SPINE_CSS)
 	vars.TRAY_TERM = TRAY_TERM
 	return fill(STACK_CSS, vars)
-		.. "\n" .. console_attached_css(align, vars.HOST_TOP, host_width(host_px, "100%", card), false)
-		.. "\n" .. reader_attached_css(host_px, card, align)
+		.. "\n" .. console_attached_css(align, vars.HOST_TOP, host_width(line, "100%", card), false)
+		.. "\n" .. reader_attached_css(line, card, align)
 end
 
 local function text_layer_clips(layers: number): string
@@ -3044,8 +3184,9 @@ local function line_css(line: Line, model: Model, settings: Settings, card: numb
 	local hover_box = if line.ghosts then "\n\tcontent: " .. line_content(drawn, true, own) .. ";" else ""
 	local hover_paint, hover_at, hover_size = paint, "0 0", "auto"
 	local copy_top = if folded then "calc(1px - var(--ou-skip, 0px))" else "1px"
+	local wraps = line.rows == nil and #visible_steps(line) > 1
 	if line.rows == nil then
-		hover_box ..= "\n\tpadding-right: " .. reserve(line, "calc(100% - 12px)") .. ";"
+		hover_box ..= "\n\tpadding-right: " .. reserve(line, "calc(100% - 12px)", if wraps then DOTS_PX - 2 else DOTS_PX) .. ";"
 	end
 	if short then
 		-- The copy is one box, and has the narrow copy too: a row above the line, each cut off as the box is one
@@ -3110,7 +3251,7 @@ local function line_css(line: Line, model: Model, settings: Settings, card: numb
 				-- (its text takes the first layer's paint: the narrow copy's, or the repeats')
 				COLOR = if short or line.ghosts then "transparent" else "var(--t4)",
 				SHORT = if short
-					then fill(SHORT_TIPS, { DOTS = num(DOTS_PX) .. "px", CLIPS = text_layer_clips(#rest.images) })
+					then fill(SHORT_TIPS, { DOTS = num(if settings.align ~= "left" and wraps then DOTS_PX - 2 else DOTS_PX) .. "px", CLIPS = text_layer_clips(#rest.images) })
 					elseif line.ghosts then "\n\tbackground-clip: " .. text_layer_clips(#rest.images) .. ";"
 					else "",
 				IMAGES = if #rest.images > 0 then table.concat(rest.images, ", ") else "none",
@@ -3895,8 +4036,8 @@ local function card_css(rows: { Row }, target: string?, side: string?, host_px: 
 	local cap = "100% + " .. num(CARD_PASS) .. "px"
 	if target == nil then
 		local host = host_px or 0
-		if hugs(host, card_px(rows)) then
-			-- its target is as wide as its short line, not as its pane's room: no cap
+		if host > 0 and hugs(host, card_px(rows)) then
+			-- its target is as wide as its short or wrapped line, not as its pane's room: no cap
 			cap ..= string.format(" + clamp(0px, calc((0.5px - max(100%% - %spx, %spx - 100%%)) * 100000), 100000px)", num(host), num(host))
 		end
 		fit = "\n\tmax-width: calc(" .. cap .. ");\n\toverflow: hidden;\n\ttext-fit: shrink consistent;"
@@ -4254,7 +4395,8 @@ local function sheet(model: Model, settings: Settings, p: Pulse?, hint: string):
 		METER_STILL = meter(if reduced then nil else ".sf-still"),
 	})
 	local rows = card_logos(card(model, hint, settings.card_rows), model, settings)
-	local css = line_css(line, model, settings, card_px(rows)) .. card_css(rows, nil, settings.align, line.glyphs * GLYPH + 12) .. still
+	local card_w = card_px(rows)
+	local css = line_css(line, model, settings, card_w) .. card_css(rows, nil, settings.align, hug_width(line, card_w)) .. still
 	-- Only while it runs: a sheet rewritten later (a countdown tick) must not replay it.
 	if p and not reduced and tern.now() < p.until_ms then
 		css ..= pulse_css(line, p)

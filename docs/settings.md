@@ -36,7 +36,7 @@ The **Line** tab:
 
 The **Widget** tab, here with the widget in the bar, showing All providers in a Compact card:
 
-<img src="images/settings-widget.png" alt="The settings panel's Widget tab. On the left, its settings in a column: In the widget bar switched On; Shows with four pills, Same as the line, Current model, All providers (picked) and Selected providers; Names with Lead window (picked) and Lowest window; Its text with Provider, Window and Share all on; Card with Full and Compact (picked); Tabs On; A click on Its card, beside Settings panel and Quota details. On the right, a preview of the widget's card as Tern draws it: All, Claude and Codex tabs, All picked, then Claude under its logo and Ultra and Codex under its logo and Pro 200, a row per window with its share and countdown over a bar in the provider's colors, and the Details and Settings buttons; under the card, the widget reads Claude 5H 62% beside its ring. Below, the Gauge section, where a click on the gauge opens the Settings panel (picked) or the Quota details" width="756">
+<img src="images/settings-widget.png" alt="The settings panel's Widget tab. On the left, its settings in a column: In the widget bar switched On; Shows with four pills, Same as the line, Current model, All providers (picked) and Selected providers; Names with Lead window (picked) and Lowest window; Its text with Provider, Window and Share all on; Card with Full and Compact (picked); Tabs On; A click on Its card, beside Settings panel and Quota details. On the right, a preview of the widget's card as Tern draws it: All, Stencil, Claude and Codex tabs, All picked, then Stencil under Max, Claude under its logo and Ultra, and Codex under its logo and Pro 200, a row per window with its share and countdown over a bar in the provider's colors, and the Details and Settings buttons; under the card, the widget reads Claude 7D 88% beside its ring. Below, the Gauge section, where a click on the gauge opens the Settings panel (picked) or the Quota details" width="756">
 
 The **Alerts & updates** tab, here with alerts on:
 
@@ -50,15 +50,15 @@ Prefer the keyboard? **omp Usage: Settings…** in the palette has all the same 
 **All providers**, one after another. Each provider's heading carries its plan, with a bar in its colors beside its
 rows:
 
-<img src="images/card-all.png" alt="All providers: Claude and Codex on one line, and a card with a white heading per provider, each with its plan pill (Ultra, Pro 200) and a bar in its colors down the card's edge beside its windows and saved resets" width="722">
+<img src="images/card-all.png" alt="All providers: Stencil, Claude and Codex on one line, and a card with a white heading per provider, each with its plan pill (Max, Ultra, Pro 200) and a bar in its colors down the card's edge beside its windows and saved resets" width="722">
 
 **Selected providers**, here Codex and Muse while an Opus model is in use:
 
 <img src="images/line-selected.png" alt="Selected providers: Codex's weekly window with two saved resets, then Muse's 5-hour window in amber at 18% and its weekly window at 100%, on the line's glass strip above the composer" width="720">
 
-**Colors**, with Claude on Sunset and Codex on a custom `#22d3ee, #a78bfa`:
+**Colors**, with Stencil on a custom `#10b981, #38bdf8`, Claude on Sunset and Codex on a custom `#22d3ee, #a78bfa`:
 
-<img src="images/card-colors.png" alt="Custom colors: Claude in a red-orange gradient and Codex in cyan to violet, on the line and in the card, each heading with its bar in its colors beside Muse's in the preset blue" width="722">
+<img src="images/card-colors.png" alt="Custom colors: Stencil in emerald to cyan, Claude in a red-orange Sunset gradient, and Codex in cyan to violet, on the line and in the card, each heading with its bar in its colors" width="722">
 
 ## Several accounts
 
