@@ -311,7 +311,8 @@ export type Pace = { ratio: number, empty_in_ms: number? }
 -- `under`: below 1% left (the share reads `<1%`). `passed`: its reset time has gone by, so the share shown is
 -- the old window's; it reads `reset` (and `pct` is 100). `resets_at`: when it resets (epoch ms; `exact` to the
 -- minute or not), from the cache's own time, never from when it was read. `remaining`: the share left as a
--- fraction, unrounded when the cache says it. `pace`: see Pace, while the settings show it.
+-- fraction, unrounded when the cache says it. `pace`: see Pace, while the settings show it. `past`: a window used
+-- past its limit (Stencil's plan goes on a while), its share used in percent (`107`); `pct` is 0.
 export type Window = {
 	label: string,
 	pct: number,
@@ -329,10 +330,11 @@ export type Window = {
 	exact: boolean?,
 	remaining: number?,
 	pace: Pace?,
+	past: number?,
 }
 -- A window as the cache (schema 2) states it: provider id, window key (`5h`, `7d`, `monthly`), the label its
--- line uses, the share left (0–1, unrounded), when it resets and how long it runs (ms); `observed_at`: when its
--- entry was observed.
+-- line uses, the share left (0–1, unrounded), when it resets and how long it runs (ms); `used`: the share used, for
+-- a window past its limit (over 1); `observed_at`: when its entry was observed.
 export type CacheWindow = {
 	provider: string?,
 	key: string,
@@ -340,6 +342,7 @@ export type CacheWindow = {
 	account: string?,
 	scope: string?,
 	remaining: number,
+	used: number?,
 	resets_at: number?,
 	window_ms: number?,
 	observed_at: number?,
@@ -1005,6 +1008,7 @@ local function exact_of(value: any, provider: string?, observed_at: number?): { 
 				account = if type(item.account) == "string" then item.account else nil,
 				scope = if type(item.scope) == "string" then item.scope else nil,
 				remaining = item.remaining,
+				used = number_or_nil(item.used),
 				resets_at = number_or_nil(item.resetsAt),
 				window_ms = number_or_nil(item.windowMs),
 				observed_at = observed_at,
@@ -2138,7 +2142,7 @@ local function window_signature(window: Window): string
 	local s = string.format(
 		"%s:%s:%s:%s:%s:%s:%s:%s:%s%s",
 		window.label,
-		pct_text(window),
+		if window.past then tostring(window.past) .. "+" else pct_text(window),
 		window.reset or "",
 		tostring(window.saved or ""),
 		window.expires or "",
@@ -2298,6 +2302,8 @@ local function timed(windows: { Window }, exact: { CacheWindow }?, base: number,
 		local stated = find(window.label)
 		if stated then
 			window.remaining = stated.remaining
+			local used = math.floor((stated.used or 0) * 100 + 1e-9)
+			window.past = if used > 100 then used else nil
 			window.resets_at = stated.resets_at
 			window.exact = if stated.resets_at then true else nil
 			if shown ~= "off" and not window.passed then
@@ -2314,7 +2320,7 @@ local function timed(windows: { Window }, exact: { CacheWindow }?, base: number,
 			end
 		end
 		if window.passed or (window.resets_at and (window.resets_at :: number) <= now) then
-			window.passed, window.pct, window.under, window.reset, window.remaining, window.pace = true, 100, nil, nil, nil, nil
+			window.passed, window.pct, window.under, window.reset, window.remaining, window.pace, window.past = true, 100, nil, nil, nil, nil, nil
 		elseif window.resets_at and window.exact then
 			window.reset = span_to(window.resets_at :: number, now)
 		end
@@ -2630,21 +2636,29 @@ end
 -- A window's share as the model says it (Display's Shares): what's left, or what's gone. Used is 100 less the share
 -- left as it reads (`pct_text`: whole percents rounded down, `<1%` below one), so the two always add up: `29%` used
 -- for `71%` left, `>99%` where left reads `<1%`, `100%` at `0%`. A window whose reset has passed reads `reset` either
--- way. `share_of` is the number its bar fills to; warning colors go by what's left in both.
+-- way. `share_of` is the number its bar fills to; warning colors go by what's left in both. A window past its limit
+-- says how far it's used either way (`107% used`), as omp's /usage does: `0% left` would hide it.
 local function share_of(model: Model, pct: number): number
 	return if model.used then 100 - pct else pct
 end
 
 local function share_label(model: Model, window: Window): string
-	if not model.used or window.passed then
+	if window.past then
+		return tostring(window.past) .. "%"
+	elseif not model.used or window.passed then
 		return pct_text(window)
 	end
 	return if window.under then ">99%" else tostring(100 - window.pct) .. "%"
 end
 
 -- The word after a share: `left`, or `used`.
-local function share_word(model: Model): string
-	return if model.used then "used" else "left"
+local function share_word(model: Model, window: Window?): string
+	return if model.used or (window and window.past) then "used" else "left"
+end
+
+-- A window's share where it stands without its word: only one past its limit keeps it, among shares left.
+local function share_said(model: Model, window: Window): string
+	return share_label(model, window) .. (if window.past and not model.used then " used" else "")
 end
 
 -- Each window's share, by provider and window (a window whose reset has passed has none yet).
@@ -2972,6 +2986,7 @@ return {
 	share_of = share_of,
 	share_label = share_label,
 	share_word = share_word,
+	share_said = share_said,
 	redrawn_facts = redrawn_facts,
 	usage_opens = usage_opens,
 	COMBINED = COMBINED,

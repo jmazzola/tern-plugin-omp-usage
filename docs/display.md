@@ -139,6 +139,7 @@ provider's logo before its name too; the quota details always do.
 the card and in the quota details, and bars and dials fill to match. Used is always 100 minus what Left would show,
 so the two add up: `>99% used` where Left reads `<1%`, and `100% used` at `0% left`. Where the line drops the word
 `left` (Compact, several providers, a narrow pane), it keeps `used`, so a bare share always means what's left.
+A window you've gone past the limit of says how far with either setting: `107% used`, in red.
 Warning colors, alerts and the widget bar still go by what's left.
 
 ## Motion

@@ -498,7 +498,9 @@ local function view(rows: { Row }, logos: { [number]: boolean }?): (Node, string
 			}
 			-- a window that has reset since it was measured has no share yet (`reset`): no meter, as on the line
 			if row.share then
-				table.insert(content, ui.el("div", { class = "oud-track", attrs = { role = "meter", ["aria-label"] = row.text .. (if unit == "used" then " used" else " remaining"), ["aria-valuenow"] = tostring((row.share :: number) * 100), ["aria-valuemin"] = "0", ["aria-valuemax"] = "100" } }, {
+				-- (past its limit it says `107% used`, whatever its meter shows)
+				local past = (tonumber(string.match(share or "", "^(%d+)%%$")) or 0) > 100
+				table.insert(content, ui.el("div", { class = "oud-track", attrs = { role = "meter", ["aria-label"] = row.text .. (if unit == "used" then " used" else " remaining"), ["aria-valuenow"] = if past then "100" else tostring((row.share :: number) * 100), ["aria-valuemin"] = "0", ["aria-valuemax"] = "100" } }, {
 					ui.el("div", { class = "oud-fill" }),
 				}))
 			end

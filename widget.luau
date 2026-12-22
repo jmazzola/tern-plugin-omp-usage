@@ -285,7 +285,7 @@ local function headline(model: Model, settings: Settings, style: string): (strin
 		table.insert(said, if window.account then (window.account :: string) .. " " .. name else name)
 	end
 	if on.share or (style == "text" and not on.provider and not on.window) then
-		table.insert(said, data.share_label(model, window))
+		table.insert(said, data.share_said(model, window))
 	end
 	local text = table.concat(said, " ")
 	if window.passed then

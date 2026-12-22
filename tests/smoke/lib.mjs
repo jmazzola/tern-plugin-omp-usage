@@ -131,9 +131,13 @@ export class Profile {
     this.setStatus(DEFAULT_STATUS);
     const slash = (p) => p.replaceAll("\\", "/");
     // QA_OMP_OVERLAY: more omp settings for a sweep (YAML, top-level keys), e.g. a cheap model for subagents
+    const more = process.env.QA_OMP_OVERLAY ?? "";
+    // the model the fixture caches have an entry for (fixtures.mjs, sweep-caches.mjs: chip Opus 5.5), whatever the
+    // user's own default is: under any other, Current model finds no entry and the line shows the overlay's status
+    const model = /^modelRoles:/m.test(more) ? "" : "modelRoles:\n  default: anthropic/claude-opus-5-5\n";
     writeFileSync(
       join(this.root, "overlay.yml"),
-      `statusLine:\n  showHookStatus: true\nextensions:\n  - ${slash(join(this.root, "demo-status.js"))}\n${process.env.QA_OMP_OVERLAY ?? ""}`
+      `statusLine:\n  showHookStatus: true\nextensions:\n  - ${slash(join(this.root, "demo-status.js"))}\n${model}${more}`
     );
     writeFileSync(
       this.wrapper,

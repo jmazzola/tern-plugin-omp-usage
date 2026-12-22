@@ -551,6 +551,8 @@ function windowParts(report, applies, bares, account, bare, now) {
           : undefined;
     if (!Number.isFinite(remainingFrac)) continue;
     const remaining = Math.min(1, Math.max(0, remainingFrac));
+    // Past its limit: omp keeps counting where the provider does (Stencil's plan goes on a while after 100%).
+    const past = Number.isFinite(amount.usedFraction) && amount.usedFraction > 1;
     const stash = w.key === "7d" ? stashFor(report, limit, !scope, now) : 0;
     const expiryLeft = stash > 0 ? expiringResetLeft(report, limit, now, !scope) : undefined;
     const extra = stash <= 0
@@ -576,6 +578,7 @@ function windowParts(report, applies, bares, account, bare, now) {
       ...(account ? { account } : {}),
       ...(shownScope ? { scope: shownScope } : {}),
       remaining,
+      ...(past ? { used: amount.usedFraction } : {}),
       ...(resetsAt !== undefined ? { resetsAt } : {}),
       ...(Number.isFinite(w.ms) ? { windowMs: w.ms } : {}),
       text,
@@ -789,11 +792,11 @@ function detailsFor(view, provider, bare) {
       for (const detail of limitDetails(limit, { estimates: !report.stale && !rolled, includeShare: !metered })) {
         // A quantity with no drawable window keeps its scope as plain text.
         if (metered) add(detail, account, window);
-        else add({ text: `${scoped || cleanText(limit.displayLabel || limit.id)}: ${detail.text}` }, account);
+        else add({ text: `${scoped || cleanText(limit.displayLabel || limit.label || limit.id)}: ${detail.text}` }, account);
       }
       if (!metered && Number.isFinite(limit.window?.resetsAt)) {
         const reset = new Date(limit.window.resetsAt);
-        if (Number.isFinite(reset.getTime())) add({ text: `${scoped || cleanText(limit.displayLabel || limit.id)} resets ${reset.toISOString().slice(0, 16).replace("T", " ")} UTC` }, account);
+        if (Number.isFinite(reset.getTime())) add({ text: `${scoped || cleanText(limit.displayLabel || limit.label || limit.id)} resets ${reset.toISOString().slice(0, 16).replace("T", " ")} UTC` }, account);
       }
     }
   }
@@ -854,9 +857,10 @@ function render(state, ctx) {
 //   plugin needs to tell an account (`alice 7d`) from a tier (`Fable 7d`) and
 //   to let the user order and pick accounts.
 // - windows: the line's windows in its order, { provider, key, label,
-//   account?, scope?, remaining, resetsAt?, windowMs?, text } (see
+//   account?, scope?, remaining, used?, resetsAt?, windowMs?, text } (see
 //   windowParts): `provider` the provider id, `label` as the line names it,
-//   `remaining` the fraction left, unrounded, `resetsAt` epoch ms, `text` its
+//   `remaining` the fraction left, unrounded, `used` the fraction used, only
+//   past the limit (over 1), `resetsAt` epoch ms, `text` its
 //   piece of the line. A window whose reset time had passed when it was
 //   written reads `<label> reset` in the line.
 // - ids: the chip name of every model whose id isn't its name, by id, for a

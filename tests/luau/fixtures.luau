@@ -21,6 +21,7 @@ export type Win = {
 	account: string?,
 	scope: string?,
 	saved: number?,
+	used: number?,
 	passed_text: boolean?,
 }
 
@@ -54,7 +55,8 @@ function F.short(ms: number): string
 	return if hh > 0 then string.format("%dd %dh", d, hh) else string.format("%dd", d)
 end
 
--- One window: `opts` has label, key, ms (length), r (share left), at (resetsAt), provider, account, scope, saved.
+-- One window: `opts` has label, key, ms (length), r (share left), at (resetsAt), provider, account, scope, saved, used
+-- (the share used, for a window past its limit).
 function F.win(opts: any): Win
 	return {
 		label = opts.label,
@@ -66,6 +68,7 @@ function F.win(opts: any): Win
 		account = opts.account,
 		scope = opts.scope,
 		saved = opts.saved,
+		used = opts.used,
 	}
 end
 
@@ -95,6 +98,9 @@ function F.cache_window(w: Win): { [string]: any }
 	end
 	if w.scope then
 		item.scope = w.scope
+	end
+	if w.used then
+		item.used = w.used
 	end
 	if w.at then
 		item.resetsAt = w.at

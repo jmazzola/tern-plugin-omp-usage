@@ -291,6 +291,44 @@ test("accounts omp can't read usage for, or turned off, show with why instead of
   ]);
 });
 
+test("a window past its limit says how far it's used, one at it doesn't", async (t) => {
+  const window = (id, durationMs, usedFraction) => ({
+    id: `stencil:${id}`,
+    label: "omp pass",
+    scope: { provider: "stencil", windowId: id, shared: true },
+    window: { id, durationMs, resetsAt: Date.now() + 3600000 },
+    amount: { used: usedFraction * 100, limit: 100, remaining: 0, usedFraction, remainingFraction: 0, unit: "percent" },
+  });
+  const usage = { reports: [{ provider: "stencil", metadata: {}, limits: [window("5h", 18000000, 1.07), window("7d", 604800000, 1)] }] };
+  const cache = await nativeCache(t, usage, [{ provider: "stencil", id: "deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash" }]);
+  const [five, seven] = cache.providers.stencil.windows;
+  assert.deepEqual([five.remaining, five.used], [0, 1.07]);
+  assert.equal(seven.remaining, 0);
+  assert.ok(!("used" in seven));
+  assert.match(five.text, /^5h ░+ 0% left/, "its piece keeps the grammar older plugin copies read");
+});
+
+test("omp's balances with no window read by their names, in dollars and kWh, overdrawn ones as such", async (t) => {
+  const usage = { reports: [{ provider: "neuralwatt", limits: [
+    {
+      id: "neuralwatt:daily-free", label: "Daily free", scope: { provider: "neuralwatt" },
+      window: { id: "1d", label: "Daily free", durationMs: 86400000, resetsAt: Date.now() + 3600000 },
+      amount: { used: 1.5, limit: 5, remaining: 3.5, usedFraction: 0.3, remainingFraction: 0.7, unit: "kwh" },
+    },
+    { id: "neuralwatt:credits", label: "API credits", scope: { provider: "neuralwatt" }, amount: { used: 6.5, limit: 5, remaining: -1.5, unit: "usd" } },
+  ] }] };
+  const cache = await nativeCache(t, usage, [{ provider: "neuralwatt", id: "glm-5", name: "GLM 5" }]);
+  assert.match(cache.providers.neuralwatt.line, /^Neuralwatt 1d █+░+ 70% left/);
+  assert.deepEqual(cache.providers.neuralwatt.details.map((d) => d.text), [
+    "Remaining: 3.5 kWh",
+    "Used: 1.5 kWh",
+    "Limit: 5 kWh",
+    "API credits: Overdrawn: USD 1.50",
+    "API credits: Used: USD 6.50",
+    "API credits: Limit: USD 5.00",
+  ]);
+});
+
 test("the cache names each model's chip by its id, for a chip that shows the id", async (t) => {
   const usage = {
     reports: [{

@@ -25,6 +25,7 @@ local line_parts = data.line_parts
 local share_of = data.share_of
 local share_label = data.share_label
 local share_word = data.share_word
+local share_said = data.share_said
 
 -- A window's share left as it reads, to tell the lowest of several by: `<1%` (`under`), whose `pct` is 0 as an
 -- empty window's is, comes after `0%`.
@@ -68,7 +69,7 @@ local SPINE_ROOM_PX = ROOM_PX + SPINE_UNDER - 9
 -- is placed from the column, so its copy of the line lands on the line only with this right (a px off, the line sat
 -- that much off its capsule and jumped when hovered).
 local METER_ABOVE = 11.5
--- How far over the column Tern lifts the meter over its agents tray (before `--sf-tray-lift`): 12px. The target goes
+-- How far over the column Tern lifts the meter over its agents tray (before TRAY_LIFT): 12px. The target goes
 -- as much lower there as this is less than METER_ABOVE.
 local TRAY_METER_ABOVE = 12
 local TRAY_SHIFT = METER_ABOVE - TRAY_METER_ABOVE
@@ -629,6 +630,8 @@ local function stack_of(model: Model, settings: Settings): Line
 	local barred = on.bar and (style == "instrument" or style == "blocks")
 	-- Compact drops the word after a share, but not `used`: a bare `38%` reads as what's left
 	local word = if style == "compact" and not model.used then "" else " " .. share_word(model)
+	-- (nor for a window past its limit: `107% used`)
+	local word_w = glyph_count(word)
 	local entries: { StackEntry } = {}
 	for g, group in model.groups do
 		local dim = if group.as_of then true else nil
@@ -711,7 +714,7 @@ local function stack_of(model: Model, settings: Settings): Line
 				sum.text,
 				if model.used then "most used" else "lowest",
 				if low.label ~= "" then low.label .. " " else "",
-				share_label(model, window)
+				share_said(model, window)
 			)
 			if room == nil or cells(said) <= room :: number then
 				sum.text = said
@@ -747,6 +750,9 @@ local function stack_of(model: Model, settings: Settings): Line
 			label_w = math.max(label_w, cells(entry.label))
 			if not window.passed then
 				share_w = math.max(share_w, glyph_count(share_label(model, window)))
+				if window.past then
+					word_w = glyph_count(" used")
+				end
 			end
 			reset_w = math.max(reset_w, glyph_count(entry.reset))
 		end
@@ -817,7 +823,7 @@ local function stack_of(model: Model, settings: Settings): Line
 			-- `reset`, then on to where the other rows' saved resets start
 			local to = at
 				+ (if barred then 1 + BAR_GLYPHS else 0)
-				+ (if on.share then 1 + share_w + glyph_count(word) else 0)
+				+ (if on.share then 1 + share_w + word_w else 0)
 				+ (if reset_w > 0 then 2 + reset_w else 0)
 				- (if first then 1 else 0)
 			cell("reset", 0, 1)
@@ -854,7 +860,7 @@ local function stack_of(model: Model, settings: Settings): Line
 			end
 			if on.share then
 				local said = share_label(model, window)
-				cell(string.rep(" ", share_w - glyph_count(said)) .. said .. word, share_w + glyph_count(word), 1)
+				cell(string.rep(" ", share_w - glyph_count(said)) .. said .. (if window.past then " used" else word), share_w + word_w, 1)
 			end
 			if reset_w > 0 then
 				cell(entry.reset, reset_w, 2)
@@ -1091,8 +1097,8 @@ local function single_line(model: Model, settings: Settings, short: boolean): Li
 					own = true
 					-- a bare share always reads as what's left: `used` stays in every style, with several providers
 					-- and in the narrow copy too
-					if model.used or (not brief and style ~= "compact") then
-						add(NBSP .. share_word(model), "var(--ou-dim)")
+					if model.used or window.past or (not brief and style ~= "compact") then
+						add(NBSP .. share_word(model, window), "var(--ou-dim)")
 					end
 					if first then
 						line.need = line.glyphs
@@ -1438,7 +1444,15 @@ local EXPAND_SLOT = CHIPS .. ":has(> .sf-expand) > .sf-card:first-child > .sf-ca
 -- The target's room across the composer: Reader's (its meter 28px in from each side, less the capsule's 6px pad),
 -- and over the tray, between the tray's sides.
 local READER_AVAIL = "calc(100% - 44px)"
-local TRAY_AVAIL = "calc(100% - var(--sf-tray-ctx-l, 22px) - var(--sf-tray-ctx-r, 22px) + 12px)"
+-- Where Tern puts the meter over its agents tray: how much further up, and how far in from either side. Up to Tern
+-- 1.0.1 the dock says so, to everything in it (`--sf-tray-lift`, `--sf-tray-ctx-l`, `--sf-tray-ctx-r`); 1.0.2 says it
+-- on the meter alone, so the target beside the meter doesn't hear of it and sat on the tray's cards. What stands in
+-- for it there (`--ou-tray-*`, on the composer) is worked out from how tall and how wide Tern makes the tray: see
+-- TRAY_CSS.
+local TRAY_LIFT = "var(--sf-tray-lift, var(--ou-tray-lift, 0px))"
+local TRAY_L = "var(--sf-tray-ctx-l, var(--ou-tray-side, 24px))"
+local TRAY_R = "var(--sf-tray-ctx-r, var(--ou-tray-end, 24px))"
+local TRAY_AVAIL = "calc(100% - " .. TRAY_L .. " - " .. TRAY_R .. " + 12px)"
 local HOST = ":is("
 	.. CHIPS
 	.. ":is(.sf-hidden, .sf-void), "
@@ -1855,7 +1869,7 @@ $HOST_CONSOLE {
 /* over the tray, the target follows the line: else it would sit on the tray's cards, taking their hover and
    clicks */
 $HOST_TRAY {
-	left: calc(var(--sf-tray-ctx-l, 22px) - 6px);
+	left: calc($TRAY_L - 6px);
 	top: $TRAY_HOST_TOP;
 	--ou-hw: $WIDTH_TRAY;
 	width: var(--ou-hw);
@@ -1902,7 +1916,7 @@ $HOST_CONSOLE {
 }
 $HOST_TRAY {
 	$TRAY_SIDE
-	top: calc($HOST_TOP$TRAY_TERM - var(--sf-tray-lift, 0px));
+	top: calc($HOST_TOP$TRAY_TERM - $TRAY_LIFT);
 	width: $WIDTH_TRAY;
 }
 $COPY]==]
@@ -2096,15 +2110,44 @@ local CONSOLE_BOX = EDITOR .. " > [data-role='omp.composer.line']"
 -- (and CONSOLE_INSET more: the line keeps that far in from the box's edges, its capsule clear of the box's border)
 local CONSOLE_INSET = 4
 local CONSOLE_BOX_PAD = "calc((40px - var(--sf-lh, 17px)) / 2 + " .. UNDER_PX + CONSOLE_INSET .. "px)"
--- Over the tray Tern lifts the meter with a relative `top` (its own rule for the absolutely placed meter elsewhere),
--- so Console's meter, which sits in the column's flow, ends up CONSOLE_TRAY_PX higher than the other styles' does:
--- the line Under the bar comes down that much more, and a target Above it goes up that much too.
 local CONSOLE_TRAY = ".sf-chat-console.sf-tray-ctx"
-local CONSOLE_TRAY_PX = 12
 local CONSOLE_TRAY_CLEAR = 7
-local function console_tray_host(top: string): string
-	return host(CONSOLE_TRAY) .. " {\n\ttop: calc(" .. top .. " - var(--sf-tray-lift, 0px) - " .. CONSOLE_TRAY_PX .. "px);\n}"
-end
+-- What TRAY_LIFT, TRAY_L and TRAY_R come to where Tern doesn't say (1.0.2 on), from its omp-tray.css: the tray is as
+-- tall as its cards (78px, one 28px line in a short pane, nothing while they fold away) and the closer look over them
+-- (152px), ends at the composer's top (Console's 10px over it) and is in the chat's column (Reader's 8px in from its
+-- composer's sides, down to 4px as the pane gets narrower than `--rd-composer`, which is 736px at full width), and the
+-- meter 16px in from the tray's sides.
+local TRAY_CSS = ([==[
+.sf-dock.sf-tray-ctx $EDITOR {
+	--ou-tray-cards: 78px;
+	--ou-tray-lift: calc(var(--ou-tray-cards) + var(--ou-tray-peek, 0px) + var(--ou-tray-gap, 0px));
+}
+.sf-dock.sf-tray-ctx:has(> .sf-col.sf-tray.tier-row) $EDITOR {
+	--ou-tray-cards: 28px;
+}
+.sf-dock.sf-tray-ctx:has(> .sf-col.sf-tray.tier-dots) $EDITOR {
+	--ou-tray-cards: 0px;
+}
+.sf-dock.sf-tray-ctx:has(> .sf-col.sf-tray.peek) $EDITOR {
+	--ou-tray-peek: 152px;
+}
+.sf-dock.sf-chat-reader.sf-tray-ctx $EDITOR {
+	--ou-tray-col: var(--rd-composer, 736px);
+	--ou-tray-side: calc(16px + max(4px, 8px - max(0px, var(--ou-tray-col) - 100%) / 2));
+	--ou-tray-end: var(--ou-tray-side);
+}
+.sf-dock.sf-chat-reader.sf-width-full.sf-tray-ctx $EDITOR {
+	--ou-tray-col: 736px;
+}
+.sf-dock.sf-chat-spine.sf-tray-ctx $EDITOR {
+	--ou-tray-side: calc(var(--sp-side) + 16px);
+	--ou-tray-end: calc(var(--sp-side) + 16px);
+}
+.sf-dock.sf-chat-console.sf-tray-ctx $EDITOR {
+	--ou-tray-gap: 10px;
+	--ou-tray-side: calc(max(0px, (100% - 1040px) / 2) + var(--cn-gut) + 16px);
+	--ou-tray-end: calc(max(0px, (100% - 1040px) / 2) + 16px);
+}]==])
 -- Neither a sheet nor the plugin can see a pane, but a sheet knows the window's height (`vh`) and, as Tern's own
 -- sheets do, where a pane that fills the window lies in it: its view (`.tv`, which cuts off what leaves it) starts
 -- `--ou-top` under the window's top and ends `--ou-foot` over its bottom, and `--ou-head` lower under a pane's
@@ -2120,19 +2163,19 @@ local VIEW = string.format("(100vh - var(--ou-top, %dpx) - var(--ou-head, 0px) -
 -- Tern 0.9.53's own rules for where its panes start and end (`#panel`, `.tn-stage` and a pane's padding), by the
 -- classes it keeps on `html`: the layout (Rail has no bar over its panes, Dock keeps its bar under them and the
 -- widget bar in its title band), the density (Islands keeps a gap around the panes: Tern's `--tn-inset`), the tabs'
--- side (Studio's tabs at the side leave no bar over the panes, unless the window draws its own controls there),
+-- side (Studio's tabs at the side leave no bar over the panes, unless the window draws its own controls there; nor do
+-- Float's from Tern 1.0.2, unless they hide themselves and leave the panes under those controls),
 -- and the widget bar; Float's bar is gone while its pane is typed in (`.tn-typing`, on the panes' stage). In Tern's
 -- own lengths, so they follow its zoom; the fallbacks are Tern's at no zoom.
 local CHROME_CSS = table.concat({
 	"html {\n\t--ou-top: var(--tn-inset, 0px);\n\t--ou-foot: var(--tn-inset, 0px);\n}",
-	"html.lay-tiles {\n\t--ou-top: calc(var(--tn-bar, 40px) + var(--tn-inset, 6px) - 2 * var(--tn-tile-gap, 3px));\n}",
-	"html.lay-studio,\nhtml.lay-float.dense-compact,\nhtml.lay-dock.dense-compact,\nhtml.csd.lay-float.dense-islands,\n"
-		.. "html:is(.csd-tl, .tl-sys).lay-float.tabs-h.dense-islands {\n\t--ou-top: var(--tn-bar, 40px);\n}",
+	"html.lay-tiles,\nhtml.lay-studio,\nhtml.lay-float.tabs-h.dense-compact,\nhtml.lay-dock.dense-compact,\n"
+		.. "html:is(.csd, .csd-tl, .tl-sys).lay-float:is(.tabs-h.dense-islands, .tabs-v.tabs-auto) {\n\t--ou-top: var(--tn-bar, 40px);\n}",
 	"html.lay-studio.tabs-v:not(.tabs-auto, .csd) {\n\t--ou-top: var(--tn-inset, 0px);\n}",
-	"html.lay-float.dense-compact:not(:is(.csd, .csd-tl, .tl-sys).tabs-h) .tn-stage.tn-typing {\n\t--ou-top: 0px;\n}",
+	"html.lay-float.tabs-h.dense-compact:not(.csd, .csd-tl, .tl-sys) .tn-stage.tn-typing {\n\t--ou-top: 0px;\n}",
 	"html.lay-rail.tabs-v.tabs-auto {\n\t--ou-top: calc(var(--tn-band, 40px) + var(--tn-inset, 0px));\n}",
-	"html.lay-dock.dense-islands {\n\t--ou-top: calc(max(var(--tn-bar, 0px), var(--tn-island-gap, 4px)) + var(--tn-island-gap, 4px));\n}",
-	"html.lay-dock {\n\t--ou-foot: calc(var(--tn-dock, 66px) + var(--tn-inset, 0px) / 2);\n}",
+	"html.lay-dock.dense-islands {\n\t--ou-top: calc(max(var(--tn-bar, 0px), var(--tn-inset, 8px) - var(--tn-card-in, 4px)) + var(--tn-card-in, 4px));\n}",
+	"html.lay-dock {\n\t--ou-foot: calc(var(--tn-dock, 66px) + var(--tn-card-in, 0px));\n}",
 	"html.tn-widgets:not(.lay-dock) {\n\t--ou-foot: calc(var(--tn-inset, 0px) + " .. WIDGET_BAR .. "px);\n}",
 	".tn-pane.headed {\n\t--ou-head: var(--tn-head-h, 30px);\n}",
 }, "\n")
@@ -2292,7 +2335,7 @@ local function room_css(line: Line, settings: Settings): string
 	-- Stacked at rest; ROOM_PX over the agents tray but Under the bar) and Tern's padding, then to the context bar's top
 	-- (METER_ABOVE, its marks inside its box) and 1px more, or where the line sits over the bar (Stacked, and Above the
 	-- bar over the tray) to its hover target's top and the capsule's 1px more. Over the tray the bar and the line are
-	-- lifted above the tray's cards: as much higher again as Tern counts that (`--sf-tray-lift`).
+	-- lifted above the tray's cards: as much higher again as Tern counts that (TRAY_LIFT).
 	local over_line = METER_ABOVE + 1 + LIFT_PX + line_height(line) + 1
 	local function reach(over_input: number, line_over: boolean): number
 		return over_input + SPINE_PAD_TOP + (if line_over then over_line else METER_ABOVE + 1)
@@ -2304,7 +2347,7 @@ local function room_css(line: Line, settings: Settings): string
 	rule({ ".tv:has(> .tv-layer .sf-picker.at-composer) " .. HOST .. ":hover::after" }, "display: none !important;")
 	local picked = ".tv:has(> .tv-layer .sf-picker.at-composer) .sf-dock.sf-chat-spine"
 	rule({ picked .. ":not(.sf-tray-ctx) " .. EDITOR .. "::after" }, "top: " .. num(-at_rest) .. "px;")
-	rule({ picked .. ".sf-tray-ctx " .. EDITOR .. "::after" }, "top: calc(" .. num(-over_tray) .. "px - var(--sf-tray-lift, 0px));")
+	rule({ picked .. ".sf-tray-ctx " .. EDITOR .. "::after" }, "top: calc(" .. num(-over_tray) .. "px - " .. TRAY_LIFT .. ");")
 	-- Elsewhere Tern raises the picker 8px over the composer's own blocks: the context bar, and the line's hover
 	-- target while that is the empty chips row. With attachments the target is a chip's end slot, which Tern doesn't
 	-- count, so the picker's search row opened on the line where that sits over the bar. While a picker is open, a box
@@ -2317,39 +2360,18 @@ local function room_css(line: Line, settings: Settings): string
 		local top = num(1 - over_line) .. "px"
 		rule({ open .. ":not(.sf-chat-spine):not(.sf-chat-console):not(.sf-tray-ctx) " .. EDITOR .. "::after" }, box .. top .. ";")
 		rule(
-			{ open .. ":not(.sf-chat-spine):not(.sf-chat-console).sf-tray-ctx " .. EDITOR .. "::after" },
-			box .. "calc(" .. top .. TRAY_TERM .. " - var(--sf-tray-lift, 0px));"
-		)
-		rule(
-			{ open .. CONSOLE_TRAY .. " " .. EDITOR .. "::after" },
-			box .. "calc(" .. top .. " - var(--sf-tray-lift, 0px) - " .. num(CONSOLE_TRAY_PX) .. "px);"
+			{ open .. ":not(.sf-chat-spine).sf-tray-ctx " .. EDITOR .. "::after" },
+			box .. "calc(" .. top .. TRAY_TERM .. " - " .. TRAY_LIFT .. ");"
 		)
 	end
-	-- Over the tray, Tern's rule for the lifted meter sets its width to auto, which in Console (where the meter sits in
-	-- the column's flow) shrinks it to nothing: its labels fall on each other and the line, drawn across it, vanishes.
-	-- As wide as the tray's sides again, as in the other styles.
-	local console_meter = ".sf-region.sf-dock.sf-chat-console.sf-tray-ctx " .. EDITOR .. " > .sf-meter[data-role='omp.composer.context']"
-	rule({ console_meter }, "width: calc(100% - var(--sf-tray-ctx-l, 22px) - var(--sf-tray-ctx-r, 22px));")
+	table.insert(rules, fill(TRAY_CSS, { EDITOR = EDITOR }))
 	local no_jobs = ":not(:has(> " .. JOBS .. SHOWN .. "))"
 	if settings.place == "below" then
 		-- (over the tray too: the line stays under the hairline there, in this room)
 		rule({ ".sf-dock.sf-chat-spine " .. EDITOR }, spine_room)
 	else
-		-- With attachments Console's meter comes after the chips row, and Tern lifts it over the tray from there: the
-		-- row's height too low, onto the tray's cards, its edge or the attachment, wherever the two heights leave it,
-		-- and the line with it. First in the column, it is lifted from the column's top: above the tray, as without
-		-- attachments. (Under the bar the line hangs from the meter into the input's box, right under the meter's own
-		-- place, so there the meter stays where Tern has it.)
-		rule({ console_meter }, "order: -1;")
 		rule({ ".sf-dock.sf-tray-ctx > .sf-col.sf-tray" }, room)
 		rule({ ".sf-dock.sf-tray-ctx > .sf-col.sf-tray.under" }, "margin-top: " .. num(ROOM_PX + 4) .. "px;")
-		-- Console's line over the tray is CONSOLE_TRAY_PX higher than the other styles' (see CONSOLE_TRAY): the row
-		-- above (the working row, `1 agent in the background`) clears it by that much more
-		rule({ ".sf-dock.sf-chat-console.sf-tray-ctx > .sf-col.sf-tray" }, "margin-top: " .. num(ROOM_PX + CONSOLE_TRAY_PX) .. "px;")
-		rule(
-			{ ".sf-dock.sf-chat-console.sf-tray-ctx > .sf-col.sf-tray.under" },
-			"margin-top: " .. num(ROOM_PX + CONSOLE_TRAY_PX + 4) .. "px;"
-		)
 	end
 	-- Console's rows over the tray: a line tall, their text from edge to edge (the other styles' working row is 26px,
 	-- its text in the middle), and with Tern's own 6px below them the row right above the line (the working row too:
@@ -2885,8 +2907,8 @@ local function reader_attached_css(line: Line, card: number?, align: string): st
 		{
 			ctx = ".sf-tray-ctx",
 			avail = TRAY_AVAIL,
-			l = "calc(var(--sf-tray-ctx-l, 22px) - 6px)",
-			r = "calc(var(--sf-tray-ctx-r, 22px) - 6px)",
+			l = "calc(" .. TRAY_L .. " - 6px)",
+			r = "calc(" .. TRAY_R .. " - 6px)",
 		},
 	}
 	for _, pad in READER_PADS do
@@ -2912,12 +2934,11 @@ end
 -- meter's 13px over the input's box) plus where it sits from the meter (`top`, from the meter's 13px above the
 -- column's top), across the row, whose edges are the target's (the meter's, 6px further out). Over the tray the
 -- target is placed across the tray's sides from the composer (HOST_TRAY), so the row stays out of it there: the
--- meter is lifted above the tray's cards as without attachments (see `room_css`), and the target goes up with it
--- (see `console_tray_host`). `below`: Under the bar, where the target stays in the input's box under the row, over
--- the tray or not. The line's room above the meter is the row's own last line (`room_css`), which a pane too short
--- for its dock takes back: the row's foot stays Tern's 20px over the meter, the target with it, and the line then
--- lies over the attachments, which come before it: there the meter (the line on it) and the target under it go over
--- them, as they do over Console's input box Under the bar.
+-- meter is lifted above the tray's cards as without attachments, and the target goes up with it. `below`: Under the
+-- bar, where the target stays in the input's box under the row, over the tray or not. The line's room above the meter
+-- is the row's own last line (`room_css`), which a pane too short for its dock takes back: the row's foot stays Tern's
+-- 20px over the meter, the target with it, and the line then lies over the attachments, which come before it: there
+-- the meter (the line on it) and the target under it go over them, as they do over Console's input box Under the bar.
 local function console_attached_css(align: string, top: string, width: string, below: boolean): string
 	local row = line_pane .. " .sf-chat-console" .. (if below then " " else ":not(.sf-tray-ctx) ") .. CHIPS .. SHOWN
 	local slot = " > .sf-card:first-child > .sf-card-head > .sf-card-end:is(.sf-hidden, .sf-void)"
@@ -3002,6 +3023,8 @@ local function geometry_css(line: Line, settings: Settings, card: number?): stri
 		WIDTH_CONSOLE = host_width(line, "calc(min(100%, 1040px) - var(--cn-gut) + 12px)", card),
 		WIDTH_TRAY = host_width(line, TRAY_AVAIL, card),
 		LIFT = num(LIFT_PX) .. "px",
+		TRAY_LIFT = TRAY_LIFT,
+		TRAY_L = TRAY_L,
 	}
 	-- the target's top above the hairline: the meter METER_ABOVE px above the column's top, the line LIFT_PX over
 	-- the meter, `height` tall, and the target 1px above the line, so its copy lies glyph for glyph on the line and
@@ -3043,7 +3066,7 @@ local function geometry_css(line: Line, settings: Settings, card: number?): stri
 	vars.CONSOLE_SIDE = aligned(align, console_l, console_r, host_ref or vars.WIDTH_CONSOLE)
 	-- Under the bar, Console's target in the input's box, the capsule's pad in from its sides
 	local console_in = host_width(line, "calc(min(100%, 1040px) - var(--cn-gut))", card)
-	vars.TRAY_SIDE = aligned(align, "calc(var(--sf-tray-ctx-l, 22px) - 6px)", "calc(var(--sf-tray-ctx-r, 22px) - 6px)", host_ref or vars.WIDTH_TRAY)
+	vars.TRAY_SIDE = aligned(align, "calc(" .. TRAY_L .. " - 6px)", "calc(" .. TRAY_R .. " - 6px)", host_ref or vars.WIDTH_TRAY)
 	vars.COPY = if align == "left" and not wraps
 		then ""
 		else fill(COPY_CSS, {
@@ -3062,7 +3085,7 @@ local function geometry_css(line: Line, settings: Settings, card: number?): stri
 			then "top: calc(100% + 4px);\n\tbottom: auto;\n\tmargin-bottom: 0;"
 			else "top: auto;\n\tbottom: 100%;\n\tmargin-bottom: " .. vars.LIFT .. ";"
 		vars.LINE_Y_TRAY = if below
-			then "top: calc(100% + 4px + var(--sf-tray-lift, 0px));\n\tbottom: auto;\n\tmargin-bottom: 0;"
+			then "top: calc(100% + 4px + " .. TRAY_LIFT .. ");\n\tbottom: auto;\n\tmargin-bottom: 0;"
 			else vars.LINE_Y
 		-- under the hairline: the line 4px under the meter (14px tall), and the target 1px above the line
 		vars.HOST_TOP = if below then num(4 + 14 - METER_ABOVE - 1) .. "px" else above_top(line_height(line))
@@ -3070,12 +3093,12 @@ local function geometry_css(line: Line, settings: Settings, card: number?): stri
 		-- TRAY_SHIFT lower
 		vars.TRAY_HOST_TOP = if below
 			then num(4 + 14 - TRAY_METER_ABOVE - 1) .. "px"
-			else "calc(" .. vars.HOST_TOP .. TRAY_TERM .. " - var(--sf-tray-lift, 0px))"
+			else "calc(" .. vars.HOST_TOP .. TRAY_TERM .. " - " .. TRAY_LIFT .. ")"
 		-- Under the bar, by chat style, where Tern lifts the meter over the tray from a place of its own: in Spine the
 		-- line goes in its room under the hairline as without a tray, its target (the capsule's too) and card with it;
 		-- in Console in the input's box. That box comes after the target and is positioned, so it would take the
 		-- target's pointer: the target goes over it, and the meter (the line on it, which lets the pointer through)
-		-- over the target's capsule, as everywhere else. Above the bar, Console's target goes up with its meter.
+		-- over the target's capsule, as everywhere else.
 		local spine_tray = ".sf-chat-spine.sf-tray-ctx"
 		-- Console's line in the box, as far in from the box's sides as the capsule's pad (6px in from the meter's ends,
 		-- `l` and `r`: at the ends the capsule lay on the box's border and round corners), and CONSOLE_INSET down
@@ -3089,22 +3112,19 @@ local function geometry_css(line: Line, settings: Settings, card: number?): stri
 		end
 		-- Over the tray the meter runs between the tray's sides, not the box's: the same place in the box from there
 		-- (the composer's width is the meter's and the tray's sides)
-		local tray_l, tray_r = "var(--sf-tray-ctx-l, 22px)", "var(--sf-tray-ctx-r, 22px)"
-		local box_side = "max(0px, (100% + " .. tray_l .. " + " .. tray_r .. " - 1040px) / 2)"
+		local box_side = "max(0px, (100% + " .. TRAY_L .. " + " .. TRAY_R .. " - 1040px) / 2)"
 		vars.UNDER_STYLES = if below
 			then meter(spine_tray) .. "::before,\n" .. meter(spine_tray)
 				-- (Tern lifts the meter from TRAY_METER_ABOVE over the column's top, not METER_ABOVE: TRAY_SHIFT less
 				-- under it)
-				.. "::after {\n\ttop: calc(100% + " .. num(SPINE_UNDER - TRAY_SHIFT) .. "px + var(--sf-tray-lift, 0px));\n}\n"
+				.. "::after {\n\ttop: calc(100% + " .. num(SPINE_UNDER - TRAY_SHIFT) .. "px + " .. TRAY_LIFT .. ");\n}\n"
 				.. host(spine_tray) .. " {\n\ttop: " .. vars.SPINE_TOP .. ";\n}\n"
-				.. meter(CONSOLE_TRAY) .. "::before,\n" .. meter(CONSOLE_TRAY)
-				.. "::after {\n\ttop: calc(100% + " .. num(4 + CONSOLE_TRAY_PX) .. "px + var(--sf-tray-lift, 0px));\n}\n"
 				.. meter(".sf-chat-console") .. " {\n\tz-index: 2;\n}\n"
 				.. console_line(".sf-dock.sf-chat-console:not(.sf-tray-ctx)", "6px", "6px")
 				.. console_line(
 					".sf-dock.sf-chat-console.sf-tray-ctx",
-					"calc(" .. box_side .. " + var(--cn-gut) - " .. tray_l .. ")",
-					"calc(" .. box_side .. " + 12px - " .. tray_r .. ")"
+					"calc(" .. box_side .. " + var(--cn-gut) - " .. TRAY_L .. ")",
+					"calc(" .. box_side .. " + 12px - " .. TRAY_R .. ")"
 				)
 				.. host(".sf-chat-console") .. " {\n\tz-index: 1;\n}\n"
 				-- the target in the box, placed from the composer whether Tern lifted the meter or not
@@ -3112,7 +3132,7 @@ local function geometry_css(line: Line, settings: Settings, card: number?): stri
 				.. aligned(align, "calc(" .. console_l .. " + 6px)", "calc(" .. console_r .. " + 6px)", "var(--ou-hw)")
 				.. "\n\ttop: " .. vars.HOST_TOP .. ";\n\twidth: var(--ou-hw);\n\tmargin-top: " .. num(CONSOLE_INSET) .. "px;\n}\n"
 				.. host(".sf-chat-console") .. ":hover {\n\tz-index: 5;\n}"
-			else console_tray_host(vars.HOST_TOP)
+			else ""
 		vars.RESERVE = reserve(line, "100%", meter_pad)
 		vars.SPINE = spine(ROW_SPINE_CSS)
 		local css = fill(ROW_CSS, vars)
@@ -3140,7 +3160,6 @@ local function geometry_css(line: Line, settings: Settings, card: number?): stri
 			num(LIFT_PX - (line_height(folds :: Line) - line_height(line)))
 		)
 	end
-	vars.COPY = vars.COPY .. "\n" .. console_tray_host(vars.HOST_TOP)
 	vars.SPINE = spine(STACK_SPINE_CSS)
 	vars.TRAY_TERM = TRAY_TERM
 	return fill(STACK_CSS, vars)
@@ -3316,7 +3335,7 @@ local function account_summary(model: Model, prefix: string, windows: { Window }
 	local text = prefix
 	local lowest = 100
 	for _, window in windows do
-		text ..= " · " .. string.upper(window.bare or window.label) .. " " .. share_label(model, window)
+		text ..= " · " .. string.upper(window.bare or window.label) .. " " .. share_said(model, window)
 		if window.saved then
 			text ..= " +" .. tostring(window.saved) .. (if is_fable(provider, window) then "F" else "")
 		end
@@ -3645,7 +3664,7 @@ local function card(model: Model, hint: string, limit: number, fixed: string?): 
 					for _, window in run.windows do
 						local tone = tone_of(window.pct)
 						local a, b = window_colors(tone, g)
-						local right = if window.passed then "reset" else share_label(model, window) .. " " .. share_word(model)
+						local right = if window.passed then "reset" else share_label(model, window) .. " " .. share_word(model, window)
 						if compact and window.reset and not window.passed then
 							right ..= " · " .. (window.reset :: string)
 						end

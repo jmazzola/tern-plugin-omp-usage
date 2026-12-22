@@ -84,7 +84,7 @@ GitHub Actions runs the same tests on Node 22 on Ubuntu and Windows for every pu
 (`.github/workflows/ci.yml`). The Luau half's tests (below) need the Luau CLI, and the smoke matrix Tern itself, so CI
 doesn't run them yet.
 
-Tested with Tern 1.0.0 and omp 19.8.6 on Windows. Alerts toast at the `warning` level, which Tern's SDK gained on
+Tested with Tern 1.0.2 and omp 19.8.10 on Windows. Alerts toast at the `warning` level, which Tern's SDK gained on
 2026-12-12, the day after 0.9.53 shipped, so it needs 0.9.54 or later; older builds were not tried with it. The omp
 Usage widget's card needs 0.9.61, which gave widget cards headings, tabs and meters. The quota
 details with Keeper data were checked against a redacted Keeper quota-cache replay on Linux (Tern 0.9.18, omp 18.18.9),

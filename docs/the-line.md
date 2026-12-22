@@ -23,6 +23,10 @@ again while a comet runs the bar to its new level: in the provider's color when 
 back. Set [Motion](display.md#motion) to Reduced and nothing moves. Once a window's reset time has passed, it reads
 `reset` (`5H reset`) until omp fetches its new numbers.
 
+Some plans let you go on for a while past a limit. Such a window reads `107% used` instead of `0% left`, in red, on
+the line, in the card, the quota details and the widget, as omp's `/usage` has it. Stencil's plan does this; for
+Claude, Codex and most others omp stops counting at 100%.
+
 A window nothing has started yet is full: Claude's weekly window right after you use a limit reset reads
 `7D 100% left`, with no countdown until your next request starts it. A provider omp reports without any windows
 still shows up, as `Gemini details` on the line and "No usage windows reported right now" in the card. So does an

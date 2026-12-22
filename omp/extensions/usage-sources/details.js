@@ -37,8 +37,9 @@ export function limitDetails(limit, { estimates = true, includeShare = false } =
   const rows = [];
   const amount = limit.amount ?? {};
   const reportedUnit = cleanText(amount.unit);
-  const unit = !reportedUnit || reportedUnit === "unknown" ? "units (unit not reported)" : reportedUnit;
-  const currency = cleanText(amount.currency);
+  const unit = !reportedUnit || reportedUnit === "unknown" ? "units (unit not reported)" : reportedUnit === "kwh" ? "kWh" : reportedUnit;
+  // omp's own dollar amounts say so in their unit alone
+  const currency = cleanText(amount.currency) || (reportedUnit === "usd" ? "USD" : "");
   const format = (value) => currency ? money(value, currency) : reportedUnit === "percent" ? `${quantity(value)}%` : `${quantity(value)} ${unit}`;
   const share = remainingFraction(amount);
   if (includeShare && share !== undefined) rows.push({ text: `Remaining: ${quantity(share * 100)}%` });
@@ -47,6 +48,8 @@ export function limitDetails(limit, { estimates = true, includeShare = false } =
   for (const [key, label] of [["remaining", "Remaining"], ["used", "Used"], ["limit", "Limit"]]) {
     const value = finite(amount[key]);
     if (value !== undefined && value >= 0) rows.push({ text: `${label}: ${format(value)}` });
+    // a balance spent past zero is money owed; other negative amounts are a source's own "no limit"
+    else if (key === "remaining" && value < 0 && currency) rows.push({ text: `Overdrawn: ${format(-value)}` });
   }
   const usage = limit.usage ?? {};
   const tokens = finite(usage.tokens);
