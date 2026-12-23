@@ -108,6 +108,43 @@ test("failed fetches keep the numbers' observation time while the heartbeat move
   assert.deepEqual(percents(cache.providers.anthropic.line), ["70", "40"]);
 });
 
+test("a session an update left behind writes only while no updated one does", async (t) => {
+  const clock = createClock();
+  const omp = createOmp(clock);
+  omp.auto = (call) => call.reply(claudeUsage(call.startedAt, 0.7, 0.4));
+  const { file } = await cacheDir(t);
+  let disk = "old";
+  const old = createSession({ clock, omp, file, models: [OPUS], source: "old", readSource: () => disk });
+  await old.start();
+  const before = readCache(file).writer;
+  disk = "new";
+  await clock.advance(40 * MINUTE);
+  let cache = readCache(file);
+  assert.equal(cache.writer, before);
+  assert.ok(cache.generatedAt >= clock.now() - 3 * MINUTE, "alone, it keeps the numbers coming after the update");
+  const updated = createSession({ clock, omp, file, models: [OPUS], source: "new", readSource: () => disk });
+  await updated.start();
+  const after = readCache(file).writer;
+  assert.notEqual(after, before);
+  for (let i = 0; i < 20; i++) {
+    await clock.advance(MINUTE);
+    cache = readCache(file);
+    assert.equal(cache.writer, after, "beside an updated one, it stays quiet");
+  }
+  assert.ok(cache.generatedAt >= clock.now() - 3 * MINUTE);
+});
+
+test("a session that can't fetch still signs the file an older one left", async (t) => {
+  const clock = createClock();
+  const omp = createOmp(clock);
+  omp.auto = (call) => call.fail();
+  const { file } = await cacheDir(t);
+  nodeFs.writeFileSync(file, JSON.stringify({ schema: 2, generatedAt: T0 - MINUTE, fetchedAt: T0 - MINUTE, models: {}, providers: {} }));
+  await createSession({ clock, omp, file, models: [OPUS] }).start();
+  await clock.advance(MINUTE);
+  assert.equal(typeof readCache(file).writer, "string");
+});
+
 test("omp's own report time is the observation time when omp answers from its cache", async (t) => {
   const clock = createClock();
   const omp = createOmp(clock);

@@ -165,7 +165,8 @@ function F.claude(now: number, o: any?): { Win }
 end
 
 -- A whole cache: `opts.observed` (observedAt for every entry), `opts.written` (generatedAt; `now` unless set),
--- `opts.chips` (model chip names for Claude's entry), `opts.v1`, `opts.claude` (windows), `opts.extra_providers`.
+-- `opts.chips` (model chip names for Claude's entry), `opts.v1`, `opts.claude` (windows), `opts.extra_providers`,
+-- `opts.unsigned` (as a session from before 1.0.2 writes it: no `writer`).
 function F.doc(now: number, opts: any?): { [string]: any }
 	local o = opts or {}
 	local written = o.written or now
@@ -186,6 +187,7 @@ function F.doc(now: number, opts: any?): { [string]: any }
 	if not o.v1 then
 		doc.schema = 2
 		doc.fetchedAt = o.fetched or observed
+		doc.writer = if o.unsigned then nil else "0123456789ab"
 	end
 	return doc
 end

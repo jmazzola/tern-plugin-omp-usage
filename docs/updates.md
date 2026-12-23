@@ -27,8 +27,11 @@ footer under the card says so (see [Troubleshooting](troubleshooting.md)). The c
 so nothing you type reaches the omp pane behind it.
 
 **Restart your omp sessions after an update** that changes the omp extension. A running session keeps the extension
-it started with, and once the extension's files change it stops writing the numbers every pane reads, so the line
-fades and then falls back to omp's own status until you do.
+it started with, so what the update changed in the extension isn't there until you do. From 1.0.2 on, old sessions keep
+the numbers coming until an updated one takes over; sessions started on 1.0.1 or earlier stop writing them at the
+update, so the line fades and then falls back to omp's own status. When only those are open, a toast says
+**Restart your omp sessions** every 15 minutes until you do; one restarted session is enough. A restart means the omp
+process ends: close the pane and resume the session, or quit omp and start it again.
 
 Open settings panels step aside while the update lands, so nothing flashes half-drawn:
 

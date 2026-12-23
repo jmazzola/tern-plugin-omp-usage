@@ -42,8 +42,9 @@ wrote started.
 
 Every omp session writes the newest numbers it fetched there, which is why every pane shows the same ones. A session
 whose numbers are older than the cache's leaves it alone, and one started before the extension was updated stops
-writing to it, so neither can put older numbers back. Each session runs one `omp usage` at a time, at most one every
-20 seconds, and skips it when another session fetched in the last 30 seconds.
+writing to it while an updated one does (`writer` names the extension that wrote it), so neither can put older numbers
+back. With only old sessions left, right after an update, they go on writing. Each session runs one `omp usage` at a
+time, at most one every 20 seconds, and skips it when another session fetched in the last 30 seconds.
 
 A model's entry holds only what differs from its provider's entry (a Fable model's order, a Spark model's own
 window), and points at the provider's windows, saved resets and details for the rest. That keeps 32 accounts and

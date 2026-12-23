@@ -93,6 +93,7 @@ export function codex(now, o = {}) {
 
 // A whole cache. `o.observed` (every entry's observedAt), `o.written` (generatedAt), `o.chips` (Claude's model chip
 // names), `o.codexChips`, `o.claude` / `o.codex` (windows), `o.resets`, `o.v1`, `o.providers` (more providers).
+// Signed (`writer`), as 1.0.2 on writes it: an unsigned one makes the plugin say to restart omp's sessions.
 export function doc(now, o = {}) {
   const written = o.written ?? now;
   const observed = o.observed ?? now;
@@ -115,6 +116,7 @@ export function doc(now, o = {}) {
   if (!o.v1) {
     out.schema = 2;
     out.fetchedAt = o.fetched ?? observed;
+    out.writer = "0123456789ab";
   }
   return out;
 }

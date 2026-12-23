@@ -35,6 +35,7 @@
 // (its own or the file's), so a session can't put older numbers back.
 import { Buffer } from "node:buffer";
 import { execFile as nodeExecFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import * as nodeFs from "node:fs";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -69,8 +70,10 @@ const CLOCK_SKEW_MS = 60_000;
 // LINES_FILE, and a session started before an update keeps running the old
 // code, so it would overwrite the updated sessions' lines with its own (a
 // Fable reset's date flipping between two values). A session whose file on
-// disk no longer matches what it loaded stops writing; its own status line
-// stays as it was until it restarts.
+// disk no longer matches what it loaded steps back while one that runs the
+// file as it is now writes (`writer`, see writeLines). With none, it goes on:
+// right after an update every session is an old one, and with all of them
+// silent the line went blank half an hour later.
 const SELF_FILE = (() => {
   try {
     return fileURLToPath(import.meta.url);
@@ -81,6 +84,14 @@ const SELF_FILE = (() => {
 const SOURCE_FILES = ["common.js", "cpa.js", "keeper.js", "details.js", "reset-credits.js", "index.js"]
   .map((name) => fileURLToPath(new URL(`./usage-sources/${name}`, import.meta.url)));
 const SELF_SOURCE = readSelf();
+// How long after an up-to-date session's last write an outdated one stays
+// quiet: over twice LINES_REFRESH_MS, which that session writes within.
+const WRITER_GONE_MS = 5 * 60_000;
+
+// A short name for the extension's text, as LINES_FILE's `writer`.
+function sourceId(source) {
+  return source === undefined ? undefined : createHash("sha256").update(source).digest("hex").slice(0, 12);
+}
 
 function readSelf() {
   try {
@@ -828,11 +839,12 @@ function render(state, ctx) {
   ctx.ui.setStatus(STATUS_KEY, drawn(makeView(state, reports, state.deps.now()), provider, bare).line || undefined);
 }
 
-// Writes LINES_FILE, { schema, generatedAt, fetchedAt, models, providers, ids }:
+// Writes LINES_FILE, { schema, generatedAt, writer, fetchedAt, models, providers, ids }:
 // - schema: 2. generatedAt: when it was written; unchanged data is still
 //   rewritten every LINES_REFRESH_MS, so it says a session is running, not
-//   that its numbers are new. fetchedAt: when the newest successful
-//   `omp usage` fetch any session wrote started.
+//   that its numbers are new. writer: the extension the session that wrote it
+//   runs (see sourceId), for the sessions an update left behind. fetchedAt:
+//   when the newest successful `omp usage` fetch any session wrote started.
 // - models: every available model's entry keyed by chip name, line "" when
 //   its provider isn't tracked. Models sharing a chip name but not an entry:
 //   the name gets null (a reader that knows only the name can't tell which
@@ -950,11 +962,16 @@ async function writeLines(state) {
   }
   const body = JSON.stringify({ entries: [...entries], providers: [...providers], ids: [...named] });
   if (body === state.writtenLines && now - state.writtenAt < LINES_REFRESH_MS) return;
-  if (SELF_SOURCE !== undefined && readSelf() !== SELF_SOURCE) return;
   const disk = readLines(deps);
+  const current = deps.readSource();
+  if (deps.source !== undefined && current !== deps.source) {
+    const age = now - (finite(disk?.generatedAt) ?? -Infinity);
+    if (current === undefined || (disk?.writer === sourceId(current) && age < WRITER_GONE_MS)) return;
+  }
   const head = {
     schema: LINES_SCHEMA,
     generatedAt: now,
+    writer: sourceId(deps.source),
     fetchedAt: Math.max(state.native.fetchedAt, finite(disk?.fetchedAt) ?? 0),
   };
   // The file's compact model entries are made whole against the file's
@@ -1396,7 +1413,8 @@ function rawTimeout(fn, ms) {
 // The extension, with what it reaches outside replaceable (tests): `execFile`
 // runs `omp usage --json`, `now` is the clock, `fs` and `linesFile` where the
 // lines go, `loadSources` the configured sources, `sleep` the pause before a
-// rename is retried, `setTimeout` for a deferred fetch when ctx has none.
+// rename is retried, `setTimeout` for a deferred fetch when ctx has none,
+// `source` the extension's text as loaded and `readSource` as it is on disk.
 export function createUsageRemaining(options = {}) {
   const deps = {
     execFile: options.execFile ?? ((...args) => nodeExecFile(...args)),
@@ -1406,6 +1424,8 @@ export function createUsageRemaining(options = {}) {
     loadSources: options.loadSources ?? (() => loadUsageSources()),
     sleep: options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
     setTimeout: options.setTimeout ?? rawTimeout,
+    source: options.source ?? SELF_SOURCE,
+    readSource: options.readSource ?? readSelf,
   };
   deps.fetchUsage = () => fetchUsageJson(deps.execFile);
   return function usageRemaining(pi) {

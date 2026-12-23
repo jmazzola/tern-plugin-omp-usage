@@ -1207,6 +1207,59 @@ describe("omp panes beside the focused one", function()
 	end)
 end)
 
+describe("omp sessions from before 1.0.2", function()
+	local TEXT = "Restart your omp sessions"
+	local function said(w: any): number
+		local n = 0
+		for _, toast in w.toasts do
+			if toast.text == TEXT then
+				n += 1
+			end
+		end
+		return n
+	end
+	-- `minutes` with a cache written every one of them, as `opts` says
+	local function run(w: any, minutes: number, opts: any)
+		for i = 0, minutes - 1 do
+			w:write_cache(F.doc(NOW + i * F.M, opts))
+			w:advance(F.M)
+		end
+	end
+
+	it("get a toast to restart them every 15 minutes, until an updated one writes", function()
+		local w = agent_window()
+		w:write_cache(F.doc(NOW, { unsigned = true }))
+		w:advance(F.M)
+		eq(said(w), 0, "not at once: a restored session may be about to write")
+		w:advance(2 * F.M)
+		eq(said(w), 1, "after two minutes with nothing newer writing")
+		w:advance(12 * F.M)
+		eq(said(w), 1, "not again yet")
+		w:advance(33 * F.M)
+		eq(said(w), 4, "then every 15 minutes, though the numbers are long gone")
+		w:write_cache(F.doc(NOW + 48 * F.M))
+		w:advance(60 * F.M)
+		eq(said(w), 4, "restarted: no more")
+		local again = agent_window({ kv = { ["omp-usage.restart-told"] = { claim = "x", at = NOW // 1000 - 60 } } })
+		again:write_cache(F.doc(NOW, { unsigned = true }))
+		again:advance(5 * F.M)
+		eq(said(again), 0, "a reload, or another window, doesn't bring it sooner")
+	end)
+
+	it("get none once an updated session writes, nor without a local omp pane", function()
+		local w = agent_window()
+		run(w, 1, { unsigned = true })
+		run(w, 5, {})
+		eq(said(w), 0, "restarted in time")
+		local wsl = agent_window({ panes = { { pane = 1, kind = "agent", tab = 1, cwd = "/home/me" } } })
+		run(wsl, 5, { unsigned = true })
+		eq(said(wsl), 0, "a WSL pane's omp writes no cache here")
+		local shell = agent_window({ panes = { { pane = 1, kind = "terminal", tab = 1, cwd = "C:\\work" } }, surfaces = {} })
+		run(shell, 5, { unsigned = true })
+		eq(said(shell), 0, "no omp pane")
+	end)
+end)
+
 describe("WSL panes", function()
 	local function line_for(cwd: string): string?
 		local w = agent_window({ panes = { { pane = 1, kind = "agent", tab = 1, cwd = cwd } }, facts = { USAGE } })

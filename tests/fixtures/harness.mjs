@@ -117,8 +117,9 @@ export function readCache(file) {
 }
 
 // One omp session running the extension: `models` available (the first active), `sources` the configured
-// CPA/Keeper sources (null for none), `fs` the file system the cache is written through.
-export function createSession({ clock, omp, file, models, sources = null, fs = nodeFs }) {
+// CPA/Keeper sources (null for none), `fs` the file system the cache is written through; `source` and `readSource`
+// the extension's text as the session loaded it and as it is on disk (the real one's when left out).
+export function createSession({ clock, omp, file, models, sources = null, fs = nodeFs, source, readSource }) {
   const extension = createUsageRemaining({
     execFile: omp.execFile,
     now: clock.now,
@@ -127,6 +128,8 @@ export function createSession({ clock, omp, file, models, sources = null, fs = n
     loadSources: () => sources,
     sleep: async () => {},
     setTimeout: clock.setTimeout,
+    source,
+    readSource,
   });
   const handlers = {};
   const statuses = [];

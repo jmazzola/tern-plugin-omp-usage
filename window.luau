@@ -474,6 +474,35 @@ end)
 -- the first poll waits out the reload's own work
 tern.timer(300, tick)
 
+-- omp sessions started before 1.0.2 stop writing the numbers once an update replaces the extension, and with only
+-- those open the line goes blank half an hour later. A toast says to restart them, every REPEAT_S until one that's up
+-- to date writes (KV_TOLD says when it was last said, for every window: the one whose claim sticks says it). It waits
+-- until an omp pane on this machine has been open for REMIND_AFTER checks with nothing newer writing: a session just
+-- started or restored writes within seconds.
+do
+	local KV_TOLD = "omp-usage.restart-told" -- { claim, at (epoch s) }
+	local CHECK_MS, REMIND_AFTER, CLAIM_SETTLE_MS, REPEAT_S = 30000, 4, 1500, 15 * 60
+	local old = 0
+	local function remind(cx: WindowCx?)
+		tern.timer(CHECK_MS, remind)
+		local dock = if cx and live_shown(cx) then last_dock else nil
+		old = if dock and dock.seen and not dock.remote and data.old_writer() then old + 1 else 0
+		local told = store.get(KV_TOLD)
+		if old < REMIND_AFTER or (type(told) == "table" and type(told.at) == "number" and os.time() - told.at < REPEAT_S) then
+			return
+		end
+		local claim = string.format("%d.%d@%d", math.random(1, 1073741824), math.floor(os.clock() * 1e6), tern.now())
+		store.set(KV_TOLD, { claim = claim, at = os.time() })
+		tern.timer(CLAIM_SETTLE_MS, function(later: WindowCx?)
+			local held = store.get(KV_TOLD)
+			if later and type(held) == "table" and held.claim == claim then
+				later:toast("warning", "Restart your omp sessions", "They run an older omp Usage, and your usage will stop updating")
+			end
+		end)
+	end
+	tern.timer(CHECK_MS, remind)
+end
+
 -- Settings, two ways: the panel (a canvas beside the focused pane: `omp Usage: Settings panel`,
 -- Ctrl+Alt+O) and pickers (`omp Usage: Settings…`). Native quota details open from Shift+Alt+U,
 -- `omp Usage: Quota details` or the panel's bottom bar. The gauge in Plugin segments opens either, as set.

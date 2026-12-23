@@ -400,8 +400,9 @@ export type Provider = {
 }
 export type Entry = { line: string, resets: { Reset }, provider: string?, details: { Detail }?, observed_at: number?, exact: { CacheWindow }? }
 -- `at`: the writer's heartbeat (generatedAt); `fetched_at`: its last successful fetch, when it says.
--- `ids`: a model's chip name by its id, where they differ (for a chip that shows the id).
-export type Cache = { at: number, fetched_at: number?, models: { [string]: Entry }, providers: { Provider }?, ids: { [string]: string }? }
+-- `ids`: a model's chip name by its id, where they differ (for a chip that shows the id). `writer`: the extension that
+-- wrote it, which sessions started before 1.0.2 don't say.
+export type Cache = { at: number, fetched_at: number?, models: { [string]: Entry }, providers: { Provider }?, ids: { [string]: string }?, writer: string? }
 export type Settings = {
 	mode: string,
 	selected: { string },
@@ -1085,7 +1086,13 @@ local function parse_cache(doc: any): Cache?
 		return nil
 	end
 	local fetched = number_or_nil(doc.fetchedAt)
-	local cache: Cache = { at = doc.generatedAt, fetched_at = if fetched and fetched > 0 then fetched else nil, models = {}, providers = nil }
+	local cache: Cache = {
+		at = doc.generatedAt,
+		fetched_at = if fetched and fetched > 0 then fetched else nil,
+		models = {},
+		providers = nil,
+		writer = if type(doc.writer) == "string" then doc.writer else nil,
+	}
 	if type(doc.ids) == "table" then
 		local ids: { [string]: string } = {}
 		for id, name in pairs(doc.ids) do
@@ -2987,6 +2994,10 @@ return {
 	share_label = share_label,
 	share_word = share_word,
 	share_said = share_said,
+	-- Whether the cache last read, however old, is from an omp session started before 1.0.2 (see `Cache`).
+	old_writer = function(): boolean
+		return cache_parsed ~= nil and (cache_parsed :: Cache).writer == nil
+	end,
 	redrawn_facts = redrawn_facts,
 	usage_opens = usage_opens,
 	COMBINED = COMBINED,
