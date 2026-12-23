@@ -126,7 +126,9 @@ export class Profile {
       JSON.stringify({ theme: "Dark", theme_dark: "titanium", widgets: [{ id: "cwd" }, { id: "spacer" }, { id: "status" }] }, null, 1)
     );
     writeFileSync(this.probe, ".sf-status .sf-st-l > .sf-seg:first-child { display: none !important; }\n");
-    writeFileSync(join(this.root, "uncut.css"), ".sf-row[data-role='omp.composer.bar'] .sf-drop { display: flex !important; }\n");
+    // what Tern leaves out of a bar short of room: single facts (`.sf-drop`), or all of them at once (`.sf-cut`).
+    // `.agent` outranks Tern's own rule: it is in an `@scope`, which wins a tie.
+    writeFileSync(join(this.root, "uncut.css"), ".agent .sf-row[data-role='omp.composer.bar'] :is(.sf-drop, .sf-cut) { display: flex !important; }\n");
     writeFileSync(join(this.root, "demo-status.js"), demoStatus(beatMs));
     this.setStatus(DEFAULT_STATUS);
     const slash = (p) => p.replaceAll("\\", "/");

@@ -46,6 +46,18 @@ local function has(s: string, part: string): boolean
 	return string.find(s, part, 1, true) ~= nil
 end
 
+-- How wide the sheet's first capsule gets with room for the whole line, px: what shows at its narrowest, each wrap
+-- step's px on top, and its 12px pad (see `visible_width`).
+local function full_width(sheet: string): number
+	local value = string.match(sheet, "%-%-ou%-hw: ([^\n]*);") or ""
+	local first, steps = string.match(value, ", calc%(([%d%.]+)px(.-)%)%) %+ 12px%)")
+	local px = assert(tonumber(first), "a capsule that wraps") + 12
+	for sign, step in string.gmatch(steps :: string, " ([%+%-]) clamp%(0px, calc%(.-%* 1000%), ([%d%.]+)px%)") do
+		px += (if sign == "+" then 1 else -1) * (tonumber(step) :: number)
+	end
+	return px
+end
+
 -- How far up and in from the sides Tern puts the context bar over its agents tray: its own word where it gives one to
 -- the whole dock (up to 1.0.1), else what the sheet works out.
 local TRAY_LIFT = "var(--sf-tray-lift, var(--ou-tray-lift, 0px))"
@@ -354,7 +366,7 @@ describe("Display, shares left or used", function()
 		-- 18 characters a glyph each, and three an em wide (10px, of the line's 6px glyphs), against `ci: ok`'s six
 		eq(line.glyphs - short.glyphs, 18 + 3 * 10 / 6 - 6, "an East Asian character or an emoji takes an em")
 		eq(line.marks[#line.marks].ends, line.glyphs, "the status is the line's last part: all of it fits, or the dots stand for it")
-		ok(has(render.sheet(model, settings, nil, "hint"), string.format("width: min(%spx, ", tostring(line.glyphs * 6 + 12))), "the capsule as wide as the text draws")
+		T.near(full_width(render.sheet(model, settings, nil, "hint")), line.glyphs * 6 + 12, 0.01, "the capsule as wide as the text draws")
 		-- the card too: a row of 45 East Asian characters is 75 of its glyphs wide, and the shares stay at its right edge
 		local wide = string.rep("完", 45)
 		local _, model2, settings2 = drawn(data, render, wide)
@@ -420,7 +432,7 @@ describe("Display, shares left or used", function()
 		local line, model, settings = drawn(data2, render2, "qa: ステータス")
 		local wide = math.round(line.glyphs * 6 * 1000) / 1000
 		eq(wide % 1, 0, "the line a whole number of px wide, as its box is")
-		ok(has(render2.sheet(model, settings, nil, "hint"), string.format("width: min(%dpx, ", wide + 12)), "and its capsule")
+		T.near(full_width(render2.sheet(model, settings, nil, "hint")), wide + 12, 0.01, "and its capsule")
 	end)
 
 	it("counts a character and a mark spelled apart as Tern draws the two: as the one character they make, or side by side", function()
