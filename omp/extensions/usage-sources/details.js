@@ -132,6 +132,17 @@ export function planRow(report) {
   return plan ? { text: `Plan: ${plan}`, kind: "plan", valueText: plan } : undefined;
 }
 
+// A source's summary metrics (`Credit balance: 62.50K credits`), a row each.
+export function summaryRows(summary) {
+  const rows = [];
+  for (const item of summary ?? []) {
+    const label = cleanText(item.label);
+    const value = typeof item.value === "string" ? cleanText(item.value) : item.currency ? money(item.value, item.currency) : quantity(item.value);
+    if (label && value !== undefined) rows.push({ text: `${label}: ${value}${item.currency || !item.unit ? "" : ` ${cleanText(item.unit)}`}` });
+  }
+  return rows;
+}
+
 export function reportNotes(report) {
   const rows = [];
   if (report.stale) {
@@ -144,11 +155,7 @@ export function reportNotes(report) {
   if (report.error) rows.push({ text: cleanText(report.error), kind: "error" });
   const plan = planRow(report);
   if (plan) rows.push(plan);
-  for (const item of report.summary ?? []) {
-    const label = cleanText(item.label);
-    const value = typeof item.value === "string" ? cleanText(item.value) : item.currency ? money(item.value, item.currency) : quantity(item.value);
-    if (label && value !== undefined) rows.push({ text: `${label}: ${value}${item.currency || !item.unit ? "" : ` ${cleanText(item.unit)}`}` });
-  }
+  rows.push(...summaryRows(report.summary));
   const weekly = (report.limits ?? []).filter((limit) => limit.window?.id === "7d" || limit.scope?.windowId === "7d" || limit.window?.durationMs === 604_800_000);
   const grants = report.resetCredits?.credits ?? [];
   for (const grant of grants) {

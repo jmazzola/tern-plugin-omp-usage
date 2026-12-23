@@ -10,6 +10,7 @@
 // edited or deleted, and credential files are never downloaded (CPA itself may
 // renew an expiring token to fill in `$TOKEN$`).
 import { GOOGLE_TIER_PLANS, HttpError, codexTier, durationMs, finite, mapConcurrent, normalizeProvider, request, timestamp } from "./common.js";
+import { balanceWallet, codexWallet } from "./credits.js";
 import { claudeResetCredits } from "./reset-credits.js";
 
 const HOUR = 3_600_000;
@@ -352,6 +353,7 @@ async function codexReport({ call, credential }) {
     plan: str(body, "plan_type", "planType") || credential.planType,
     observedAt,
     summary: balance === undefined ? undefined : [{ label: "Credit balance", value: balance, unit: "credits" }],
+    wallet: codexWallet(child(body, "credits"), child(body, "spend_control", "spendControl")),
     resetCredits: await codexResetCredits(call, headers, child(body, "rate_limit_reset_credits", "rateLimitResetCredits")),
   });
 }
@@ -589,7 +591,7 @@ async function geminiCliReport({ call, credential }) {
   } catch {
     // Plan and credits are optional.
   }
-  return report(credential, { limits, plan: tierPlan(tier), summary: tierCredits(tier), observedAt });
+  return report(credential, { limits, plan: tierPlan(tier), ...tierCredits(tier), observedAt });
 }
 
 async function antigravityReport({ call, credential }) {
@@ -638,7 +640,7 @@ async function antigravityReport({ call, credential }) {
     }
     if (tierInfo) break;
   }
-  return report(credential, { limits, plan: tierPlan(tierInfo), summary: tierCredits(tierInfo), observedAt });
+  return report(credential, { limits, plan: tierPlan(tierInfo), ...tierCredits(tierInfo), observedAt });
 }
 
 // Quota groups with their usable buckets; undefined when the body has none.
@@ -674,14 +676,17 @@ function tierPlan(tier) {
   return GOOGLE_TIER_PLANS.get(id) ?? (str(tier, "name") || id);
 }
 
+// The tier's credits, a summary row per type, and as a wallet the first type with any left: nothing says that two
+// types are worth the same, so they aren't added up.
 function tierCredits(tier) {
-  return list(tier, "availableCredits", "available_credits").map((raw) => {
+  const summary = list(tier, "availableCredits", "available_credits").map((raw) => {
     const credit = parseObject(raw);
     const value = nonNegative(num(credit, "creditAmount", "credit_amount"));
     if (value === undefined) return undefined;
     const type = str(credit, "creditType", "credit_type");
     return { label: type ? `Credits (${type})` : "Credits", value, unit: "credits" };
   }).filter(Boolean);
+  return { summary, wallet: balanceWallet(summary.find((row) => row.value > 0)?.value) };
 }
 
 // --- Kimi -----------------------------------------------------------------------
@@ -901,12 +906,27 @@ async function pluginReport(cpa, credential, pluginId) {
     });
   });
   const subscription = child(body, "subscription");
+  const metrics = list(body, "summary").map((raw) => ({ key: str(parseObject(raw), "key"), row: pluginMetric(raw) })).filter(({ row }) => row);
   return report(credential, {
     limits,
     plan: str(subscription, "plan") || str(subscription, "tierName", "tier_name"),
-    summary: list(body, "summary").map(pluginMetric).filter(Boolean),
+    summary: metrics.map(({ row }) => row),
+    wallet: pluginWallet(metrics),
     observedAt,
   });
+}
+
+// A plugin's balance: its first metric in money or credits that calls itself one. A metric's name is the plugin's
+// own, so one that doesn't say (`Cost`, `Credits used`) is left a summary row: it may be what was spent.
+function pluginWallet(metrics) {
+  for (const { key, row } of metrics) {
+    const name = `${key} ${row.label}`.toLowerCase().replace(/[_-]+/g, " ");
+    const spendable = row.currency || /^credits?$/i.test(row.unit ?? "");
+    if (spendable && /\b(balance|remaining|left|available)\b/.test(name) && !/\b(used|spent|usage|cost|limit)\b/.test(name)) {
+      return balanceWallet(row.value, row.currency);
+    }
+  }
+  return undefined;
 }
 
 // A summary metric; currency only for format "currency" with an ISO code, as CPA keeps it.
@@ -925,7 +945,7 @@ function pluginMetric(raw) {
 
 // --- Reports and limits -----------------------------------------------------------
 
-function report(credential, { limits = [], plan, observedAt, summary, resetCredits, error } = {}) {
+function report(credential, { limits = [], plan, observedAt, summary, wallet, resetCredits, error } = {}) {
   const metadata = { accountId: credential.authIndex };
   if (credential.email) metadata.email = credential.email;
   if (credential.label) metadata.label = credential.label;
@@ -935,6 +955,7 @@ function report(credential, { limits = [], plan, observedAt, summary, resetCredi
   if (observedAt !== undefined) out.observedAt = observedAt;
   out.limits = uniqueIds(limits.filter(Boolean));
   if (summary?.length) out.summary = summary;
+  if (wallet) out.wallet = wallet;
   if (resetCredits) out.resetCredits = resetCredits;
   if (error) out.error = error;
   return out;

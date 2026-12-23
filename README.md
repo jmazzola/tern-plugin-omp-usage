@@ -38,6 +38,8 @@ looking while you work: above the composer, every time you glance down, without 
   and when it would run dry (`1.2× pace · empty ~2d`).
 - [honest about old numbers](docs/the-line.md#how-old-the-numbers-are): numbers older than 10 minutes fade and say
   how old they are (`as of 21m ago`), and after 30 minutes the line goes back to omp's own status.
+- [says what you can still spend](docs/display.md#credits), if you turn it on: when a window runs out, your Codex
+  credits, Claude extra usage and the like take its place on the line (`7D 48,200 credits`), or they always do
 - [looks how you want](docs/display.md): four styles (Instrument, Blocks `▰▰▰▱`, Ring `◔`, Compact text), above the
   context bar, under it, or stacked a row per window, at the composer's left, middle or right. You pick which parts
   show (a provider's logo, its name or both), whether shares say what's left or what's used, and whether it moves
@@ -66,7 +68,8 @@ looking while you work: above the composer, every time you glance down, without 
 ## How it checks your usage
 
 omp Usage is an unofficial plugin. It has omp check your limits every few minutes, with the logins you already use in
-omp. Hiding a provider takes it off the line, but its checks go on.
+omp. Hiding a provider takes it off the line, but its checks go on. With [Credits](docs/display.md#credits) on, omp
+Usage also reads your Codex balance itself, under its own name.
 
 Neither Anthropic nor OpenAI clearly allows automated checks like these, so there may be some risk to your account.
 Claude is the stricter one: its [terms](https://www.anthropic.com/legal/consumer-terms) limit automated access and
@@ -78,7 +81,7 @@ they are, and omp's Claude check identifies itself as Claude Code. With
 
 - [Install](docs/install.md): installing, linking a clone, turning it off or removing it
 - [The line and its card](docs/the-line.md): what they show, pace, and how old the numbers are
-- [Display](docs/display.md): style, position, align, what's on the line, shares and motion
+- [Display](docs/display.md): style, position, align, what's on the line, shares, credits and motion
 - [Settings](docs/settings.md): the panel, the palette's menus, and several accounts
 - [Quota details](docs/quota-details.md)
 - [Widget bar and alerts](docs/widget-bar-and-alerts.md)

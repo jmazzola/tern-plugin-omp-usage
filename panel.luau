@@ -1392,6 +1392,9 @@ function build.most_rows(settings: Settings, providers: { Provider }, cache: Cac
 		table.insert(shape, base.title .. "#" .. tostring(#base.others))
 		for _, group in base.groups do
 			table.insert(shape, string.format("%s=%s r%d", group.key, group.label, #(group.resets or {})))
+			for name, wallet in (group.wallets or {}) :: { [string]: any } do
+				table.insert(shape, string.format("%s spends %d", name, #data.credits.rows(wallet, base.used, nil)))
+			end
 			for _, window in group.windows do
 				table.insert(
 					shape,
@@ -1713,8 +1716,9 @@ function build.show(settings: Settings, providers: { Provider }): Node
 	return section("show", "Show", nil, { ui.el("div", { class = "oup-modes" }, options) })
 end
 
--- A row of pills, one per choice of `list`, the one `current` names on; a click sends `<act>=<id>`.
-function build.pills(label: string, aria: string, list: { { id: string, label: string, detail: string } }, current: string, act: string): Node
+-- A row of pills, one per choice of `list`, the one `current` names on; a click sends `<act>=<id>`. `more`: what the
+-- note under them says after the current choice's detail.
+function build.pills(label: string, aria: string, list: { { id: string, label: string, detail: string } }, current: string, act: string, more: string?): Node
 	local pills: { Node } = {}
 	local note = ""
 	for _, choice in list do
@@ -1732,7 +1736,7 @@ function build.pills(label: string, aria: string, list: { { id: string, label: s
 	return ui.el("div", { class = "oup-urow" }, {
 		ui.el("span", { class = "oup-ulabel", text = label }),
 		ui.el("div", { class = "oup-pills", attrs = { role = "group", ["aria-label"] = aria } }, pills),
-		ui.el("span", { class = "oup-note", text = note }),
+		ui.el("span", { class = "oup-note", text = note .. (if more then " " .. more else "") }),
 	})
 end
 
@@ -1804,6 +1808,16 @@ function build.display(settings: Settings): Node
 		}),
 	}))
 	table.insert(body, build.pills("Shares", "Whether a share is what's left or what's used", METRICS, settings.metric, "display-metric"))
+	table.insert(body, build.pills(
+		"Credits",
+		"Whether credits and pay-per-use money take a window's place",
+		data.credits.CHOICES,
+		settings.credits,
+		"display-credits",
+		if settings.credits == "off"
+			then nil
+			else "The card keeps every window and adds the amount under them. While this is on, your Codex balance is read every 5 minutes with omp's login."
+	))
 	table.insert(body, build.pills("Motion", "Whether the line moves when its numbers change", data.MOTIONS, settings.motion, "display-motion"))
 	return section("display", "Display", "how the line looks and where it sits", body)
 end
@@ -2887,11 +2901,12 @@ tern.on("canvas_action", function(ev: CanvasAction, cx: WindowCx): boolean
 		if not pickers.toggle_part(value) then
 			return false
 		end
-	elseif act == "display-style" or act == "display-metric" or act == "display-place" or act == "display-align" or act == "display-motion" then
+	elseif act == "display-style" or act == "display-metric" or act == "display-credits" or act == "display-place" or act == "display-align" or act == "display-motion" then
 		-- not `place`: that one drops a provider or account picked up to move
 		local lists: { [string]: { list: { any }, key: string } } = {
 			["display-style"] = { list = STYLES, key = KV_STYLE },
 			["display-metric"] = { list = METRICS, key = KV_METRIC },
+			["display-credits"] = { list = data.credits.CHOICES, key = data.credits.KV },
 			["display-place"] = { list = PLACES, key = KV_PLACE },
 			["display-align"] = { list = ALIGNS, key = KV_ALIGN },
 			["display-motion"] = { list = data.MOTIONS, key = data.KV_MOTION },

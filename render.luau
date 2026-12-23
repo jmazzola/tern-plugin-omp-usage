@@ -5,6 +5,7 @@
 local data = require("./data")
 local detail_view = require("./details")
 local icons = require("./icons")
+local credits = require("./credits")
 
 type Detail = data.Detail
 type Group = data.Group
@@ -523,8 +524,9 @@ type Paint = { from: number, to: number, color: string, dim: boolean? }
 type Bar = { at: number, glyphs: number, fill: number, ends: number, key: string, a: string, b: string, row: number, boxed: boolean, dim: boolean? }
 -- A plan's pill around its glyphs (a no-break space of padding either side), as a bar is placed.
 type Pill = { at: number, glyphs: number, ends: number, row: number, dim: boolean? }
--- A provider's logo over LOGO_GLYPHS blank glyphs, as a pill is placed: which one, in what color, how strong.
-type Logo = { at: number, ends: number, row: number, logo: string, color: string, opacity: number }
+-- A provider's logo over LOGO_GLYPHS blank glyphs, as a pill is placed: which one, in what color, how strong; `px`:
+-- how big, 11 but for the coins before an amount to spend (credits.luau), which look as tall as its digits at 10.
+type Logo = { at: number, ends: number, row: number, logo: string, color: string, opacity: number, px: number? }
 -- A stacked line's row: its text, in one color.
 type StackRow = { text: string, color: string, dim: boolean? }
 -- `rows`: a stacked line's rows (`text` has them a line each). `ghosts`: while a provider or account runs over
@@ -610,13 +612,28 @@ type StackEntry = {
 	dim: boolean?,
 	-- its provider's logo in place of its name (`first`: the row its name would show on; the others repeat it faint)
 	logo: { logo: string, color: string, first: boolean }?,
+	-- what its account can spend, in the place of its bar and share: LOGO_GLYPHS blanks for the coins, then its text
+	credit: string?,
 }
+
+-- What a window with credits in its place says after the coins on the line (`brief`, `bare`: see credits.luau's `say`),
+-- and the color it says it in.
+local function credit_said(window: Window, model: Model, brief: boolean, bare: boolean): (credits.Said, string)
+	local said = credits.say(window.credit :: credits.Wallet, model.used, brief, bare)
+	return said, if said.tone == "ok" then credits.TINT else "var(--ou-num-" .. said.tone .. ")"
+end
+
+local function coins(at: number, row: number, dim: boolean?): Logo
+	return { at = at, ends = 0, row = row, logo = credits.ICON, color = credits.TINT, opacity = if dim then 0.45 else 1, px = 10 }
+end
 
 -- A stacked line: a row per window, its columns lined up (what's before the window, its plan, Ring's dial, label,
 -- bar, share, countdown and saved resets), then the other statuses a row each. Past STACK_ROWS rows the last one
 -- sums up the rest: `+3 more · lowest 7D 5%`. A row takes one color (its window's tone, faint while its provider's
 -- numbers are old), so the provider's colors go to its bar: Instrument's are boxes laid under blank glyphs (see
 -- `statics`), Blocks' keep their glyphs. A window whose reset has passed reads `5H reset` there too.
+-- With the Credits setting, what an account can spend takes the bar's and the share's columns (`Group.line`), its row
+-- in the credits' color.
 -- A provider (and an account) is named in its row's color on its first row, and repeated, faint, on its other rows
 -- (`ghosts`, drawn on the tips' layer: the row's own text is one color), so no row starts with a blank indent.
 -- With Provider switched off nothing is repeated: accounts name their first row alone, as on the line.
@@ -634,9 +651,10 @@ local function stack_of(model: Model, settings: Settings): Line
 	local word_w = glyph_count(word)
 	local entries: { StackEntry } = {}
 	for g, group in model.groups do
+		local windows = group.line or group.windows
 		local dim = if group.as_of then true else nil
 		local logo, rest, logo_color = logo_on(settings, group)
-		if #group.windows == 0 then
+		if #windows == 0 then
 			-- with a logo: over the row's first blanks, then the name (or with the name off what stays of the label)
 			local head = group.label
 			if logo then
@@ -647,8 +665,15 @@ local function stack_of(model: Model, settings: Settings): Line
 				logo = if logo then { logo = logo :: string, color = logo_color, first = true } else nil,
 			})
 		end
-		for w, window in group.windows do
+		for w, window in windows do
 			local account = if window.lead then window.account else nil
+			local color = "var(--ou-num-" .. tone_of(window.pct) .. ")"
+			local credit: string? = nil
+			if window.credit then
+				local said, tint = credit_said(window, model, false, style == "compact")
+				color = tint
+				credit = if window.coin then "" else " " .. said.amount .. (if said.word ~= "" then " " .. said.word else "")
+			end
 			local head, ghost, full = "", "", ""
 			local repeats = false
 			local function name(s: string, first: boolean)
@@ -675,16 +700,17 @@ local function stack_of(model: Model, settings: Settings): Line
 				ghost = if repeats then trimmed(ghost) else nil,
 				full = if repeats then full else nil,
 				plan = if on.plan and (w == 1 or account ~= nil) then plan_in(group.details, account) else nil,
-				label = if on.window then string.upper(window.bare or window.label) else "",
+				label = if on.window and not window.solo then string.upper(window.bare or window.label) else "",
 				window = window,
-				reset = if on.reset and window.reset then window.reset :: string else "",
-				saved = if on.saved and window.saved then saved_text(group.id, window) .. (if window.expires then "!" else "") else "",
+				reset = if on.reset and window.reset and not window.solo then window.reset :: string else "",
+				saved = if on.saved and window.saved and not window.solo then saved_text(group.id, window) .. (if window.expires then "!" else "") else "",
 				key = group.key .. "/" .. window.label,
 				a = a,
 				b = b,
-				color = "var(--ou-num-" .. tone_of(window.pct) .. ")",
-				dim = dim,
+				color = color,
+				dim = if window.credit and window.credit.as_of then true else dim,
 				logo = if logo and group.label ~= "" then { logo = logo :: string, color = logo_color, first = w == 1 } else nil,
+				credit = credit,
 			})
 		end
 	end
@@ -700,7 +726,7 @@ local function stack_of(model: Model, settings: Settings): Line
 		for i = keep + 1, #all_entries do
 			local window = all_entries[i].window
 			old = old and all_entries[i].dim == true
-			if window and not window.passed and (lowest == nil or left_read(window) < left_read((lowest :: StackEntry).window :: Window)) then
+			if window and not window.passed and not window.credit and (lowest == nil or left_read(window) < left_read((lowest :: StackEntry).window :: Window)) then
 				lowest = all_entries[i]
 			end
 		end
@@ -737,7 +763,7 @@ local function stack_of(model: Model, settings: Settings): Line
 	end
 	-- the columns' widths, as wide as their texts draw: a name, a plan or a window's label can have wide characters
 	-- (the shares and countdowns are this plugin's own text, a glyph a character)
-	local label_w, share_w, reset_w = 0, 0, 0
+	local label_w, share_w, reset_w, credit_w = 0, 0, 0, 0
 	local heads: { number } = {}
 	for _, entry in entries do
 		local window = entry.window
@@ -748,7 +774,9 @@ local function stack_of(model: Model, settings: Settings): Line
 			end
 			table.insert(heads, head)
 			label_w = math.max(label_w, cells(entry.label))
-			if not window.passed then
+			if entry.credit then
+				credit_w = math.max(credit_w, LOGO_GLYPHS + cells(entry.credit :: string))
+			elseif not window.passed then
 				share_w = math.max(share_w, glyph_count(share_label(model, window)))
 				if window.past then
 					word_w = glyph_count(" used")
@@ -757,6 +785,10 @@ local function stack_of(model: Model, settings: Settings): Line
 			reset_w = math.max(reset_w, glyph_count(entry.reset))
 		end
 	end
+	-- the bar's and the share's columns, which what an account can spend lies across: they grow by `wider` where that
+	-- is longer
+	local across = (if barred then BAR_GLYPHS else 0) + (if on.share then share_w + word_w + (if barred then 1 else 0) else 0)
+	local wider = math.max(0, credit_w - across)
 	local head_w = column_w(heads)
 	local rows: { StackRow } = {}
 	local ghosts: { string } = {}
@@ -814,16 +846,26 @@ local function stack_of(model: Model, settings: Settings): Line
 			end
 		end
 		if ring then
-			cell(if window.passed then "" else dial(share_of(model, window.pct)), 1, 2)
+			cell(if window.passed or entry.credit then "" else dial(share_of(model, window.pct)), 1, 2)
 		end
 		if label_w > 0 then
 			cell(entry.label, label_w, if ring then 1 else 2)
 		end
-		if window.passed then
+		if entry.credit then
+			cell("", across + wider, 1)
+			table.insert(logos, coins(ends, at_row, entry.dim))
+			-- (over the blanks its cell starts with)
+			row ..= string.rep(" ", LOGO_GLYPHS) .. entry.credit :: string
+			ends += LOGO_GLYPHS + cells(entry.credit :: string)
+			if reset_w > 0 then
+				cell(entry.reset, reset_w, 2)
+			end
+		elseif window.passed then
 			-- `reset`, then on to where the other rows' saved resets start
 			local to = at
 				+ (if barred then 1 + BAR_GLYPHS else 0)
 				+ (if on.share then 1 + share_w + word_w else 0)
+				+ wider
 				+ (if reset_w > 0 then 2 + reset_w else 0)
 				- (if first then 1 else 0)
 			cell("reset", 0, 1)
@@ -862,6 +904,7 @@ local function stack_of(model: Model, settings: Settings): Line
 				local said = share_label(model, window)
 				cell(string.rep(" ", share_w - glyph_count(said)) .. said .. (if window.past then " used" else word), share_w + word_w, 1)
 			end
+			at += wider
 			if reset_w > 0 then
 				cell(entry.reset, reset_w, 2)
 			end
@@ -960,6 +1003,8 @@ end
 -- whole; with them, what colors each part. Display's settings pick the parts (a plan rides after its provider or
 -- account as a gold pill), the style (Blocks: `▰▰▰▱`, Ring: a dial before the window, Compact: no bar and no
 -- `left`) and whether a share is what's left or what's used (`used` always says so, wherever `left` goes).
+-- With the Credits setting, what an account can spend shows in the place of a window's bar and share (`Group.line`):
+-- two coins and the amount in a color of their own, `7D ⛁ 48,200 credits  3d 19h  +1`.
 -- `short`: the line's narrow copy instead, for a pane too narrow for the line's first window: the shares alone, as
 -- short as they go (`5H 62% · 7D 41% +1 · bob  5H 20%`), so a share is the last thing a narrow pane loses. No bars,
 -- dials, countdowns, plans or `left`, and its first window isn't named (its window and share stay together); what
@@ -996,8 +1041,9 @@ local function single_line(model: Model, settings: Settings, short: boolean): Li
 		end
 	end
 	for g, group in model.groups do
+		local windows = group.line or group.windows
 		dim = group.as_of ~= nil
-		if #group.windows == 0 then
+		if #windows == 0 then
 			next_part()
 			-- with a logo: over the first blanks, then the name (or with the name off what stays of the label)
 			local mark, rest, color = logo_on(settings, group)
@@ -1007,7 +1053,8 @@ local function single_line(model: Model, settings: Settings, short: boolean): Li
 				table.insert(logos, { at = at, ends = line.glyphs, row = 0, logo = mark :: string, color = color, opacity = if dim then 0.45 else 1 })
 			end
 		end
-		for w, window in group.windows do
+		for w, window in windows do
+			dim = group.as_of ~= nil or (window.credit ~= nil and window.credit.as_of ~= nil)
 			local tone = tone_of(window.pct)
 			local share = share_of(model, window.pct)
 			local accent = group_color(g, "a")
@@ -1055,8 +1102,27 @@ local function single_line(model: Model, settings: Settings, short: boolean): Li
 				pill = { at = at, glyphs = line.glyphs - at, ends = 0, row = 0, dim = if dim then true else nil }
 			end
 			local bar: Bar? = nil
+			local coin: Logo? = nil
 			local label = unbroken(string.upper(window.bare or window.label))
-			if window.passed then
+			if window.credit then
+				if on.window and not window.solo then
+					put(label, "var(--ou-lbl)")
+					own = true
+				end
+				local said, tint = credit_said(window, model, brief, brief or style == "compact")
+				local at = put(string.rep(NBSP, LOGO_GLYPHS) .. (if window.coin then "" else NBSP .. unbroken(said.amount)), tint)
+				coin = coins(at, 0, dim)
+				own = true
+				if said.word ~= "" and not window.coin then
+					add(NBSP .. said.word, "var(--ou-dim)")
+				end
+				if first then
+					line.need = line.glyphs
+				end
+				if on.reset and not brief and window.reset and not window.solo then
+					put(unbroken(window.reset :: string), "var(--ou-soft)", 2)
+				end
+			elseif window.passed then
 				if on.window then
 					put(label, "var(--ou-lbl)")
 					own = true
@@ -1108,7 +1174,7 @@ local function single_line(model: Model, settings: Settings, short: boolean): Li
 					put(unbroken(window.reset :: string), "var(--ou-soft)", 2)
 				end
 			end
-			if on.saved and window.saved then
+			if on.saved and window.saved and not window.solo then
 				local saved = saved_text(group.id, window)
 				if window.expires then
 					saved ..= if brief then "!" else NBSP .. "exp" .. NBSP .. unbroken(window.expires :: string)
@@ -1118,6 +1184,10 @@ local function single_line(model: Model, settings: Settings, short: boolean): Li
 			if logo then
 				logo.ends = if lead then logo.at + LOGO_GLYPHS else line.glyphs
 				table.insert(logos, logo :: Logo)
+			end
+			if coin then
+				coin.ends = if lead then coin.at + LOGO_GLYPHS else line.glyphs
+				table.insert(logos, coin :: Logo)
 			end
 			if pill then
 				pill.ends = if lead then pill.at + pill.glyphs else line.glyphs
@@ -1345,7 +1415,8 @@ local function statics(line: Line, dy: number, into: Layers?): Layers
 	for _, logo in (line.logos or {}) :: { Logo } do
 		local image = icons.image(logo.logo, logo.color, logo.opacity)
 		if image then
-			layer(layers, image :: string, logo.at * GLYPH + 0.5, logo.row * LINE_ROW + 2 + dy, fits(line, logo.ends, 11), 11)
+			local px = logo.px or 11
+			layer(layers, image :: string, logo.at * GLYPH + (LOGO_GLYPHS * GLYPH - px) / 2, logo.row * LINE_ROW + 2 + dy, fits(line, logo.ends, px), px)
 		end
 	end
 	for _, pill in line.pills do
@@ -1647,8 +1718,10 @@ local function palette_css(model: Model, settings: Settings, target: string?): s
 		local palette = palette_for(settings, group.id, group.label)
 		table.insert(lines, string.format("\t--ou-g%d-a: %s;", g, palette.a))
 		table.insert(lines, string.format("\t--ou-g%d-b: %s;", g, palette.b or palette.a))
-		for _, window in group.windows do
-			lowest = if lowest == nil then window.pct else math.min(lowest :: number, window.pct)
+		-- (as the line has them: a window that credits stand in for counts by their own share, where a cap gives one)
+		for _, window in group.line or group.windows do
+			local pct = if window.credit then credits.say(window.credit :: credits.Wallet, false, true, true).share or 100 else window.pct
+			lowest = if lowest == nil then pct else math.min(lowest :: number, pct)
 		end
 	end
 	local low = if lowest then tone_of(lowest) else "ok"
@@ -3661,7 +3734,29 @@ local function card(model: Model, hint: string, limit: number, fixed: string?): 
 							b = group_color(g, "b"),
 						})
 					end
+					-- what the account can spend: rows after its windows, or in the place of the one that measures the same
+					-- money, whose reset they keep
+					local wallet = if hover and group.wallets then group.wallets[run.name or ""] else nil
+					local function add_wallet(window: Window?)
+						local found = wallet
+						if found == nil then
+							return
+						end
+						wallet = nil
+						for r, row in credits.rows(found :: credits.Wallet, model.used, icons.image(credits.ICON, credits.TINT, 1)) do
+							if r == 1 or not compact then
+								table.insert(new, row)
+							end
+						end
+						if window and window.reset and not compact then
+							table.insert(new, { text = CARD_INDENT .. "resets in " .. window.reset, color = "var(--oc-mute)" })
+						end
+					end
 					for _, window in run.windows do
+						if wallet and wallet.window == string.lower(window.label) then
+							add_wallet(window)
+							continue
+						end
 						local tone = tone_of(window.pct)
 						local a, b = window_colors(tone, g)
 						local right = if window.passed then "reset" else share_label(model, window) .. " " .. share_word(model, window)
@@ -3722,6 +3817,7 @@ local function card(model: Model, hint: string, limit: number, fixed: string?): 
 						end
 						add_details(new, run.name, window.label, false)
 					end
+					add_wallet(nil)
 					add_details(new, run.name, nil, r == 1)
 					-- An account with no windows and nothing said yet (a source that is stale or reports no limits)
 					-- would be a bare heading: it says the first thing its source says about it, as the quota details

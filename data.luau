@@ -4,6 +4,9 @@
 -- render.luau draws the model; window.luau, the pickers (pickers.luau) and the settings panel (panel.luau) read
 -- and change the settings through here.
 
+-- What accounts can spend once their plan runs out (credits.luau).
+local credits = require("./credits")
+
 -- omp's composer bar extras: one `hook-N` fact per `ctx.ui.setStatus` key with `statusLine.showHookStatus`,
 -- or one `status` fact (all keys joined) with the `status` statusline segment, beside the status line's own
 -- segments (branch, git, …). Ids carry a generated prefix (`k.` in omp 18.6, `3.` in 18.7) or, with omp 19.2
@@ -331,6 +334,12 @@ export type Window = {
 	remaining: number?,
 	pace: Pace?,
 	past: number?,
+	-- on the line, what the account can spend, in the place of this window's bar and share (see credits.luau's
+	-- `on_line`); `solo`: it stands for the account as a whole, without this window's label, countdown and saved
+	-- resets; `coin`: the account's amount is on another window, so the coins alone
+	credit: credits.Wallet?,
+	solo: boolean?,
+	coin: boolean?,
 }
 -- A window as the cache (schema 2) states it: provider id, window key (`5h`, `7d`, `monthly`), the label its
 -- line uses, the share left (0–1, unrounded), when it resets and how long it runs (ms); `used`: the share used, for
@@ -351,8 +360,21 @@ export type Reset = { at: number, count: number, window: string? }
 -- A provider on the line: its key (provider id when known, else its label), label, windows and saved resets
 -- (nil when the cache has none for it); `rest`, while one of its accounts is chosen, the other accounts' windows.
 -- `as_of`: while its numbers are older than FRESH_MS, how old (`as of 25m ago`, and `age` in ms); the line draws
--- it faint.
-export type Group = { key: string, id: string?, label: string, windows: { Window }, resets: { Reset }?, rest: { Window }?, details: { Detail }?, as_of: string?, age: number? }
+-- it faint. With the Credits setting on, `wallets` is what its accounts can spend (by name, "" without accounts), for
+-- the card, and `line` its windows as the line shows them, where a wallet stands in for some (nil: as they are).
+export type Group = {
+	key: string,
+	id: string?,
+	label: string,
+	windows: { Window },
+	resets: { Reset }?,
+	rest: { Window }?,
+	details: { Detail }?,
+	as_of: string?,
+	age: number?,
+	wallets: { [string]: credits.Wallet }?,
+	line: { Window }?,
+}
 -- What the line and card show, where it came from (a change counts only between two lines from the same
 -- source), the card's title, whether shares are said as used (Display's Shares; a window's `pct` is always
 -- what's left), and what is wrong with the cache file, when something is (the last of `others`: the line says it
@@ -397,6 +419,7 @@ export type Provider = {
 	details: { Detail }?,
 	observed_at: number?,
 	exact: { CacheWindow }?,
+	wallets: { credits.Wallet }?,
 }
 export type Entry = { line: string, resets: { Reset }, provider: string?, details: { Detail }?, observed_at: number?, exact: { CacheWindow }? }
 -- `at`: the writer's heartbeat (generatedAt); `fetched_at`: its last successful fetch, when it says.
@@ -423,6 +446,7 @@ export type Settings = {
 	alerts: boolean,
 	parts: { [string]: boolean },
 	metric: string,
+	credits: string,
 	style: string,
 	place: string,
 	align: string,
@@ -1204,6 +1228,7 @@ local function parse_cache(doc: any): Cache?
 					details = details(item.details),
 					observed_at = observed,
 					exact = exact,
+					wallets = credits.parse(item.wallets),
 				})
 			end
 		end
@@ -1522,6 +1547,7 @@ local function load_settings(): Settings
 		alerts = store.get(KV_ALERTS) == true,
 		parts = {},
 		metric = choice_in(METRICS, store.get(KV_METRIC)),
+		credits = choice_in(credits.CHOICES, store.get(credits.KV)),
 		style = choice_in(STYLES :: any, store.get(KV_STYLE)),
 		place = choice_in(PLACES, store.get(KV_PLACE)),
 		align = "left",
@@ -2175,6 +2201,15 @@ local function signature_of(groups: { Group }, others: { string }, title: string
 		for _, window in (group.rest or {}) :: { Window } do
 			table.insert(parts, "~" .. window_signature(window))
 		end
+		local names: { string } = {}
+		local wallets = (group.wallets or {}) :: { [string]: credits.Wallet }
+		for name in wallets do
+			table.insert(names, name)
+		end
+		table.sort(names)
+		for _, name in names do
+			table.insert(parts, "$" .. name .. ":" .. credits.signature(wallets[name]))
+		end
 		for _, reset in (group.resets or {}) :: { Reset } do
 			table.insert(parts, string.format("r%d*%d:%s", reset.at, reset.count, reset.window or ""))
 		end
@@ -2476,6 +2511,36 @@ local function chip_entry(cache: Cache, chip: string, provider: string?): Entry?
 	return if hit then by_name(hit) else nil
 end
 
+-- With the Credits setting on, puts on `group` (of `provider`, as the cache has it) what each of its accounts can
+-- spend, and its line with that (credits.luau's `on_line`). Amounts go stale as windows do: marked past FRESH_MS, left
+-- out past FALLBACK_MS. Accounts shown combined have none: a sum would say nothing of any one of them.
+local function spend(settings: Settings, group: Group, provider: Provider?, now: number)
+	if settings.credits == "off" or provider == nil then
+		return
+	end
+	local shown: { [string]: boolean } = {}
+	if #provider.accounts == 0 then
+		shown[""] = true
+	end
+	for _, window in group.windows do
+		shown[window.account or ""] = true
+	end
+	local wallets: { [string]: credits.Wallet } = {}
+	for _, wallet in (provider.wallets or {}) :: { credits.Wallet } do
+		local name = wallet.account or ""
+		local fate = freshness(wallet, now)
+		if shown[name] and fate ~= "fallback" then
+			local own = table.clone(wallet)
+			own.as_of = if fate == "dim" and group.as_of == nil then as_of(age_ms(wallet, now) :: number) else nil
+			wallets[name] = own
+		end
+	end
+	if next(wallets) ~= nil then
+		group.wallets = wallets
+		group.line = credits.on_line(settings.credits, group.windows, wallets)
+	end
+end
+
 -- What the line shows. By the mode: every provider in the cache, or the chosen ones; or (with neither) the
 -- focused agent's: the line the cache holds for its model chip's name (an empty one: no usage line), so every
 -- pane shows the same, newest numbers; else the status. The status's other parts follow either way, and saved resets
@@ -2544,7 +2609,7 @@ local function build_model(settings: Settings, dock: Dock, cache: Cache?): Model
 					table.insert(details, 1, note)
 				end
 				if #provider_windows > 0 or has_facts(details) then
-					table.insert(groups, {
+					local group: Group = {
 						key = provider.id,
 						id = provider.id,
 						label = provider_label or provider.label,
@@ -2554,7 +2619,9 @@ local function build_model(settings: Settings, dock: Dock, cache: Cache?): Model
 						details = details,
 						as_of = if dim then as_of(age_ms(provider, now) :: number) else nil,
 						age = if dim then age_ms(provider, now) else nil,
-					})
+					}
+					spend(settings, group, provider, now)
+					table.insert(groups, group)
 				end
 			end
 		end
@@ -2601,7 +2668,7 @@ local function build_model(settings: Settings, dock: Dock, cache: Cache?): Model
 			table.insert(details, 1, note)
 		end
 		if #windows > 0 or has_facts(details) then
-			table.insert(groups, {
+			local group: Group = {
 				key = id or label or "usage",
 				id = id,
 				label = label or "",
@@ -2611,7 +2678,17 @@ local function build_model(settings: Settings, dock: Dock, cache: Cache?): Model
 				details = details,
 				as_of = if dim then as_of(age_ms(entry, now) :: number) else nil,
 				age = if dim then age_ms(entry, now) else nil,
-			})
+			}
+			-- (only with numbers from the cache: the status, or another computer's, isn't about these accounts)
+			if entry then
+				for _, provider in (providers or {}) :: { Provider } do
+					if provider.id == id then
+						spend(settings, group, provider, now)
+						break
+					end
+				end
+			end
+			table.insert(groups, group)
 			title = (label or "") .. (if label then " usage" else "Usage")
 			if dock.viewing and entry then title = (title :: string) .. " · " .. (dock.chip :: string) end
 		end
@@ -2668,12 +2745,13 @@ local function share_said(model: Model, window: Window): string
 	return share_label(model, window) .. (if window.past and not model.used then " used" else "")
 end
 
--- Each window's share, by provider and window (a window whose reset has passed has none yet).
+-- Each window's share on the line, by provider and window (a window whose reset has passed has none yet, and one that
+-- credits stand in for shows none).
 local function shares(model: Model): { [string]: number }
 	local values: { [string]: number } = {}
 	for _, group in model.groups do
-		for _, window in group.windows do
-			if not window.passed then
+		for _, window in group.line or group.windows do
+			if not window.passed and window.credit == nil then
 				values[group.key .. "/" .. window.label] = window.pct
 			end
 		end
@@ -2844,6 +2922,7 @@ end
 -- Display's settings and the card's fill as one string (the metric is in the model's signature).
 local function display_key(settings: Settings): string
 	local parts: { string } = {
+		settings.credits,
 		settings.style,
 		settings.place,
 		settings.align,
@@ -2959,6 +3038,7 @@ local function cache_seen(): string?
 end
 
 return {
+	credits = credits,
 	NAMED = NAMED,
 	KV_MODE = KV_MODE,
 	KV_SELECTED = KV_SELECTED,

@@ -288,14 +288,22 @@ function H.world(opts: any?): any
 			read = function(path: string, _max: number?): string
 				error("tern.fs.read isn't available in the Luau tests: " .. path)
 			end,
-			write = function(path: string, _text: string)
-				error("tern.fs.write isn't available in the Luau tests: " .. path)
+			-- (only a world with `writable` set to a path takes that file, into `w.files`)
+			write = function(path: string, text: string)
+				if path ~= w.writable then
+					error("tern.fs.write isn't available in the Luau tests: " .. path)
+				end
+				w.files[path] = text
 			end,
 			list = function(_path: string): { string }
 				return {}
 			end,
 			mkdir = function(_path: string) end,
-			remove = function(_path: string) end,
+			remove = function(path: string)
+				if path == w.writable then
+					w.files[path] = nil
+				end
+			end,
 		},
 		-- `w.processes(argv, opts)` answers a command as `{ status, stdout?, stderr?, pid? }` (nil: it can't start);
 		-- `run` calls back at once, `spawn` returns a child whose `exit` the test calls (`w:exit(pid)`).

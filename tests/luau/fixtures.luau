@@ -119,7 +119,7 @@ local function windows_of(list: { Win }): { any }
 	return out
 end
 
--- A provider entry. `opts`: observed (observedAt), accounts, resets, details, v1.
+-- A provider entry. `opts`: observed (observedAt), accounts, resets, details, wallets, v1.
 function F.provider(id: string, label: string, windows: { Win }, now: number, opts: any?): { [string]: any }
 	local o = opts or {}
 	local entry: { [string]: any } = {
@@ -130,6 +130,9 @@ function F.provider(id: string, label: string, windows: { Win }, now: number, op
 	}
 	if o.accounts then
 		entry.accounts = json.array(o.accounts)
+	end
+	if o.wallets then
+		entry.wallets = json.array(o.wallets)
 	end
 	if not o.v1 then
 		entry.observedAt = o.observed or now

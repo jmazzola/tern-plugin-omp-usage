@@ -118,10 +118,12 @@ export function readCache(file) {
 
 // One omp session running the extension: `models` available (the first active), `sources` the configured
 // CPA/Keeper sources (null for none), `fs` the file system the cache is written through; `source` and `readSource`
-// the extension's text as the session loaded it and as it is on disk (the real one's when left out).
-export function createSession({ clock, omp, file, models, sources = null, fs = nodeFs, source, readSource }) {
+// the extension's text as the session loaded it and as it is on disk (the real one's when left out). `fetch` answers
+// what the extension asks a provider itself (nothing, unless a test gives one).
+export function createSession({ clock, omp, file, models, sources = null, fs = nodeFs, source, readSource, fetch = async () => { throw new Error("no network in tests"); } }) {
   const extension = createUsageRemaining({
     execFile: omp.execFile,
+    fetch,
     now: clock.now,
     fs,
     linesFile: file,

@@ -27,6 +27,12 @@
 // observation time. Model switches redraw immediately from the last reports.
 // Native and source results are drawn and written as each arrives.
 //
+// What an account can spend once its plan runs out (credits, pay-per-use money:
+// see usage-sources/credits.js) goes with its provider's entry in LINES_FILE.
+// omp's own Codex report leaves the credit balance out, so while CREDITS_FILE
+// exists (the Tern plugin's Credits setting is on) it's read from Codex itself
+// with the login omp has, every CREDITS_MS per account, whichever session does it.
+//
 // Every available model's line, windows and saved-reset expiries are also
 // written to LINES_FILE, keyed by the name omp's model chip shows. The Tern
 // omp-usage plugin draws the focused pane's line from it, so every pane shows
@@ -42,8 +48,9 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadUsageSources } from "./usage-sources/index.js";
-import { finite } from "./usage-sources/common.js";
-import { cleanText, limitDetails, planRow, reportNotes } from "./usage-sources/details.js";
+import { finite, mapConcurrent } from "./usage-sources/common.js";
+import { fetchCodexWallet, walletOf } from "./usage-sources/credits.js";
+import { cleanText, limitDetails, planRow, reportNotes, summaryRows } from "./usage-sources/details.js";
 
 const STATUS_KEY = "usage-remaining";
 const INTERVAL_MS = 60_000;
@@ -51,6 +58,12 @@ const MODEL_CHECK_MS = 1_000;
 const RESET_EXPIRY_WARN_MS = 5 * 86_400_000;
 const TIMEOUT_MS = 15_000;
 const LINES_FILE = join(homedir(), ".omp", "cache", "usage-remaining.json");
+// Beside LINES_FILE: there while the Tern plugin wants credits, which it writes and removes with its setting.
+const CREDITS_FILE = "usage-remaining.credits";
+const CREDITS_MS = 5 * 60_000;
+// How far apart the running sessions start when the setting goes on, so the first one's answer serves the rest.
+const CREDITS_SPREAD_MS = 4_000;
+const CODEX = "openai-codex";
 const LINES_REFRESH_MS = 120_000;
 const LINES_SCHEMA = 2;
 // The most LINES_FILE should take; the plugin reads up to 1 MiB of it.
@@ -81,7 +94,7 @@ const SELF_FILE = (() => {
     return undefined;
   }
 })();
-const SOURCE_FILES = ["common.js", "cpa.js", "keeper.js", "details.js", "reset-credits.js", "index.js"]
+const SOURCE_FILES = ["common.js", "cpa.js", "credits.js", "keeper.js", "details.js", "reset-credits.js", "index.js"]
   .map((name) => fileURLToPath(new URL(`./usage-sources/${name}`, import.meta.url)));
 const SELF_SOURCE = readSelf();
 // How long after an up-to-date session's last write an outdated one stays
@@ -120,6 +133,22 @@ function fetchUsageJson(execFile) {
       });
     } catch {
       resolve(null);
+    }
+  });
+}
+
+// The login token of omp's `account`th account of `provider` (from 1; without it, its only one); undefined when omp
+// has none to give. It's used for one request and never kept or written anywhere.
+function ompToken(execFile, provider, account) {
+  return new Promise((resolve) => {
+    const args = ["token", provider, ...(account === undefined ? [] : ["--account", String(account)])];
+    try {
+      execFile(ompBin(), args, { timeout: TIMEOUT_MS, windowsHide: true }, (err, stdout) => {
+        const token = err ? "" : String(stdout ?? "").trim().split(/\s+/).at(-1);
+        resolve(/^[\x21-\x7e]+$/.test(token) ? token : undefined);
+      });
+    } catch {
+      resolve(undefined);
     }
   });
 }
@@ -487,6 +516,15 @@ function expiringResetLeft(report, limit, now, general) {
   return soonest === Infinity ? undefined : soonest;
 }
 
+// A limit's window as windowParts labels it (`Fable 7d`, `alice 7d` with several accounts); undefined without one.
+function windowLabel(limit, bares, account) {
+  const w = windowOf(limit);
+  if (!w) return undefined;
+  const scope = scopeOf(limit, bares).name.replace(/\s+/g, "-");
+  const scoped = scope ? `${scope[0].toUpperCase()}${scope.slice(1)} ${w.label}` : w.label;
+  return account ? `${account} ${scoped}` : scoped;
+}
+
 // Expiries are associated with the same weekly window that displays the count,
 // labeled as windowParts labels it (`account` included).
 function savedResets(report, applies, bares, account, now) {
@@ -495,11 +533,10 @@ function savedResets(report, applies, bares, account, now) {
   for (const limit of report.limits ?? []) {
     const w = windowOf(limit);
     if (!applies(limit) || w?.key !== "7d") continue;
-    const scope = scopeOf(limit, bares).name.replace(/\s+/g, "-");
-    const scoped = scope ? `${scope[0].toUpperCase()}${scope.slice(1)} ${w.label}` : w.label;
-    const label = account ? `${account} ${scoped}` : scoped;
+    const general = !scopeOf(limit, bares).name;
+    const label = windowLabel(limit, bares, account);
     for (const c of credits) {
-      if (!creditApplies(c, report, limit, !scope, now)) continue;
+      if (!creditApplies(c, report, limit, general, now)) continue;
       const expiresAt = Date.parse(c.expiresAt);
       if (!Number.isFinite(expiresAt)) continue;
       out.push({ expiresAt, count: typeof c.remainingCount === "number" ? c.remainingCount : 1, window: label });
@@ -691,10 +728,12 @@ function appliesFor(report, bare, bares) {
 }
 
 // What every line, window and detail of one write or draw is made from: the
-// reports, the available models' ids by provider (see modelIndex), the clock
-// and the providers' labels (see providerLabels).
+// reports, the available models' ids by provider (see modelIndex), the clock,
+// the providers' labels (see providerLabels) and the Codex balances read apart
+// (see requestCredits; none while the plugin doesn't want them).
 function makeView(state, reports, now) {
-  return { reports, index: modelIndex(state.models, state.sources, reports), now, labels: providerLabels(reports) };
+  const balances = state.credits.on ? state.credits.known : new Map();
+  return { reports, index: modelIndex(state.models, state.sources, reports), now, labels: providerLabels(reports), balances };
 }
 
 // Every account of `provider` with its label ("" with one account) and the
@@ -766,6 +805,44 @@ function modelOnly(a) {
   return (limit) => !a.applies(limit) && scopeOf(limit, a.bares).kind === "model";
 }
 
+// omp's own reports of Codex accounts it could read.
+function codexReports(state) {
+  return state.native.reports.filter((r) => r?.provider === CODEX && r.metadata && !r.notice);
+}
+
+// What an account's balance is kept under, in `state.credits.known` and in LINES_FILE, without naming the account.
+function walletKey(metadata) {
+  const who = `${metadata?.accountId ?? ""}\0${String(metadata?.email ?? "").toLowerCase()}`;
+  return createHash("sha256").update(who).digest("hex").slice(0, 16);
+}
+
+// The balance read apart for one of omp's own Codex accounts, { observedAt, wallet } (wallet null: none to spend).
+function balanceOf(view, report) {
+  return report.provider === CODEX ? view.balances.get(walletKey(report.metadata)) : undefined;
+}
+
+// What each of a provider's accounts can spend once its plan runs out (see credits.js), for those that can: its
+// wallet, with the account, when it was read, and in `window` the label of the window that measures the same money.
+function walletsFor(view, accounts) {
+  const out = [];
+  for (const { report, bares, account } of accounts) {
+    const own = walletOf(report);
+    const read = own ? undefined : balanceOf(view, report);
+    if (!own && !read?.wallet) continue;
+    const { limit: id, ...wallet } = own ?? read.wallet;
+    const limit = id === undefined ? undefined : report.limits.find((l) => l.id === id);
+    const window = limit && windowLabel(limit, bares, account);
+    const observedAt = own ? observedOf(report) : read.observedAt;
+    out.push({
+      ...(account ? { account } : {}),
+      ...wallet,
+      ...(window ? { window } : {}),
+      ...(observedAt !== undefined ? { observedAt } : {}),
+    });
+  }
+  return out;
+}
+
 // Extra facts use the same account/window labels as the status, but never its percent grammar.
 // Every row is { text, account?, window?, kind?, valueText? }, whole however long it is: the hover card and the
 // quota details each wrap a long note themselves, so a note keeps its kind (a stale or failed source reads as
@@ -785,10 +862,15 @@ function detailsFor(view, provider, bare) {
   };
   for (const { report, bares, account, applies } of accountsFor(view, provider, bare)) {
     // omp's own reports add only their plan, which rides on the account's heading, and say when they have no
-    // windows (an account omp has no report for, why: see unreadReports)
+    // windows (an account omp has no report for, why: see unreadReports); and a Codex balance, as a source says it
+    const balance = balanceOf(view, report)?.wallet?.left;
     const notes = report.metadata?.sourceId
       ? reportNotes(report)
-      : [planRow(report), report.notice ?? (report.limits.length === 0 ? { text: NO_WINDOWS } : null)].filter(Boolean);
+      : [
+        planRow(report),
+        report.notice ?? (report.limits.length === 0 ? { text: NO_WINDOWS } : null),
+        ...summaryRows(balance === undefined ? [] : [{ label: "Credit balance", value: balance, unit: "credits" }]),
+      ].filter(Boolean);
     for (const note of notes) add(note, account);
     for (const limit of report.limits) {
       if (!applies(limit)) continue;
@@ -867,7 +949,11 @@ function render(state, ctx) {
 //   providerLabels). A provider with several accounts also lists them, as its
 //   line names them and in omp's order: `accounts` ["alice", "bob"], which the
 //   plugin needs to tell an account (`alice 7d`) from a tier (`Fable 7d`) and
-//   to let the user order and pick accounts.
+//   to let the user order and pick accounts. `wallets` lists what its accounts
+//   can spend once their plan runs out, when any can (see walletsFor).
+// - credits: while the plugin's Credits setting is on, the Codex balances the
+//   sessions read, { observedAt, wallet } by walletKey (wallet null: none to
+//   spend), so one session's request serves them all.
 // - windows: the line's windows in its order, { provider, key, label,
 //   account?, scope?, remaining, used?, resetsAt?, windowMs?, text } (see
 //   windowParts): `provider` the provider id, `label` as the line names it,
@@ -958,9 +1044,14 @@ async function writeLines(state) {
     if (accounts.length > 1) entry.accounts = accounts.map((a) => a.account);
     const only = modelWindows(accounts, view.now);
     if (only.length) entry.modelWindows = only;
+    const wallets = walletsFor(view, accounts);
+    if (wallets.length) entry.wallets = wallets;
     providers.set(provider, entry);
   }
-  const body = JSON.stringify({ entries: [...entries], providers: [...providers], ids: [...named] });
+  const credits = state.credits.on
+    ? Object.fromEntries([...state.credits.known].filter(([, item]) => now - item.observedAt < KEEP_UNHEARD_MS))
+    : undefined;
+  const body = JSON.stringify({ entries: [...entries], providers: [...providers], ids: [...named], credits });
   if (body === state.writtenLines && now - state.writtenAt < LINES_REFRESH_MS) return;
   const disk = readLines(deps);
   const current = deps.readSource();
@@ -973,6 +1064,7 @@ async function writeLines(state) {
     generatedAt: now,
     writer: sourceId(deps.source),
     fetchedAt: Math.max(state.native.fetchedAt, finite(disk?.fetchedAt) ?? 0),
+    ...(credits ? { credits } : {}),
   };
   // The file's compact model entries are made whole against the file's
   // providers before they are weighed against this session's, and every
@@ -1338,9 +1430,86 @@ function startNative(state, ctx) {
       n.flight = null;
     }
     await publish(state, ctx);
+    void requestCredits(state, ctx);
     if (n.needAt > startedAt) defer(state, ctx, Math.max(0, n.startedAt + THROTTLE_MS - state.deps.now()));
   })();
   return n.flight;
+}
+
+// Whether the Tern plugin wants credits (its Credits setting is on).
+function creditsWanted(deps) {
+  try {
+    return deps.fs.existsSync(join(dirname(deps.linesFile), CREDITS_FILE));
+  } catch {
+    return false;
+  }
+}
+
+// Every second: when the setting goes on, asks for the balances within CREDITS_SPREAD_MS instead of at the next poll.
+function checkCredits(state, ctx) {
+  const on = creditsWanted(state.deps);
+  if (on === state.credits.on) return;
+  state.credits.on = on;
+  if (!on) return;
+  const run = () => void requestCredits(state, ctx);
+  const wait = Math.random() * CREDITS_SPREAD_MS;
+  if (typeof ctx?.setTimeout === "function") ctx.setTimeout(run, wait);
+  else state.deps.setTimeout(run, wait);
+}
+
+// Takes the balances other sessions read later than this one from LINES_FILE. Returns whether there were any.
+function adoptCredits(state) {
+  const { known } = state.credits;
+  const theirs = readLines(state.deps)?.credits;
+  const latest = state.deps.now() + CLOCK_SKEW_MS;
+  let adopted = false;
+  for (const [key, item] of Object.entries(isMap(theirs) ? theirs : {})) {
+    const observedAt = finite(item?.observedAt);
+    if (observedAt === undefined || observedAt > latest || observedAt <= (known.get(key)?.observedAt ?? -Infinity)) continue;
+    known.set(key, { observedAt, wallet: isMap(item.wallet) ? item.wallet : null });
+    adopted = true;
+  }
+  return adopted;
+}
+
+// Reads the balance of omp's Codex accounts, once any is CREDITS_MS old here and in LINES_FILE, and at most that
+// often however it goes: an account that can't be read keeps its last balance until the plugin finds it too old.
+function requestCredits(state, ctx) {
+  const c = state.credits;
+  if (c.flight || !c.on) return c.flight ?? Promise.resolve();
+  const now = state.deps.now();
+  const accounts = codexReports(state);
+  const due = () => accounts.some((r) => !(now - (c.known.get(walletKey(r.metadata))?.observedAt ?? -Infinity) < CREDITS_MS));
+  if (!due()) return Promise.resolve();
+  const adopted = adoptCredits(state);
+  if (!due() || now - c.startedAt < CREDITS_MS) return adopted ? publish(state, ctx) : Promise.resolve();
+  c.startedAt = now;
+  c.flight = (async () => {
+    // omp numbers a provider's accounts in the order they were added, those it can't read among them; the answer says
+    // whose balance it is.
+    const total = state.native.reports.filter((r) => r?.provider === CODEX).length;
+    await mapConcurrent(Array.from({ length: total }, (_, i) => i + 1), async (n) => {
+      try {
+        const token = await ompToken(state.deps.execFile, CODEX, total > 1 ? n : undefined);
+        if (!token) return;
+        const observedAt = state.deps.now();
+        const found = await fetchCodexWallet(state.deps.fetch, token);
+        const report = accounts.find((r) => sameAccount(r.metadata, found)) ?? (total === 1 ? accounts[0] : undefined);
+        if (report) c.known.set(walletKey(report.metadata), { observedAt, wallet: found.wallet ?? null });
+      } catch {
+        // The last balance stays.
+      }
+    });
+    c.flight = null;
+    await publish(state, ctx);
+  })();
+  return c.flight;
+}
+
+// Whether a report's account is the one an answer is about: every id both of them give is the same, and there is one.
+function sameAccount(metadata, found) {
+  const pairs = [[metadata.accountId, found.accountId], [metadata.email, found.email]].filter(([a, b]) => a && b);
+  return pairs.length > 0 && pairs.every(([a, b]) => String(a).toLowerCase() === String(b).toLowerCase());
 }
 
 // Polls the configured sources (each keeps its own interval) and draws and
@@ -1376,6 +1545,7 @@ function publish(state, ctx) {
         // The last list stays.
       }
       render(state, ctx);
+      if (state.credits.on && codexReports(state).length) adoptCredits(state);
       await writeLines(state);
     } catch {
       // Keep the last good value; the next poll retries.
@@ -1411,13 +1581,15 @@ function rawTimeout(fn, ms) {
 }
 
 // The extension, with what it reaches outside replaceable (tests): `execFile`
-// runs `omp usage --json`, `now` is the clock, `fs` and `linesFile` where the
+// runs `omp usage --json` and `omp token`, `fetch` asks Codex for a balance,
+// `now` is the clock, `fs` and `linesFile` where the
 // lines go, `loadSources` the configured sources, `sleep` the pause before a
 // rename is retried, `setTimeout` for a deferred fetch when ctx has none,
 // `source` the extension's text as loaded and `readSource` as it is on disk.
 export function createUsageRemaining(options = {}) {
   const deps = {
     execFile: options.execFile ?? ((...args) => nodeExecFile(...args)),
+    fetch: options.fetch ?? ((...args) => globalThis.fetch(...args)),
     now: options.now ?? (() => Date.now()),
     fs: options.fs ?? nodeFs,
     linesFile: options.linesFile ?? LINES_FILE,
@@ -1437,6 +1609,8 @@ export function createUsageRemaining(options = {}) {
       deps,
       data: null,
       native: { reports: [], fetchedAt: 0, startedAt: -Infinity, needAt: 0, attempted: false, flight: null, deferred: false },
+      // whether the plugin wants credits, the Codex balances known by walletKey, the last read's start and a running one
+      credits: { on: false, known: new Map(), startedAt: -Infinity, flight: null },
       external: null,
       externalAt: 0,
       externalFlight: null,
@@ -1458,11 +1632,16 @@ export function createUsageRemaining(options = {}) {
     }
     pi.on("session_start", async (_event, ctx) => {
       if (state.sourceError) ctx.ui.notify?.(state.sourceError, "warning");
+      state.credits.on = creditsWanted(deps);
       ctx.setInterval(() => {
         void requestNative(state, ctx);
         void refreshExternal(state, ctx);
+        void requestCredits(state, ctx);
       }, INTERVAL_MS);
-      ctx.setInterval(() => checkModel(state, ctx), MODEL_CHECK_MS);
+      ctx.setInterval(() => {
+        checkModel(state, ctx);
+        checkCredits(state, ctx);
+      }, MODEL_CHECK_MS);
       await Promise.all([requestNative(state, ctx), refreshExternal(state, ctx)]);
     });
     pi.on("turn_end", async (_event, ctx) => {

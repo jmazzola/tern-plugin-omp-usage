@@ -437,6 +437,7 @@ local function tick(cx: WindowCx?)
 	if cx == nil then
 		return
 	end
+	data.credits.sync()
 	local ok, err: any = pcall(refresh, cx)
 	if not ok and tern.now() - last_warn >= 60000 then
 		last_warn = tern.now()

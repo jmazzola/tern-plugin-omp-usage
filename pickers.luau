@@ -211,6 +211,7 @@ local function menu_items(settings: Settings, providers: { Provider }, keys: str
 	table.insert(items, { label = "Line alignment…", detail = label_in(data.ALIGNS, settings.align), group = "Display", pick = "display", kind = "align" })
 	table.insert(items, { label = "What the line shows…", detail = "logo, provider, window, bar, share, countdown, resets, plan", group = "Display", pick = "parts" })
 	table.insert(items, { label = "Shares…", detail = label_in(data.METRICS, settings.metric), group = "Display", pick = "display", kind = "metric" })
+	table.insert(items, { label = "Credits…", detail = label_in(data.credits.CHOICES, settings.credits), group = "Display", pick = "display", kind = "credits" })
 	table.insert(items, { label = "Motion…", detail = label_in(data.MOTIONS, settings.motion), group = "Display", pick = "display", kind = "motion" })
 	table.insert(items, { label = "Choose providers…", detail = details.selected, group = "Providers", pick = "choose" })
 	-- only with something to reorder
@@ -775,6 +776,7 @@ local DISPLAY_CHOICES: { [string]: { list: { any }, key: string, field: string, 
 	place = { list = data.PLACES, key = data.KV_PLACE, field = "place", placeholder = "Where does the line sit?" },
 	align = { list = data.ALIGNS, key = data.KV_ALIGN, field = "align", placeholder = "Where across the composer does the line sit?" },
 	metric = { list = data.METRICS, key = data.KV_METRIC, field = "metric", placeholder = "Show what's left of each window, or what's used?" },
+	credits = { list = data.credits.CHOICES, key = data.credits.KV, field = "credits", placeholder = "Show credits and pay-per-use money instead of windows?" },
 	motion = { list = data.MOTIONS, key = data.KV_MOTION, field = "motion", placeholder = "Does the line move when its numbers change?" },
 }
 

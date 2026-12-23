@@ -58,6 +58,7 @@ export function cacheWindow(w) {
 export function provider(id, label, windows, now, opts = {}) {
   const entry = { label, line: line(label, windows, now), resets: opts.resets ?? [], details: opts.details ?? [] };
   if (opts.accounts) entry.accounts = opts.accounts;
+  if (opts.wallets) entry.wallets = opts.wallets;
   if (!opts.v1) {
     entry.observedAt = opts.observed ?? now;
     entry.windows = windows.map(cacheWindow);
@@ -87,12 +88,13 @@ export function claude(now, o = {}) {
 export function codex(now, o = {}) {
   return [
     win({ label: "5h", key: "5h", ms: 5 * H, r: o.r5 ?? 0.91, at: now + 3 * H, provider: "openai-codex" }),
-    win({ label: "7d", key: "7d", ms: 7 * D, r: o.r7 ?? 0.58, at: now + 5 * D, provider: "openai-codex" }),
+    win({ label: "7d", key: "7d", ms: 7 * D, r: o.r7 ?? 0.58, at: now + 5 * D, provider: "openai-codex", saved: o.saved }),
   ];
 }
 
 // A whole cache. `o.observed` (every entry's observedAt), `o.written` (generatedAt), `o.chips` (Claude's model chip
-// names), `o.codexChips`, `o.claude` / `o.codex` (windows), `o.resets`, `o.v1`, `o.providers` (more providers).
+// names), `o.codexChips`, `o.claude` / `o.codex` (windows), `o.resets`, `o.v1`, `o.providers` (more providers),
+// `o.wallets` (what each provider's accounts can spend, by provider id).
 // Signed (`writer`), as 1.0.2 on writes it: an unsigned one makes the plugin say to restart omp's sessions.
 export function doc(now, o = {}) {
   const written = o.written ?? now;
@@ -112,6 +114,7 @@ export function doc(now, o = {}) {
     "openai-codex": provider("openai-codex", "Codex", cx, written, { observed, v1: o.v1 }),
     ...(o.providers ?? {}),
   };
+  for (const [id, wallets] of Object.entries(o.wallets ?? {})) providers[id].wallets = wallets;
   const out = { generatedAt: written, models, providers };
   if (!o.v1) {
     out.schema = 2;

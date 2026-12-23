@@ -5,12 +5,13 @@ To work on it, link a clone (see [From a clone](install.md#from-a-clone)).
 | Part | What it does |
 | --- | --- |
 | `omp/extensions/usage-remaining.js` | The omp extension. Fetches omp's usage and the configured sources' quotas, sets the line as an extension status, and caches every model's and provider's line and details. `omp/package.json` names it, so `omp plugin link` loads the `omp/` folder as omp's plugin `omp-usage` |
-| `omp/extensions/usage-sources/` | The CLIProxyAPI and Keeper clients, the sources file, freshness, and the amounts and estimates |
+| `omp/extensions/usage-sources/` | The CLIProxyAPI and Keeper clients, the sources file, freshness, the amounts and estimates, and which of a provider's numbers an account can spend once its plan runs out (`credits.js`) |
 | `plugin.toml`, `bar.css` | The Tern plugin's manifest, and the style sheet for the Update omp Usage pill, the widget bar's gauge and omp's bar |
 | `window.luau` | The Tern plugin's entry point. Polls the focused omp pane, draws its line (and the other omp panes' in its tab, while they'd all show the same one), feeds the widget bar's omp Usage widget, and registers the commands and the widget bar's segment (a gauge, with a warning while a window runs ahead of its pace) |
 | `widget.luau` | The widget bar's omp Usage widget: the line's lead window (or its lowest), and a card Tern draws from the hover card's rows, in full or a row per window (headings, a meter per window, tabs per provider), with a sheet of its own for the providers' colors and logos. It builds only while the widget is in the bar, puts itself in the bar or takes itself out for the panel's Widget tab and the palette, and gives that tab what it previews |
 | `data.luau` | What the views draw from: the cache, the settings in `tern.kv`, the providers and their colors, and omp's composer as read from a pane |
 | `render.luau` | The line, its comets and its card, as CSS |
+| `credits.luau` | The Credits setting: which windows an account's credits or money stand in for, how amounts read, their rows in the card, and the file that has the extension read a Codex balance |
 | `icons.luau` | Providers' logos (LobeHub's lobe-icons, MIT), as data-URL SVGs in a provider's colors, for the line and the quota details' headings |
 | `details.luau` | The quota details |
 | `alerts.luau` | Alerts: a toast when a window falls to 25%, 10% or 0% left, and 3 days, 1 day and 2 hours before a saved reset expires, each said once across every Tern window |
@@ -56,6 +57,13 @@ Plugin copies up to 0.7.10 don't know this layout: they skip those model entries
 session's own status there, while All and Selected providers read as before, minus the windows only some models
 have (such as Codex Spark 5h), which they took from the model entries.
 
+A provider's entry also has `wallets`: what each of its accounts can spend once its plan runs out (credits left, or
+pay-per-use money spent and left of a cap), for those that can. omp's Codex report has no balance, so the extension reads
+it from Codex itself, but only while `~/.omp/cache/usage-remaining.credits` exists, which the plugin writes and removes
+with its Credits setting. It takes the login from `omp token`, uses it for that one request and keeps it nowhere. The
+sessions share each answer through the cache (`credits`, by a hash of the account), so together they ask about every 5
+minutes per account.
+
 Two models that share a chip name but not their numbers (the same name under two providers) get `null` under the
 bare name and their entries under `<provider>/<chip name>`, so the plugin never draws one's numbers for the other. A
 file over 1 MiB isn't read at all: the line keeps its last numbers and says `usage cache too big to read (1.1 MB)`.
@@ -96,7 +104,8 @@ not against every CPA quota plugin or a live deployment.
 They test the Luau half without Tern: parsing the extension's line, combining accounts, moving providers, custom
 colors, pace and freshness; the line's model from fixture caches (fresh, old, stale, passed resets, reset times,
 first-version and compact caches, a cache too big or unreadable, Zai and Zai Coding Plan, remote and WSL panes, and
-each form omp 19.4's model chip takes); alert candidates and the alerts across two windows; the line, the widget
+each form omp 19.4's model chip takes); alert candidates and the alerts across two windows; Credits (which windows
+amounts stand in for, how they read and round, and the file for the extension); the line, the widget
 segment and the hidden status facts as a window draws them, and the line over the other omp panes in the tab; the
 omp Usage widget (its lead window, its card's rows, tabs, row limits and buttons, in the bar or out of it, each of its
 settings, set from the panel and from the palette, and the panel's preview of it); the settings panel's tabs (each
@@ -142,7 +151,8 @@ oversize cache, the widget segment, the omp Usage widget (its text, its card's r
 tabs) and the panel's Widget tab (On and Off in the widget bar, a Compact card, its preview), light and dark, each Card
 background, Motion Reduced, a short pane, Display (each
 style, shares used, and each position and alignment with a block right above the composer: the sheet parses, the
-block ends clear of the line, and the line sits at the composer's left, middle or right), a model switch, the usage
+block ends clear of the line, and the line sits at the composer's left, middle or right), Credits (used up and Always,
+one provider and two, stacked, in the card, set from the panel, and the extension's file), a model switch, the usage
 status in unfocused panes and the line over an unfocused pane's folded composer, alerts with two windows open, and a
 pane on another host (`ctl remote loopback`).
 `tests/smoke/updater.mjs` checks a linked clone's Download Update when Tern reloads the plugin during the

@@ -154,6 +154,7 @@ aren't shown. With the default `maxAgeSeconds` of 600, a source's quota goes sta
 | Allowed / limit reached | Shown wherever the source says so, even without a share |
 | Saved resets | Codex credits and Claude grants, where the source gives them, read-only: their count and soonest expiry on the account's weekly window. Without a weekly window, the details say the count (`Reported saved reset credits: 2`). A grant that clears several windows counts once, on the general one |
 | Provider and plugin summaries | Labeled, with units, in the details. No made-up percentage without a limit to divide by |
+| Credits and pay-per-use money | In the details, and with [Credits](display.md#credits) on, on the line and the card too. From CLIProxyAPI's accounts only, not Keeper's |
 | Request history and billing | Not here. Use CPA's or Keeper's own pages. omp Usage collects no history and makes no extra requests |
 
 Plan ids read as names (`team-business` shows as `Team Business`). A plan the source already capitalizes stays as it

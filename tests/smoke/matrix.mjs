@@ -38,6 +38,20 @@ async function show(doc, test, timeout = 40_000) {
   }, timeout, 250);
 }
 
+// Waits until the line satisfies `test(view)` after a setting changed: one written to kv.json shows once the plugin
+// polls, and a headless window runs its timers only when something in it changes, so a new status each try has omp
+// redraw (as the pace checks do). The view, or null.
+let nudges = 0;
+async function drawn(test) {
+  for (let i = 0; i < 9; i += 1) {
+    nudges += 1;
+    profile.setStatus(nudges % 2 ? DEFAULT_STATUS.replace("33%", "34%") : DEFAULT_STATUS);
+    const view = await show(undefined, test, 5_000);
+    if (view) return view;
+  }
+  return null;
+}
+
 // A screenshot of the composer (hovered: with its card), cropped to it; the crop's path, else the shot's.
 async function snap(name, hover = false) {
   if (hover) {
@@ -779,18 +793,6 @@ scenarios.display = async () => {
     pass = pass && Boolean(ok);
     seen.push(`${ok ? "ok" : "NOT OK"}: ${text}`);
   };
-  // A setting written to kv.json shows once the plugin polls, and a headless window runs its timers only when
-  // something in it changes: a new status each try has omp redraw (as the pace checks do).
-  let nudges = 0;
-  const drawn = async (test) => {
-    for (let i = 0; i < 9; i += 1) {
-      nudges += 1;
-      profile.setStatus(nudges % 2 ? DEFAULT_STATUS.replace("33%", "34%") : DEFAULT_STATUS);
-      const view = await waitFor(() => { const v = profile.view(); return v.line && test(v) ? v : null; }, 5_000, 250);
-      if (view) return view;
-    }
-    return null;
-  };
   for (const [style, part] of [["blocks", "5H ▰▰▰▰▰▱▱▱ 62% left"], ["ring", "◑ 5H 62% left"], ["compact", "5H 62%  "], ["instrument", "5H ━━━━━━━━ 62% left"]]) {
     profile.writeKv({ "omp-usage.style": style });
     const view = await drawn((v) => v.line.includes(part));
@@ -861,6 +863,90 @@ scenarios.display = async () => {
   record("Display: styles, Shares, and each position and alignment clear of a block above the composer", pass, seen.join("\n"), shots);
 };
 
+// Credits: what an account can spend in the place of a used-up window or of all of them, in each position it's drawn
+// apart in, with its coins; its row in the card; the panel's control; and the file that has the omp extension read a
+// Codex balance, there only while the setting is on.
+scenarios.credits = async () => {
+  const flag = join(profile.cachePath, "..", "usage-remaining.credits");
+  const COINS = "M1 15.4a7.6";
+  const seen = [];
+  const shots = [];
+  let pass = true;
+  const note = (ok, text) => {
+    pass = pass && Boolean(ok);
+    seen.push(`${ok ? "ok" : "NOT OK"}: ${text}`);
+  };
+  const cache = (o = {}) => {
+    const t = Date.now();
+    return F.doc(t, {
+      claude: F.claude(t, { r5: o.claude ?? 0 }),
+      codex: F.codex(t, { r7: 0, saved: 1, ...o.codex }),
+      wallets: {
+        anthropic: [{ left: 87.6, used: 12.4, cap: 100, currency: "USD", observedAt: t }],
+        "openai-codex": [{ left: 48200, general: true, observedAt: t }],
+      },
+    });
+  };
+  const only = (id) => ({ "omp-usage.mode": "selected", "omp-usage.selected": [id], "omp-usage.line-parts": { others: false } });
+  const check = join(outDir, "credits-check.css");
+  // Draws the line with `kv`, until it has `part`: its sheet parses, and it has the coins.
+  const step = async (name, kv, part, hover = false) => {
+    profile.writeKv(kv);
+    const view = await drawn((v) => v.line.includes(part));
+    note(view, `${name}: ${view?.line.replaceAll("\n", " / ") ?? `not drawn: ${profile.view().line}`}`);
+    if (!view) return null;
+    writeFileSync(check, view.css);
+    const parsed = a.ctl("css", "probe:credits-check", check);
+    a.ctl("css", "probe:credits-check");
+    note(parsed.ok && (parsed.errors ?? []).length === 0 && view.css.includes(COINS), `${name}: sheet parses, with the coins`);
+    shots.push(await snap(`credits-${name.replaceAll(/[^a-z]+/gi, "-").toLowerCase()}`, hover));
+    return view;
+  };
+  profile.writeCache(cache());
+  profile.writeKv(only("openai-codex"));
+  const off = await drawn((v) => v.line.includes("7D ━━━━━━━━ 0% left") && !v.css.includes(COINS));
+  note(off && !existsSync(flag), `off: ${off?.line ?? "not drawn"}, ${existsSync(flag) ? "but the extension's file is there" : "no file for the extension"}`);
+  const used = await step("used up", { "omp-usage.credits": "empty" }, "7D    48,200 credits  5d  +1", true);
+  note(used?.card?.match(/Weekly window +0% left/) && used.card.match(/Credits +48,200/), "the card keeps the window and adds the balance");
+  note(await waitFor(() => existsSync(flag), 10_000, 250), "the extension's file is there");
+  const claude = await step("pay-per-use", only("anthropic"), "5H    $87.60 left", true);
+  note(claude?.card?.match(/Pay-per-use +\$87\.60 left\n +\$12\.40 spent of \$100/), "the card says both sides of the cap");
+  await step("two providers", { "omp-usage.mode": "all" }, "7D    48.2K +1");
+  await step("stacked", { "omp-usage.place": "stack", "omp-usage.hidden": { anthropic: ["fable 7d"] } }, "48,200 credits");
+  a.ctl("appearance", "light");
+  await sleep(1500);
+  shots.push(await snap("credits-light", true));
+  a.ctl("appearance", "dark");
+  profile.writeKv({ "omp-usage.place": undefined, "omp-usage.hidden": undefined, ...only("openai-codex") });
+  await drawn((v) => v.line.startsWith("Codex  5H") && !v.line.includes("\n"));
+
+  profile.writeCache(cache({ codex: { r7: 0.58 } }));
+  a.ctl("plugins", "run", "plugin.omp-usage.panel");
+  a.ctl("size", 1400, 2000);
+  const section = () => a.tree(".tn-pane:not(.agent) .oup-sec").find((n) => (n.text ?? "").startsWith("Display")) ?? null;
+  await waitFor(section, 15_000, 300);
+  await sleep(1500);
+  const box = section()?.rect;
+  const pill = box && a.tree(".tn-pane:not(.agent) .oup-pill").find((n) => n.text === "Always" && n.rect[1] >= box[1] && n.rect[1] < box[1] + box[3]);
+  if (pill) a.ctl("click", Math.round(pill.rect[0] + pill.rect[2] / 2), Math.round(pill.rect[1] + pill.rect[3] / 2));
+  note(pill && (await waitFor(() => profile.readKv()["omp-usage.credits"] === "always", 10_000, 250)), "Always, picked in the panel's Display section");
+  await sleep(1500);
+  const panel = a.shot("credits-panel");
+  shots.push(crop(panel, box) ?? panel);
+  if (!a.tree(".tn-pane:not(.agent).on").length) a.ctl("focus", "right");
+  if (a.tree(".tn-pane:not(.agent).on").length) a.ctl("close");
+  a.ctl("focus", "left");
+  a.ctl("size", 1400, 640);
+  await step("always", {}, "Codex     48,200 credits");
+
+  profile.writeKv({ "omp-usage.credits": undefined, "omp-usage.mode": undefined, "omp-usage.selected": undefined, "omp-usage.line-parts": undefined });
+  const t = Date.now();
+  await show(F.doc(t), (v) => v.line.includes("62% left"));
+  note(await waitFor(() => !existsSync(flag), 10_000, 250), "off again: the extension's file is gone");
+  profile.setStatus(DEFAULT_STATUS);
+  record("Credits: in the place of used-up windows or all of them, in the card, set from the panel, with the extension's file while on", pass, seen.join("\n"), shots);
+};
+
 const order = [
   "freshness",
   "reset_clock",
@@ -879,6 +965,7 @@ const order = [
   "reduce_motion",
   "short_pane",
   "display",
+  "credits",
   "model_switch",
   "unfocused",
   "alerts_two_windows",

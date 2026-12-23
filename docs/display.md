@@ -1,8 +1,8 @@
 # Display
 
 **Display**, on the panel's **Line** tab, changes how the line looks and where it sits (from the palette: **Line
-style…**, **Line position…**, **Line alignment…**, **What the line shows…**, **Shares…** and **Motion…** under **omp
-Usage: Settings…**). Until you pick something there, the line is drawn as it always was.
+style…**, **Line position…**, **Line alignment…**, **What the line shows…**, **Shares…**, **Credits…** and **Motion…**
+under **omp Usage: Settings…**). Until you pick something there, the line is drawn as it always was.
 
 ## Style
 
@@ -141,6 +141,52 @@ so the two add up: `>99% used` where Left reads `<1%`, and `100% used` at `0% le
 `left` (Compact, several providers, a narrow pane), it keeps `used`, so a bare share always means what's left.
 A window you've gone past the limit of says how far with either setting: `107% used`, in red.
 Warning colors, alerts and the widget bar still go by what's left.
+
+## Credits
+
+Some accounts keep working once a limit runs out, on credits or on money you pay per use. **Credits** shows that on the
+line instead of a window, as two coins and the amount in a color of its own:
+
+<img src="images/line-credits.png" alt="The usage line three times. On top, Credits on When used up: Codex's 5-hour window at 91% left, then its weekly window with two cyan coins and 48,200 credits where its bar and share were, its 5d countdown and a saved reset (+1) still after it. In the middle, Credits on Always: Codex, the coins and 48,200 credits, no windows. Below, All providers with Credits on When used up: Claude's 5-hour window with the coins and $87.60, its other windows as bars, and Codex's weekly window with the coins and 48.2K" width="748">
+
+| Credits | What you see |
+| --- | --- |
+| **Off** (default) | Windows only, even once one has run out |
+| **When used up** | A window at 0% left (100% used) gives its bar and share to the amount. Its name, countdown and saved resets stay, since they say when the plan is back. The other windows stay as they are |
+| **Always** | An account with something to spend shows that alone instead of its windows, except one that has run out, which stays with its countdown |
+
+The card keeps every window either way, and adds the amount under them, over a bar when there's a cap to measure it by:
+
+<img src="images/card-credits.png" alt="The hover card for Claude with Credits on: a gold Ultra pill, the 5-hour window at 0% left in red, the weekly window at 88% left with a saved reset and the Fable weekly window at 87% left, then a cyan row led by two coins, Pay-per-use, $87.60 left, over a bar filled to 87%, and $12.40 spent of $100 under it" width="748">
+
+What counts:
+
+| Provider | What shows | omp's own logins | [CLIProxyAPI](quota-sources.md#cliproxyapi) |
+| --- | --- | --- | --- |
+| Codex | The credit balance. It covers the plan's own windows, not Codex Spark's | yes | yes |
+| Claude | Extra usage: what's left of the monthly cap, or what's spent when there's no cap | in US dollars only: omp leaves other currencies out | in the currency Claude bills it in |
+| Grok | Pay-as-you-go, up to its cap | yes | yes |
+| Gemini, Antigravity | Google AI credits | no: omp doesn't report them | yes |
+| A quota plugin's provider | The first amount in money or credits that the plugin calls a balance, or says is left or available | | yes |
+| Kimi | Nothing: the usage it reports has no credits or money that omp Usage knows of | | |
+
+- An account that can't spend any now (nothing left, extra usage switched off, its cap reached) shows its windows as
+  usual.
+- Amounts are never rounded in your favor: what's left is rounded down, what's spent up. With several providers on the
+  line, or in a narrow pane, they shorten (`48.2K`).
+- With **Shares** on Used, money with a cap says what's spent (`$12.40 spent`). Credits have no total to measure against,
+  so they always say what's left, and never get a bar.
+- Money with a cap turns amber at 25% of it left and red at 10%, as windows do. Credits don't warn.
+- If several windows of an account have run out, the first has the amount and the others the coins alone.
+- Accounts shown [combined](settings.md#several-accounts) show no amounts: a sum wouldn't say what any one of them can
+  spend.
+- An amount more than 10 minutes old fades and says so in the card, and after 30 minutes the windows are back.
+- The [omp Usage widget](widget-bar-and-alerts.md#the-omp-usage-widget) goes on naming its window's share. Its card adds
+  the amount as the hover card does.
+
+omp's own report leaves the Codex balance out. While Credits is on, omp Usage's extension asks Codex for it with the
+login omp already has (`omp token`), read-only, about every 5 minutes for all your omp sessions together. The login is
+never saved or sent anywhere else. With Credits off, it doesn't ask.
 
 ## Motion
 
