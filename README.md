@@ -63,6 +63,17 @@ looking while you work: above the composer, every time you glance down, without 
 - [updates itself](docs/updates.md) like Tern does: an **Update omp Usage** pill in the widget bar, one click to see
   what's new and install it. Nothing pops up over your work.
 
+## How it checks your usage
+
+omp Usage is an unofficial plugin. It has omp check your limits every few minutes, with the logins you already use in
+omp. Hiding a provider takes it off the line, but its checks go on.
+
+Neither Anthropic nor OpenAI clearly allows automated checks like these, so there may be some risk to your account.
+Claude is the stricter one: its [terms](https://www.anthropic.com/legal/consumer-terms) limit automated access and
+[rule out](https://support.claude.com/en/articles/13189465-log-in-to-your-claude-account) tools that misrepresent what
+they are, and omp's Claude check identifies itself as Claude Code. With
+[CLIProxyAPI](docs/quota-sources.md#cliproxyapi), omp Usage's own checks identify themselves as the official apps too.
+
 ## More
 
 - [Install](docs/install.md): installing, linking a clone, turning it off or removing it
