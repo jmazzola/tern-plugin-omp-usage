@@ -72,6 +72,19 @@ describe("alerts", function()
 		eq(#w.errors, 0, "no timer errors")
 	end)
 
+	it("say when a low grant expires, and give anything a week or more away a date", function()
+		local w = window(H.kv_store({ [KV_ALERTS] = true }))
+		local kiro = {
+			F.win({ label = "mo", key = "monthly", ms = 31 * F.D, r = 0.2, at = NOW + 12 * F.D + 30 * F.M, provider = "kiro" }),
+			F.win({ label = "Bonus", key = "bonus-0", r = 0.08, at = NOW + 345 * F.D + 30 * F.M, ends = true, provider = "kiro" }),
+		}
+		w:write_cache(F.doc(NOW, { resets = {}, extra_providers = { kiro = F.provider("kiro", "Kiro", kiro, NOW) } }))
+		w:advance(25000)
+		eq({ w.toasts[1].text, w.toasts[2].text }, { "Kiro Bonus is down to 8% left", "Kiro mo is down to 20% left" })
+		T.matches(w.toasts[1].sub, "^Expires in 345d, on %u%l%l %d+ %d%d%d%d%. 1 more to follow$")
+		T.matches(w.toasts[2].sub, "^Resets in 12d, on %u%l%l %d+$")
+	end)
+
 	it("switched on, mark what's low already instead of toasting it", function()
 		local kv = H.kv_store()
 		local w, alerts = window(kv)

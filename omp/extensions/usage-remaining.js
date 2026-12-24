@@ -49,7 +49,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadUsageSources } from "./usage-sources/index.js";
 import { finite, mapConcurrent } from "./usage-sources/common.js";
-import { fetchCodexWallet, walletOf } from "./usage-sources/credits.js";
+import { fetchCodexWallet, isGrant, walletOf } from "./usage-sources/credits.js";
 import { cleanText, limitDetails, planRow, reportNotes, summaryRows } from "./usage-sources/details.js";
 
 const STATUS_KEY = "usage-remaining";
@@ -225,7 +225,12 @@ function windowOf(limit) {
     return { key: label, label, ms: durationMs };
   }
   const id = typeof windowId === "string" ? windowId.trim().replace(/\s+/g, "-") : "";
-  return id ? { key: id, label: id, ms: Infinity } : undefined;
+  if (!id) return undefined;
+  // Kiro's grants of extra credits, which omp counts from 0: `Bonus`, `Add-on`, `Add-on 2`.
+  const [, kind, place] = /^(bonus|add-on)-(\d+)$/.exec(id) ?? [];
+  if (!kind) return { key: id, label: id, ms: Infinity };
+  const name = `${kind[0].toUpperCase()}${kind.slice(1)}`;
+  return { key: id, label: place === "0" ? name : `${name} ${Number(place) + 1}`, ms: Infinity };
 }
 
 // The days of the month that ends at `at`: since the same day of the month
@@ -274,6 +279,14 @@ function withoutPartialResets(report) {
   if (!report.limits.some(partial)) return report;
   const limits = report.limits.map((limit) => (partial(limit) ? { ...limit, window: { ...limit.window, resetsAt: undefined } } : limit));
   return { ...report, limits };
+}
+
+// A grant (see isGrant) that's spent is gone, but Kiro goes on listing it until it expires: it would read 0% left for
+// up to a year.
+function withoutSpentGrants(report) {
+  if (!report || typeof report !== "object" || !Array.isArray(report.limits)) return report;
+  const limits = report.limits.filter((limit) => !(isGrant(limit) && limit.amount?.remaining <= 0));
+  return limits.length === report.limits.length ? report : { ...report, limits };
 }
 
 // Claude's windows that aren't running: omp leaves a window out of a report when Claude's usage API says null
@@ -455,11 +468,17 @@ function inScope(modelId, tier, bare) {
 // `default`) and every other maker's apart, and omp's limits don't say which is
 // which but by their id. The first quota shows as the plan's general window,
 // the second as `Other 7d` or `Other mo`. On the X Subscription the second is
-// prepaid credit (`Other prepaid`). On-demand spending, which goes on where
-// either ran out, has a window of its own (`On-demand mo`).
+// prepaid credit (`Other prepaid`).
 const CURSOR_MODELS = /grok|composer|^default$/;
 const CURSOR_OTHER = "cursor:usd:individual-api";
-const CURSOR_ON_DEMAND = "cursor:usd:individual-ondemand";
+
+// Other meters that only their limit's id tells from the plan's own windows, by the name that labels theirs: Claude's
+// Fable week, and what's paid for once a plan ran out, which Cursor and Kiro count in the same month as the plan.
+const METERS = new Map([
+  ["anthropic:7d:fable", "fable"],
+  ["cursor:usd:individual-ondemand", "on-demand"],
+  ["kiro:overage", "overage"],
+]);
 
 // How a limit counts, as { kind, name, modelId, tier, except? } (`name`: what
 // labels its window, "" for a general one; `except`: it counts every model but
@@ -483,11 +502,12 @@ function scopeOf(limit, bares) {
   if (modelId) return { kind: "model", name: tier || modelId, modelId, tier };
   const display = scopeText(limit?.displayLabel);
   if (display) return { kind: modelId ? "model" : "meter", name: display, modelId, tier };
-  if (limit?.id === "anthropic:7d:fable") return { kind: "meter", name: "fable", modelId, tier };
   if (limit?.id === CURSOR_OTHER) {
     return { kind: limit.amount?.limit === 0 ? "unfunded" : "meter", name: "other", modelId, tier, except: CURSOR_MODELS };
   }
-  if (limit?.id === CURSOR_ON_DEMAND) return { kind: "meter", name: "on-demand", modelId, tier };
+  // Z.ai's older plans count web search and page reading (omp's tier `zread`) apart from the models.
+  const meter = METERS.get(limit?.id) ?? (tier === "zread" ? "tools" : undefined);
+  if (meter) return { kind: "meter", name: meter, modelId, tier };
   if (!tier || scope.shared === true || (bares && !bares.some((b) => inScope("", tier, b)))) {
     return { kind: "plan", name: "", modelId, tier };
   }
@@ -625,13 +645,17 @@ function pctText(remaining) {
 
 // The windows `applies` passes, in line order: one per window, a limit with a
 // tier/model scope (see scopeOf) on its own, labeled with it (`Fable 7d`) and
-// keyed apart from the general window of the same length. `account` (set when
-// the provider has several accounts) leads every label: `alice 5h`. The meter
-// model `bare` draws on comes first (Fable 7d while a Fable or Mythos model is
-// active, Other 7d for Claude on Cursor), so the window that limits it leads
-// the line. Each is { text, window }: `text` its piece of the line (`5h
-// ████░░░░ 50% left (2h 10m)`, or `5h reset` once its reset time has passed),
-// `window` its numbers for LINES_FILE (see writeLines). A stale report has none.
+// keyed apart from the general window of the same length. Of several that count
+// every model in one window (omp's `shared`: Z.ai's tokens and credits, on a
+// plan with both), the one with the least left, since it's the one that stops
+// them; of others, the first. `account` (set when the provider has several
+// accounts) leads every label: `alice 5h`. The meter model `bare` draws on
+// comes first (Fable 7d while a Fable or Mythos model is active, Other 7d for
+// Claude on Cursor), so the window that limits it leads the line. Each is
+// { text, window }: `text` its piece of the line (`5h ████░░░░ 50% left (2h
+// 10m)`, or `5h reset` once its reset time has passed; a grant past its end is
+// left out), `window` its numbers for LINES_FILE (see writeLines). A stale
+// report has none.
 function windowParts(report, applies, bares, account, bare, now) {
   if (report.stale) return [];
   const provider = String(report.provider).toLowerCase();
@@ -643,7 +667,9 @@ function windowParts(report, applies, bares, account, bare, now) {
     const scopeInfo = scopeOf(limit, bares);
     const scope = scopeInfo.name.replace(/\s+/g, "-");
     const key = scope ? `${scope}:${w.key}` : w.key;
-    if (seen.has(key)) continue;
+    const shared = limit.scope?.shared === true;
+    const held = seen.get(key);
+    if (held && !(shared && held.shared)) continue;
     const shownScope = scope ? `${scope[0].toUpperCase()}${scope.slice(1)}` : "";
     const scoped = shownScope ? `${shownScope} ${w.label}` : w.label;
     const label = account ? `${account} ${scoped}` : scoped;
@@ -656,6 +682,7 @@ function windowParts(report, applies, bares, account, bare, now) {
           : undefined;
     if (!Number.isFinite(remainingFrac)) continue;
     const remaining = Math.min(1, Math.max(0, remainingFrac));
+    if (held && remaining >= held.window.remaining) continue;
     // Past its limit: omp keeps counting where the provider does (Stencil's plan goes on a while after 100%).
     const past = Number.isFinite(amount.usedFraction) && amount.usedFraction > 1;
     const stash = w.key === "7d" ? stashFor(report, limit, !scope, now) : 0;
@@ -666,6 +693,8 @@ function windowParts(report, applies, bares, account, bare, now) {
         ? ` (+${stash})`
         : ` (!${stash} - ${fmtResetShort(expiryLeft)} left)`;
     const resetsAt = typeof limit.window?.resetsAt === "number" && Number.isFinite(limit.window.resetsAt) ? limit.window.resetsAt : undefined;
+    const expires = isGrant(limit) && resetsAt !== undefined;
+    if (expires && resetsAt <= now) continue;
     let text;
     if (resetsAt !== undefined && resetsAt <= now) {
       // The window has started over since it was measured: its old percent would be wrong.
@@ -685,10 +714,11 @@ function windowParts(report, applies, bares, account, bare, now) {
       remaining,
       ...(past ? { used: amount.usedFraction } : {}),
       ...(resetsAt !== undefined ? { resetsAt } : {}),
+      ...(expires ? { expires } : {}),
       ...(Number.isFinite(w.ms) ? { windowMs: windowLength(limit, w) } : {}),
       text,
     };
-    seen.set(key, { ms: w.ms, scoped: !!scope, own: metersModel(scopeInfo, bare), text, window });
+    seen.set(key, { ms: w.ms, scoped: !!scope, shared, own: metersModel(scopeInfo, bare), text, window });
   }
   // The active model's own meter first; then shortest window first, at the same length the general one before
   // scoped ones.
@@ -1012,12 +1042,13 @@ function render(state, ctx) {
 //   sessions read, { observedAt, wallet } by walletKey (wallet null: none to
 //   spend), so one session's request serves them all.
 // - windows: the line's windows in its order, { provider, key, label,
-//   account?, scope?, remaining, used?, resetsAt?, windowMs?, text } (see
-//   windowParts): `provider` the provider id, `label` as the line names it,
-//   `remaining` the fraction left, unrounded, `used` the fraction used, only
-//   past the limit (over 1), `resetsAt` epoch ms, `windowMs` how long it lasts
-//   (see windowLength), `text` its piece of the line. A window whose reset
-//   time had passed when it was written reads `<label> reset` in the line.
+//   account?, scope?, remaining, used?, resetsAt?, expires?, windowMs?, text }
+//   (see windowParts): `provider` the provider id, `label` as the line names
+//   it, `remaining` the fraction left, unrounded, `used` the fraction used,
+//   only past the limit (over 1), `resetsAt` epoch ms, `expires` true when what
+//   is left goes for good then (see isGrant), `windowMs` how long it lasts (see
+//   windowLength), `text` its piece of the line. A window whose reset time had
+//   passed when it was written reads `<label> reset` in the line.
 // - ids: the chip name of every model whose id isn't its name, by id, for a
 //   chip that shows the id (omp 19.4's statusLine.segmentOptions.model.display
 //   `id` or `full`). An id two names share, or that two sessions name
@@ -1471,7 +1502,7 @@ function startNative(state, ctx) {
       if (data && Array.isArray(data.reports) && startedAt > n.fetchedAt) {
         const end = state.deps.now();
         // (an unread account's empty report stays empty: withIdleWindows is for a report omp sent)
-        const reports = [...data.reports.map((r) => withIdleWindows(withoutPartialResets(withoutTimelessWindows(r)))), ...unreadReports(data)];
+        const reports = [...data.reports.map((r) => withIdleWindows(withoutSpentGrants(withoutPartialResets(withoutTimelessWindows(r))))), ...unreadReports(data)];
         for (const report of reports) {
           if (!report || typeof report !== "object") continue;
           const at = finite(report.fetchedAt);

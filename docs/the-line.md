@@ -28,6 +28,13 @@ On the X Subscription, other makers' models run on prepaid credit, so the second
 credit shows it, at 0% left, only while you're on one of those models. On-demand usage, if you turned it on, has a
 window of its own (`ON-DEMAND MO`).
 
+Kiro spends your plan's credits first (`MO`), then trial credits and packs you bought (`BONUS`, `ADD-ON`), and paid
+overage last, if it's on (`OVERAGE MO`). Trial and add-on credits expire instead of resetting, which the card says, and
+they leave the line once they're spent.
+
+Z.ai's older plans count web search and page reading apart from the models. That's `TOOLS MO`: when it runs out, the
+models still work.
+
 A window at 25% left or less turns amber, and at 10% or less, red. When a share actually changes, the line prints
 again while a comet runs the bar to its new level: in the provider's color when quota went down, green when it came
 back. Set [Motion](display.md#motion) to Reduced and nothing moves. Once a window's reset time has passed, it reads
@@ -58,9 +65,9 @@ or Clear (no background at all). Here's the same moment Clear, then Glass:
 
 <img src="images/line-background.png" alt="The usage line over command output scrolling under the composer: on top, Clear, the line's text tangled with the output's; below, Glass, the line on a faintly tinted strip with a lit rim, the output behind it dimmed and softened but still there" width="748">
 
-Hover the line and after a beat the card opens: a row and a meter per window, its reset countdown and clock time, its
-pace, then when each saved reset expires, and the other statuses. The last row names the shortcuts for the quota
-details and the settings:
+Hover the line and after a beat the card opens: a row and a meter per window, its reset countdown and clock time (from
+a week away, the date), its pace, then when each saved reset expires, and the other statuses. The last row names the
+shortcuts for the quota details and the settings:
 
 <img src="images/card-current.png" alt="The hover card over a chat: Claude usage with a gold Ultra pill, the weekly window at 35% left resetting in 3d 5h, an amber row 1.2× pace · empty ~2d under it, a saved reset expiring Dec 31, and the Fable weekly window at 0% left in red" width="748">
 

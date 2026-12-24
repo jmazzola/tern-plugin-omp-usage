@@ -258,6 +258,69 @@ test("a model on Cursor leads with the quota it draws on, and each quota and the
   }
 });
 
+// Kiro's limits as omp 19.8.14 reports them (its usage/kiro.ts). It spends the plan's credits first, then trial and
+// add-on ones, and paid overage last.
+test("Kiro's trial, add-on and overage credits each show, and Credits says what pays next", async (t) => {
+  const day = 86400000;
+  const month = { id: "monthly", durationMs: 30 * day, resetsAt: Date.now() + 8 * day };
+  const credits = (used, cap) => ({ used, limit: cap, remaining: Math.max(0, cap - used), usedFraction: Math.min(1, used / cap), remainingFraction: Math.max(0, 1 - used / cap), unit: "credits" });
+  const limit = (id, window, used, cap) => ({ id: `kiro:${id}`, scope: { provider: "kiro", windowId: window.id, shared: true }, window, amount: credits(used, cap) });
+  const plan = (used) => limit("credits", month, used, 638);
+  const overage = (used, cap) => limit("overage", month, used, cap);
+  const grant = (kind, place, used, cap, days = 345) => limit(`${kind}:${place}`, { id: `${kind}-${place}`, resetLabel: "expires", resetsAt: Date.now() + days * day }, used, cap);
+  // Each account's limits, its windows, and what Credits says it can go on with.
+  const accounts = {
+    "plan with trial credits": [[plan(100), grant("bonus", 0, 0, 500)], ["mo 84%", "Bonus 100%"], { left: 500, window: "Bonus" }],
+    // a spent grant is listed until it expires, up to a year on: it's gone, not at 0%
+    "trial spent, one pack left, overage on": [
+      [plan(638), grant("bonus", 0, 500, 500), grant("add-on", 0, 4.5, 250), overage(0, 10000)],
+      ["mo 0%", "Overage mo 100%", "Add-on 98%"],
+      { left: 245.5, window: "Add-on" },
+    ],
+    "two packs": [[plan(638), grant("add-on", 0, 100, 125), grant("add-on", 1, 0, 250)], ["mo 0%", "Add-on 20%", "Add-on 2 100%"], { left: 275 }],
+    "overage alone": [[plan(638), overage(12.5, 10000)], ["mo 0%", "Overage mo 100%"], { left: 9987.5, used: 12.5, cap: 10000, window: "Overage mo" }],
+    "overage at its cap": [[plan(638), overage(500, 500)], ["mo 0%", "Overage mo 0%"], undefined],
+    "a pack past its end": [[plan(638), grant("add-on", 0, 0, 250, -1)], ["mo 0%"]],
+  };
+  for (const [name, [limits, windows, wallet]] of Object.entries(accounts)) {
+    const cache = await nativeCache(t, { reports: [{ provider: "kiro", metadata: { planType: "Kiro Pro" }, limits }] }, [{ provider: "kiro", id: "claude-opus-5-5", name: "Opus 5.5" }]);
+    const kiro = cache.providers.kiro;
+    assert.deepEqual(kiro.windows.map((w) => `${w.label} ${Math.round(w.remaining * 100)}%`), windows, name);
+    // only a grant's credits go for good at its date; a month comes back
+    assert.deepEqual(kiro.windows.filter((w) => w.expires).map((w) => w.label), windows.map((w) => w.replace(/ \d+%$/, "")).filter((w) => /^(Bonus|Add-on)/.test(w)), name);
+    if (windows.length > 1 || wallet) {
+      const { observedAt, ...said } = kiro.wallets?.[0] ?? {};
+      assert.deepEqual(said, wallet ?? {}, name);
+    }
+    // the overage's numbers aren't listed under the plan's month
+    const months = kiro.details.filter((d) => d.window === "mo" && d.text.startsWith("Limit:"));
+    assert.deepEqual(months.map((d) => d.text), ["Limit: 638 credits"], name);
+  }
+});
+
+// Z.ai's limits as omp 19.8.14 reports them (its usage/zai.ts).
+test("Z.ai's web search quota doesn't pass for its models', and of two meters in one window the tighter one shows", async (t) => {
+  const hour = 3600000;
+  const spans = { "5h": 5 * hour, "1w": 168 * hour, "1mo": 720 * hour };
+  const limit = (kind, id, used, scope = { shared: true }) => ({
+    id: `zai:${kind}:${id}`,
+    scope: { provider: "zai", windowId: id, ...scope },
+    window: { id, durationMs: spans[id], resetsAt: Date.now() + spans[id] / 2 },
+    amount: { usedFraction: used / 100, remainingFraction: 1 - used / 100, unit: "tokens" },
+  });
+  const search = limit("features:zread", "1mo", 100, { shared: false, tier: "zread" });
+  const shown = async (...limits) => {
+    const models = [{ provider: "zai", id: "glm-5.4", name: "GLM-5.4" }];
+    const cache = await nativeCache(t, { reports: [{ provider: "zai", metadata: {}, limits }] }, models);
+    assert.deepEqual(cache.models["GLM-5.4"].windows, cache.providers.zai.windows);
+    return cache.providers.zai.windows.map((w) => `${w.label} ${Math.round(w.remaining * 100)}%`);
+  };
+  assert.deepEqual(await shown(search, limit("tokens", "5h", 82), limit("tokens", "1w", 38)), ["5h 18%", "7d 62%", "Tools mo 0%"]);
+  const [loose, tight] = [limit("credits", "5h", 12), limit("tokens", "5h", 82)];
+  assert.deepEqual(await shown(loose, tight), ["5h 18%"]);
+  assert.deepEqual(await shown(tight, loose), ["5h 18%"]);
+});
+
 test("a month's window lasts the days that month has, unless its report says how long", async (t) => {
   const day = 86400000;
   const at = (date) => Date.parse(`${date}T08:00:31Z`);

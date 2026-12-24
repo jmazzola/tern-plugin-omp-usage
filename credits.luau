@@ -216,10 +216,10 @@ local function count(value: number, brief: boolean, up: boolean): string
 	return if n <= 0 and value > 0 then "<1" else commas(n)
 end
 
--- What `wallet` says: what's left (`48,200 credits`, `$87.60 left`), or with Shares on Used (`used`) what's spent of
--- a cap (`$12.40 spent`). A balance has no cap, so it says what's left either way, and spending without one what's
--- spent. `brief`: see `money`; `bare`: without the word after what's left. `spent` always stays, so an amount alone is
--- what's left, as a share alone is.
+-- What `wallet` says: what's left (`48,200 credits`, `$87.60 left`, `9,987 credits left` of a cap), or with Shares on
+-- Used (`used`) what's spent of a cap (`$12.40 spent`, `13 credits spent`). A balance has no cap, so it says what's left
+-- either way, and spending without one what's spent. `brief`: see `money`; `bare`: without the word after what's left.
+-- `spent` always stays, so an amount alone is what's left, as a share alone is.
 function M.say(wallet: Wallet, used: boolean, brief: boolean, bare: boolean): Said
 	local currency = wallet.currency
 	local function amount(value: number, up: boolean): string
@@ -235,9 +235,10 @@ function M.say(wallet: Wallet, used: boolean, brief: boolean, bare: boolean): Sa
 	-- as a window's: amber at 25% left, red at 10%. A balance says nothing of how much it was.
 	local tone = if share == nil then "ok" elseif share <= 10 then "bad" elseif share <= 25 then "warn" else "ok"
 	if used and share then
-		return { amount = amount(wallet.used or (cap :: number) - left, true), word = "spent", tone = tone, share = share }
+		return { amount = amount(wallet.used or (cap :: number) - left, true), word = if currency or bare then "spent" else "credits spent", tone = tone, share = share }
 	end
-	return { amount = amount(left, false), word = if bare then "" elseif currency then "left" else "credits", tone = tone, share = share }
+	local word = if bare then "" elseif currency then "left" elseif share then "credits left" else "credits"
+	return { amount = amount(left, false), word = word, tone = tone, share = share }
 end
 
 -- A wallet's rows in the card, under its account's windows, which stay as they are (but the one that measures the same
@@ -246,7 +247,7 @@ end
 function M.rows(wallet: Wallet, used: boolean, image: string?): { any }
 	local said = M.say(wallet, used, false, false)
 	local currency = wallet.currency
-	local name = if currency == nil then "Credits" elseif wallet.used then "Pay-per-use" else "Balance"
+	local name = if wallet.used then "Pay-per-use" elseif currency then "Balance" else "Credits"
 	local ink = if said.tone == "ok" then M.TINT elseif said.tone == "warn" then "var(--warn)" else "var(--bad)"
 	local rows: { any } = {
 		{
@@ -262,10 +263,11 @@ function M.rows(wallet: Wallet, used: boolean, image: string?): { any }
 	local function note(text: string, color: string)
 		table.insert(rows, { text = "  " .. text, color = color })
 	end
-	if wallet.left and wallet.cap and currency then
+	if wallet.left and wallet.cap then
 		local other = M.say(wallet, not used, false, false)
-		local cap = string.gsub(money(wallet.cap :: number, currency :: string, false, false), "%.00", "")
-		note(other.amount .. " " .. other.word .. " of " .. cap, "var(--oc-mute)")
+		local cap = wallet.cap :: number
+		local whole = if currency then string.gsub(money(cap, currency :: string, false, false), "%.00", "") else count(cap, false, false)
+		note(other.amount .. " " .. other.word .. " of " .. whole, "var(--oc-mute)")
 	elseif wallet.left == nil and not wallet.unlimited then
 		note("no cap set", "var(--oc-mute)")
 	end

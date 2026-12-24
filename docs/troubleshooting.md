@@ -36,6 +36,8 @@
 | On a Fable model, the Fable window doesn't lead | An omp session started before you updated omp Usage still runs the old extension. Restart your omp sessions |
 | On Cursor, a Claude or GPT model shows the quota of Cursor's own models | omp sessions started before 1.2.0 write only the first of Cursor's two quotas. Restart your omp sessions |
 | A monthly window runs ahead of its pace early in the month, though you use it evenly | omp sessions started before 1.2.0 count every month as 30 days. Restart your omp sessions |
+| Kiro reads `0% left` while it still has credits to go on with | omp sessions started before 1.2.1 leave out its overage, and call its trial and add-on credits `BONUS-0` and `ADD-ON-0`. Restart your omp sessions. For the amount in the window's place, turn on [Credits](display.md#credits) |
+| Z.ai's `MO` ran out, but its models still work | It's the quota of Z.ai's web search and page reading, and reads `TOOLS MO` since 1.2.1. Restart your omp sessions |
 | Claude's line vanished right after a limit reset | Update to 0.11.1 or later and restart your omp sessions: the weekly window then shows full (`7D 100% left`) until your next request starts it |
 | Codex Spark's window is missing from All providers, or never alerts | omp sessions started before 0.12.7 list it only under models their own model list has. Restart your omp sessions |
 | The line counts more saved resets than the card lists | omp sessions started before 0.12.7 kept counting expired resets from a source that doesn't say which window they clear. Restart your omp sessions |

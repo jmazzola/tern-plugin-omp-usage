@@ -128,13 +128,15 @@ local function due(candidates: { Candidate }, now: number, seen: Seen): { Due }
 	return list
 end
 
--- When a window comes back: `Resets in 2h 11m, at 4:05 PM`.
-local function back_text(resets_at: number?, now: number): string?
+-- When a window comes back, or its credits go for good (`ends`): `Resets in 2h 11m, at 4:05 PM`, `Expires in 45d, on
+-- Feb 7 2027`.
+local function back_text(resets_at: number?, now: number, ends: boolean?): string?
 	if resets_at == nil or resets_at <= now then
 		return nil
 	end
 	local at = data.clock_of(resets_at :: number, true)
-	return "Resets in " .. span_to(resets_at :: number, now) .. (if at then ", at " .. at else "")
+	local when = if at == nil then "" elseif (resets_at :: number) - now >= data.FAR_MS then ", on " .. at else ", at " .. at
+	return (if ends then "Expires in " else "Resets in ") .. span_to(resets_at :: number, now) .. when
 end
 
 -- How a due event toasts: an error at 10% left or less, used up, or a saved reset in its last 2 hours; else a warning.
@@ -186,9 +188,9 @@ local function says(item: Due, now: number, count: number): (ToastLevel, string,
 			"Your " .. saved(count, name) .. (if several then " expire in " else " expires in ") .. span_to(at, now),
 			if clock then (if several then "Use them before " else "Use it before ") .. clock else nil
 	elseif item.level >= 3 then
-		return level, name .. " is used up", back_text(c.resets_at, now)
+		return level, name .. " is used up", back_text(c.resets_at, now, c.ends)
 	end
-	return level, name .. " is down to " .. data.share_text(c.remaining) .. " left", back_text(c.resets_at, now)
+	return level, name .. " is down to " .. data.share_text(c.remaining) .. " left", back_text(c.resets_at, now, c.ends)
 end
 
 -- What makes saved resets due together, said as one (`2 saved Claude 7d resets expire in 57m`): the same window and

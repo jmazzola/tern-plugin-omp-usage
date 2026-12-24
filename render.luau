@@ -3732,7 +3732,7 @@ local function card(model: Model, hint: string, limit: number, fixed: string?): 
 							end
 						end
 						if window and window.reset and not compact then
-							table.insert(new, { text = CARD_INDENT .. "resets in " .. window.reset, color = "var(--oc-mute)" })
+							table.insert(new, { text = CARD_INDENT .. (if window.ends then "expires in " else "resets in ") .. window.reset, color = "var(--oc-mute)" })
 						end
 					end
 					for _, window in run.windows do
@@ -3773,7 +3773,7 @@ local function card(model: Model, hint: string, limit: number, fixed: string?): 
 								color = "var(--oc-mute)",
 							})
 						elseif window.reset then
-							local row = "resets in " .. (window.reset :: string)
+							local row = (if window.ends then "expires in " else "resets in ") .. (window.reset :: string)
 							if at then
 								row ..= " · " .. (at :: string)
 							end

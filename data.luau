@@ -315,7 +315,8 @@ export type Pace = { ratio: number, empty_in_ms: number? }
 -- the old window's; it reads `reset` (and `pct` is 100). `resets_at`: when it resets (epoch ms; `exact` to the
 -- minute or not), from the cache's own time, never from when it was read. `remaining`: the share left as a
 -- fraction, unrounded when the cache says it. `pace`: see Pace, while the settings show it. `past`: a window used
--- past its limit (Stencil's plan goes on a while), its share used in percent (`107`); `pct` is 0.
+-- past its limit (Stencil's plan goes on a while), its share used in percent (`107`); `pct` is 0. `ends`: at
+-- `resets_at` its credits go for good instead of coming back (Kiro's trial and add-on credits).
 export type Window = {
 	label: string,
 	pct: number,
@@ -334,6 +335,7 @@ export type Window = {
 	remaining: number?,
 	pace: Pace?,
 	past: number?,
+	ends: boolean?,
 	-- on the line, what the account can spend, in the place of this window's bar and share (see credits.luau's
 	-- `on_line`); `solo`: it stands for the account as a whole, without this window's label, countdown and saved
 	-- resets; `coin`: the account's amount is on another window, so the coins alone
@@ -343,7 +345,7 @@ export type Window = {
 }
 -- A window as the cache (schema 2) states it: provider id, window key (`5h`, `7d`, `monthly`), the label its
 -- line uses, the share left (0–1, unrounded), when it resets and how long it runs (ms); `used`: the share used, for
--- a window past its limit (over 1); `observed_at`: when its entry was observed.
+-- a window past its limit (over 1); `ends`: see Window; `observed_at`: when its entry was observed.
 export type CacheWindow = {
 	provider: string?,
 	key: string,
@@ -353,6 +355,7 @@ export type CacheWindow = {
 	remaining: number,
 	used: number?,
 	resets_at: number?,
+	ends: boolean?,
 	window_ms: number?,
 	observed_at: number?,
 }
@@ -661,13 +664,25 @@ local function to_minute(at: number): number
 	return math.floor(at / 60000 + 0.5) * 60000
 end
 
+-- The date of `t` (os.date's table), with its year when it isn't `today`'s: `Oct 22`, `Jan 5 2027`.
+local function date_of(t: any, today: any): string
+	local date = string.format("%s %d", MONTHS[t.month], t.day)
+	return if t.year == today.year then date else date .. " " .. tostring(t.year)
+end
+
+-- From this far away a weekday no longer says which one, so a time shows as its date.
+local FAR_MS = 7 * 24 * 3600 * 1000
+
 -- The local time at `at` (epoch ms), to the nearest minute: `1:12 AM`, `Mon 1:12 AM` past today, `~Mon 3 AM` when
--- only the hour is known (not `exact`).
+-- only the hour is known (not `exact`); from FAR_MS on the date alone (`Jan 5 2027`).
 local function clock_of(at: number, exact: boolean): string?
 	local ok_now, today = pcall(os.date :: any, "*t", os.time())
 	local ok_at, t = pcall(os.date :: any, "*t", to_minute(at) // 1000)
 	if not ok_now or not ok_at or type(today) ~= "table" or type(t) ~= "table" then
 		return nil
+	end
+	if at - now_ms() >= FAR_MS then
+		return date_of(t, today)
 	end
 	local time = if exact then clock(t) else string.format("%d %s", if (t :: any).hour % 12 == 0 then 12 else (t :: any).hour % 12, if (t :: any).hour < 12 then "AM" else "PM")
 	local same_day = (t :: any).yday == (today :: any).yday and (t :: any).year == (today :: any).year
@@ -800,13 +815,9 @@ local function reset_text(reset: Reset, now: number, fable: boolean): string?
 	if not ok or type(t) ~= "table" or not ok_now or type(today) ~= "table" then
 		return nil
 	end
-	local date = string.format("%s %d", MONTHS[(t :: any).month], (t :: any).day)
-	if (t :: any).year ~= (today :: any).year then
-		date ..= " " .. tostring((t :: any).year)
-	end
 	local kind = if fable then "Fable reset" else "saved reset"
 	local what = if reset.count > 1 then string.format("%d %ss", reset.count, kind) else kind
-	return string.format("%s · in %s · %s", what, span_to(reset.at, now), date)
+	return string.format("%s · in %s · %s", what, span_to(reset.at, now), date_of(t, today))
 end
 
 -- One usage-remaining.js window, `[Provider ][Scope ]<span> <meter> <N>% left[ (<reset>)][ (+N) | (!N - <left> left)]`
@@ -1035,6 +1046,7 @@ local function exact_of(value: any, provider: string?, observed_at: number?): { 
 				remaining = item.remaining,
 				used = number_or_nil(item.used),
 				resets_at = number_or_nil(item.resetsAt),
+				ends = if item.expires == true then true else nil,
 				window_ms = number_or_nil(item.windowMs),
 				observed_at = observed_at,
 			})
@@ -1940,6 +1952,7 @@ local function combined(
 				passed = if passed == count then true else nil,
 				resets_at = resets_at,
 				exact = exact,
+				ends = window.ends,
 			})
 		end
 	end
@@ -2348,6 +2361,7 @@ local function timed(windows: { Window }, exact: { CacheWindow }?, base: number,
 			window.past = if used > 100 then used else nil
 			window.resets_at = stated.resets_at
 			window.exact = if stated.resets_at then true else nil
+			window.ends = stated.ends
 			if shown ~= "off" and not window.passed then
 				local found = pace(stated, now)
 				window.pace = if found and (shown == "always" or found.ratio >= PACE_AHEAD) then found else nil
@@ -2803,6 +2817,7 @@ export type AlertCandidate = {
 	remaining: number,
 	resets_at: number?,
 	stated: boolean?,
+	ends: boolean?, -- see Window
 	kind: string,
 	expires_at: number?,
 	count: number?,
@@ -2834,6 +2849,7 @@ local function alert_candidates(now: number): { AlertCandidate }
 					remaining = left_of(window),
 					resets_at = window.resets_at,
 					stated = if stated and stated.resets_at and window.resets_at then true else nil,
+					ends = window.ends,
 					kind = "window",
 				})
 			end
@@ -3092,6 +3108,7 @@ return {
 	countdown_minutes = countdown_minutes,
 	span_to = span_to,
 	clock_of = clock_of,
+	FAR_MS = FAR_MS,
 	span = span,
 	as_of = as_of,
 	reset_text = reset_text,

@@ -167,6 +167,7 @@ What counts:
 | Claude | Extra usage: what's left of the monthly cap, or what's spent when there's no cap | in US dollars only: omp leaves other currencies out | in the currency Claude bills it in |
 | Grok | Pay-as-you-go, up to its cap | yes | yes |
 | Cursor | On-demand usage, up to its limit; on the X Subscription, the prepaid credit | yes | |
+| Kiro | Trial and add-on credits while there are any, then overage, up to its cap | yes | |
 | Gemini, Antigravity | Google AI credits | no: omp doesn't report them | yes |
 | A quota plugin's provider | The first amount in money or credits that the plugin calls a balance, or says is left or available | | yes |
 | Kimi | Nothing: the usage it reports has no credits or money that omp Usage knows of | | |
@@ -175,9 +176,9 @@ What counts:
   usual.
 - Amounts are never rounded in your favor: what's left is rounded down, what's spent up. With several providers on the
   line, or in a narrow pane, they shorten (`48.2K`).
-- With **Shares** on Used, money with a cap says what's spent (`$12.40 spent`). Credits have no total to measure against,
-  so they always say what's left, and never get a bar.
-- Money with a cap turns amber at 25% of it left and red at 10%, as windows do. Credits don't warn.
+- With **Shares** on Used, an amount with a cap says what's spent (`$12.40 spent`). One without has no total to measure
+  against, so it always says what's left, and never gets a bar.
+- An amount with a cap turns amber at 25% of it left and red at 10%, as windows do. One without doesn't warn.
 - If several windows of an account have run out, the first has the amount and the others the coins alone.
 - Accounts shown [combined](settings.md#several-accounts) show no amounts: a sum wouldn't say what any one of them can
   spend.

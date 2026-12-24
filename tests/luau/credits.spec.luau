@@ -219,6 +219,12 @@ describe("Credits, how amounts read", function()
 		eq(said(money(nil, 12.4)), "$12.40 spent", "no cap")
 	end)
 
+	it("says which side of its cap a number of credits is on, as money does", function()
+		local overage = { left = 9987.5, used = 12.5, cap = 10000 }
+		eq({ said(overage), said(overage, true) }, { "9,987 credits left", "13 credits spent" })
+		eq({ said(overage, false, true, true), said(overage, true, true, true) }, { "9.98K", "13 spent" }, "with several providers")
+	end)
+
 	it("names other currencies, and credits without end", function()
 		eq(said(money(nil, 12.4, nil, { currency = "EUR" })), "€12.40 spent")
 		eq(said(money(1234.5, 0, 2000, { currency = "CHF" })), "1,234.50 CHF left")
@@ -274,6 +280,41 @@ describe("Credits, in the card", function()
 		ok(math.abs(gone.share - 0.124) < 1e-9, tostring(gone.share))
 		eq(rest, "  $87.60 left of $100")
 		eq({ (row(26)).a, (row(25)).a, (row(10)).a }, { fine.a, "var(--warn)", "var(--bad)" }, "25% and 10%")
+	end)
+
+	-- Kiro as the extension writes it: the month spent, then its trial credits, or paid overage once those are gone.
+	local function kiro(more: any, wallet: any): any
+		local windows = { F.win({ label = "mo", key = "monthly", ms = 31 * F.D, r = 0, at = NOW + 8 * F.D, provider = "kiro" }) }
+		table.insert(windows, F.win(more))
+		wallet.observedAt = NOW
+		return F.doc(NOW, { extra_providers = { kiro = F.provider("kiro", "Kiro", windows, NOW, { wallets = { wallet } }) } })
+	end
+	local KIRO = { ["omp-usage.mode"] = "selected", ["omp-usage.selected"] = { "kiro" } }
+	local TRIAL = { label = "Bonus", key = "bonus-0", r = 0.96, at = NOW + 345 * F.D, ends = true, provider = "kiro" }
+	local OVERAGE = { label = "Overage mo", key = "monthly", ms = 31 * F.D, r = 0.99875, at = NOW + 8 * F.D, provider = "kiro", scope = "Overage" }
+	local function under(said: { string }, row: string): string
+		local at = table.find(said, row)
+		return if at then said[at + 1] else "no such row: " .. table.concat(said, " / ")
+	end
+
+	it("says credits that go for good expire, and dates anything a week or more away", function()
+		local doc = kiro(TRIAL, { left = 480, window = "Bonus" })
+		local off = card_of(KIRO, doc)
+		T.matches(under(off, "Monthly window|0% left"), "^  resets in 8d · %u%l%l %d+")
+		T.matches(under(off, "Bonus window|96% left"), "^  expires in 345d · %u%l%l %d+ %d%d%d%d$")
+		-- the amount takes the place of the window that counts the same credits, and keeps when they go
+		local on = card_of(with(KIRO, "empty"), doc)
+		eq({ table.find(on, "Bonus window|96% left"), under(on, "   Credits|480") }, { nil :: any, "  expires in 345d" })
+		eq(text_of(with(KIRO, "empty"), doc), "Kiro  MO    480 credits  8d")
+	end)
+
+	it("gives paid credits up to a cap a meter, and both sides of it", function()
+		local doc = kiro(OVERAGE, { left = 9987.5, used = 12.5, cap = 10000, window = "Overage mo" })
+		local said, rows = card_of(with(KIRO, "empty"), doc)
+		eq(under(said, "   Pay-per-use|9,987 credits left"), "  13 credits spent of 10,000")
+		ok(math.abs(rows[table.find(said, "   Pay-per-use|9,987 credits left") :: number].share - 0.99875) < 1e-9, "its share")
+		eq(text_of(with(KIRO, "empty"), doc), "Kiro  MO    9,987 credits left  8d")
+		eq(text_of(KIRO, doc), "Kiro  MO ━━━━━━━━ 0% left  8d · OVERAGE MO ━━━━━━━━ 99% left  8d", "off: a window of its own")
 	end)
 
 	it("marks an old amount and drops one too old to vouch for", function()

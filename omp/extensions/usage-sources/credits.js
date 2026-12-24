@@ -2,8 +2,8 @@
 // cap. A wallet is { left?, used?, cap?, unlimited?, currency?, general?, limit? }, with an amount only where the
 // provider reports one:
 // - a balance (Codex credits, Google AI credits) is `left` alone: nothing says what it started from, so it has no share
-// - capped spend (Claude extra usage, xAI pay-as-you-go, Cursor on-demand) has `used`, `cap` and `left`; uncapped spend
-//   only `used`
+// - capped spend (Claude extra usage, xAI pay-as-you-go, Cursor on-demand, Kiro overage) has `used`, `cap` and `left`;
+//   uncapped spend only `used`
 // - `currency`: an ISO code for money; without one, the amounts are credits
 // - `general`: it pays only for the plan's general windows, not a separate meter's (Codex Spark)
 // - `limit`: the id of the report's limit that measures the same money, so no view says it twice
@@ -41,7 +41,22 @@ const SPEND = {
   xai: (limit) => (limit.scope?.tier === "on-demand" ? 1 : 0),
   // Cursor's monthly plans go on with on-demand usage, its X Subscription with prepaid credit, whichever quota ran out.
   cursor: (limit) => (limit.id === "cursor:usd:individual-ondemand" || limit.window?.id === "prepaid" ? 1 : 0),
+  kiro: (limit) => (limit.id === "kiro:overage" ? 1 : 0),
 };
+
+// Whether a limit counts credits granted or bought on top of the plan, which go for good at its reset time instead of
+// coming back: omp's `resetLabel` `expires`, for Kiro's trial credits and add-on packs, which last a year.
+export function isGrant(limit) {
+  return limit?.window?.resetLabel === "expires";
+}
+
+// What's left of a report's grants. They go after the plan's credits and before any overage, so while there are some
+// they are what pays.
+function grantWallet(report) {
+  const grants = (report.limits ?? []).filter((limit) => isGrant(limit) && limit.amount?.remaining > 0);
+  const left = grants.reduce((sum, limit) => sum + limit.amount.remaining, 0);
+  return left > 0 ? { left, ...(grants.length === 1 ? { limit: grants[0].id } : {}) } : undefined;
+}
 
 function spendWallet(report, provider) {
   const per = SPEND[provider];
@@ -51,19 +66,20 @@ function spendWallet(report, provider) {
     const used = finite(amount.used);
     // (a limit without amounts, as Keeper's utilization of Claude's extra usage, says nothing in money)
     if (!units || !(used >= 0)) continue;
-    const currency = amount.currency ?? "USD";
+    const money = amount.unit === "credits" ? {} : { currency: amount.currency ?? "USD" };
     const cap = finite(amount.limit);
-    if (cap === undefined) return { used: used / units, currency, limit: limit.id };
+    if (cap === undefined) return { used: used / units, ...money, limit: limit.id };
     const left = Math.max(0, cap - used);
-    return left > 0 ? { left: left / units, used: used / units, cap: cap / units, currency, limit: limit.id } : undefined;
+    return left > 0 ? { left: left / units, used: used / units, cap: cap / units, ...money, limit: limit.id } : undefined;
   }
   return undefined;
 }
 
-// The wallet a report states: its source's own (a balance), else its pay-per-use limit's. Old numbers have none.
+// The wallet a report states: its source's own (a balance), else its extra credits', else its pay-per-use limit's. Old
+// numbers have none.
 export function walletOf(report) {
   if (!report || report.stale) return undefined;
-  return report.wallet ?? spendWallet(report, report.metadata?.baseProvider ?? String(report.provider ?? "").toLowerCase());
+  return report.wallet ?? grantWallet(report) ?? spendWallet(report, report.metadata?.baseProvider ?? String(report.provider ?? "").toLowerCase());
 }
 
 // The ChatGPT account a Codex login token is for, from its claims; undefined when it can't be read.

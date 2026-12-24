@@ -56,7 +56,7 @@ function F.short(ms: number): string
 end
 
 -- One window: `opts` has label, key, ms (length), r (share left), at (resetsAt), provider, account, scope, saved, used
--- (the share used, for a window past its limit).
+-- (the share used, for a window past its limit), ends (its credits go for good at `at`).
 function F.win(opts: any): Win
 	return {
 		label = opts.label,
@@ -69,6 +69,7 @@ function F.win(opts: any): Win
 		scope = opts.scope,
 		saved = opts.saved,
 		used = opts.used,
+		ends = opts.ends,
 	}
 end
 
@@ -104,6 +105,9 @@ function F.cache_window(w: Win): { [string]: any }
 	end
 	if w.at then
 		item.resetsAt = w.at
+	end
+	if w.ends then
+		item.expires = true
 	end
 	if w.ms then
 		item.windowMs = w.ms
