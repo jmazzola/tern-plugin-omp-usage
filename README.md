@@ -33,7 +33,8 @@ looking while you work: above the composer, every time you glance down, without 
   combined into one set of windows (all in one, or by plan). Switch any of them off to leave it out.
 - [reads at a glance](docs/the-line.md): a bar per window in its provider's colors, amber at 25% left, red at 10%.
   When a share changes, a comet runs the bar to its new level. Saved resets show as `+N` (`+NF` for Claude's Fable
-  resets). On a Fable or Mythos model, the Fable weekly window leads.
+  resets). The window your model draws on leads: Fable's weekly one on a Fable or Mythos model, Cursor's second quota
+  on Claude or GPT through Cursor.
 - [pace](docs/the-line.md#pace): when you're using a window up faster than its time runs out, the card says how fast
   and when it would run dry (`1.2× pace · empty ~2d`).
 - [honest about old numbers](docs/the-line.md#how-old-the-numbers-are): numbers older than 10 minutes fade and say

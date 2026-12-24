@@ -166,6 +166,7 @@ What counts:
 | Codex | The credit balance. It covers the plan's own windows, not Codex Spark's | yes | yes |
 | Claude | Extra usage: what's left of the monthly cap, or what's spent when there's no cap | in US dollars only: omp leaves other currencies out | in the currency Claude bills it in |
 | Grok | Pay-as-you-go, up to its cap | yes | yes |
+| Cursor | On-demand usage, up to its limit; on the X Subscription, the prepaid credit | yes | |
 | Gemini, Antigravity | Google AI credits | no: omp doesn't report them | yes |
 | A quota plugin's provider | The first amount in money or credits that the plugin calls a balance, or says is left or available | | yes |
 | Kimi | Nothing: the usage it reports has no credits or money that omp Usage knows of | | |

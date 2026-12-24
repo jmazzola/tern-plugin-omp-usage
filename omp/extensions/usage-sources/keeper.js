@@ -309,6 +309,8 @@ function codexLimit(row, context) {
   if (!amount) return undefined;
   const [, group, limitName, role] = match;
   const timing = windowTiming(row, context.observedAt);
+  // Codex says how long its windows are, so its 30 days aren't a month Keeper rounded (as xAI's are).
+  if (timing.durationMs === 30 * DAY_MS) timing.windowId = "30d";
   // Keeper fills the plan windows with the credential's totals for the same
   // range; feature windows carry only totals the provider reported for them.
   const fields = { ...timing, label: text(row.label), amount, usage: windowUsage(row), eligible: true };

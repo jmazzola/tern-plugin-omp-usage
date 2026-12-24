@@ -34,6 +34,8 @@
 | The line stopped after an omp or Tern update | omp may have renamed something the plugin reads. Ask omp to fix `omp-usage` |
 | No plan on Claude's heading | omp reports Claude's plan since 19.0. Update omp and restart your omp sessions |
 | On a Fable model, the Fable window doesn't lead | An omp session started before you updated omp Usage still runs the old extension. Restart your omp sessions |
+| On Cursor, a Claude or GPT model shows the quota of Cursor's own models | omp sessions started before 1.2.0 write only the first of Cursor's two quotas. Restart your omp sessions |
+| A monthly window runs ahead of its pace early in the month, though you use it evenly | omp sessions started before 1.2.0 count every month as 30 days. Restart your omp sessions |
 | Claude's line vanished right after a limit reset | Update to 0.11.1 or later and restart your omp sessions: the weekly window then shows full (`7D 100% left`) until your next request starts it |
 | Codex Spark's window is missing from All providers, or never alerts | omp sessions started before 0.12.7 list it only under models their own model list has. Restart your omp sessions |
 | The line counts more saved resets than the card lists | omp sessions started before 0.12.7 kept counting expired resets from a source that doesn't say which window they clear. Restart your omp sessions |

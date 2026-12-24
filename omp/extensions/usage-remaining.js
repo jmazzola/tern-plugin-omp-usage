@@ -228,6 +228,30 @@ function windowOf(limit) {
   return id ? { key: id, label: id, ms: Infinity } : undefined;
 }
 
+// The days of the month that ends at `at`: since the same day of the month
+// before, or since that month's last day when it has no such day (a plan bought
+// on the 31st) or `at` is on its own month's last (a reset on the 1st in Asia
+// is on the last in UTC).
+function monthDays(at) {
+  const date = new Date(at);
+  const lastDay = (month) => new Date(Date.UTC(date.getUTCFullYear(), month + 1, 0)).getUTCDate();
+  const day = date.getUTCDate();
+  const before = lastDay(date.getUTCMonth() - 1);
+  return day > before || day === lastDay(date.getUTCMonth()) ? day : before;
+}
+
+// How long limit `limit`'s window `w` (see windowOf) lasts, which its pace is
+// measured by. A month's length is the one reported, except the round 30 days
+// that omp and Keeper give a month they don't know the length of: that and one
+// without a length last the days of the month up to their reset. A window omp
+// names `30d` does last 30 days.
+function windowLength(limit, w) {
+  if (w.key !== "monthly") return w.ms;
+  const { id, durationMs, resetsAt } = limit.window ?? {};
+  if (durationMs > 0 && durationMs !== w.ms) return durationMs;
+  return (limit.scope?.windowId ?? id) === "30d" || !Number.isFinite(resetsAt) ? w.ms : monthDays(resetsAt) * DAY_MS;
+}
+
 // A limit whose window lasts no time isn't a limit: Codex's usage API has
 // started sending its second window with a length of 0 (omp names it `1h`,
 // with no reset time and nothing used), which would show as a full `1H`
@@ -427,9 +451,19 @@ function inScope(modelId, tier, bare) {
   return !tier || bare.includes(tier);
 }
 
-// How a limit counts, as { kind, name, modelId, tier } (`name`: what labels
-// its window, "" for a general one). `bares`: the provider's model ids,
-// undefined when they aren't known.
+// Cursor counts its own models (Grok, Composer, and Auto, whose id is
+// `default`) and every other maker's apart, and omp's limits don't say which is
+// which but by their id. The first quota shows as the plan's general window,
+// the second as `Other 7d` or `Other mo`. On the X Subscription the second is
+// prepaid credit (`Other prepaid`). On-demand spending, which goes on where
+// either ran out, has a window of its own (`On-demand mo`).
+const CURSOR_MODELS = /grok|composer|^default$/;
+const CURSOR_OTHER = "cursor:usd:individual-api";
+const CURSOR_ON_DEMAND = "cursor:usd:individual-ondemand";
+
+// How a limit counts, as { kind, name, modelId, tier, except? } (`name`: what
+// labels its window, "" for a general one; `except`: it counts every model but
+// those). `bares`: the provider's model ids, undefined when they aren't known.
 // - "plan": a general window, counting toward every model. No tier/model
 //   scope; or a tier that omp marks shared (Muse Code's tier is its plan name)
 //   or that none of the provider's models belong to, which then names
@@ -439,6 +473,9 @@ function inScope(modelId, tier, bare) {
 //   meters all show whichever model is active.
 // - "model": names a model id (Codex Spark 5h, which omp marks shared too):
 //   it only applies while a model in its scope is active.
+// - "unfunded": credit some models need and the account never bought (Cursor's
+//   prepaid credit, reported as 0 of 0): it says why those can't run, and
+//   nothing to anyone else, so it only applies while one of them is active.
 function scopeOf(limit, bares) {
   const scope = limit?.scope ?? {};
   const modelId = scopeText(scope.modelId);
@@ -447,6 +484,10 @@ function scopeOf(limit, bares) {
   const display = scopeText(limit?.displayLabel);
   if (display) return { kind: modelId ? "model" : "meter", name: display, modelId, tier };
   if (limit?.id === "anthropic:7d:fable") return { kind: "meter", name: "fable", modelId, tier };
+  if (limit?.id === CURSOR_OTHER) {
+    return { kind: limit.amount?.limit === 0 ? "unfunded" : "meter", name: "other", modelId, tier, except: CURSOR_MODELS };
+  }
+  if (limit?.id === CURSOR_ON_DEMAND) return { kind: "meter", name: "on-demand", modelId, tier };
   if (!tier || scope.shared === true || (bares && !bares.some((b) => inScope("", tier, b)))) {
     return { kind: "plan", name: "", modelId, tier };
   }
@@ -457,6 +498,7 @@ function scopeOf(limit, bares) {
 // that count toward every model).
 function limitApplies(limit, activeBare, bares) {
   const scope = scopeOf(limit, bares);
+  if (scope.kind === "unfunded") return metersModel(scope, activeBare);
   return scope.kind !== "model" || inScope(scope.modelId, scope.tier, activeBare);
 }
 
@@ -563,10 +605,11 @@ function savedResets(report, applies, bares, account, now) {
 // meters Mythos (omp's usage reports name only Fable for the one counter).
 const METER_FAMILIES = { fable: ["fable", "mythos"] };
 
-// Whether model `bare` draws on a tier meter (see scopeOf): `Fable 7d` for
-// claude-fable-5 and claude-mythos-5.
+// Whether model `bare` draws on a meter (see scopeOf): `Fable 7d` for
+// claude-fable-5 and claude-mythos-5, Cursor's `Other 7d` for claude-opus-5.
 function metersModel(scope, bare) {
-  if (!bare || scope.kind !== "meter") return false;
+  if (!bare || (scope.kind !== "meter" && scope.kind !== "unfunded")) return false;
+  if (scope.except) return !scope.except.test(bare);
   const families = METER_FAMILIES[scope.name] ?? [scope.tier || scope.name];
   return families.some((family) => family && bare.includes(family));
 }
@@ -585,10 +628,10 @@ function pctText(remaining) {
 // keyed apart from the general window of the same length. `account` (set when
 // the provider has several accounts) leads every label: `alice 5h`. The meter
 // model `bare` draws on comes first (Fable 7d while a Fable or Mythos model is
-// active), so the window that limits it leads the line. Each is { text, window }:
-// `text` its piece of the line (`5h ████░░░░ 50% left (2h 10m)`, or `5h reset`
-// once its reset time has passed), `window` its numbers for LINES_FILE (see
-// writeLines). A stale report has none.
+// active, Other 7d for Claude on Cursor), so the window that limits it leads
+// the line. Each is { text, window }: `text` its piece of the line (`5h
+// ████░░░░ 50% left (2h 10m)`, or `5h reset` once its reset time has passed),
+// `window` its numbers for LINES_FILE (see writeLines). A stale report has none.
 function windowParts(report, applies, bares, account, bare, now) {
   if (report.stale) return [];
   const provider = String(report.provider).toLowerCase();
@@ -642,7 +685,7 @@ function windowParts(report, applies, bares, account, bare, now) {
       remaining,
       ...(past ? { used: amount.usedFraction } : {}),
       ...(resetsAt !== undefined ? { resetsAt } : {}),
-      ...(Number.isFinite(w.ms) ? { windowMs: w.ms } : {}),
+      ...(Number.isFinite(w.ms) ? { windowMs: windowLength(limit, w) } : {}),
       text,
     };
     seen.set(key, { ms: w.ms, scoped: !!scope, own: metersModel(scopeInfo, bare), text, window });
@@ -972,9 +1015,9 @@ function render(state, ctx) {
 //   account?, scope?, remaining, used?, resetsAt?, windowMs?, text } (see
 //   windowParts): `provider` the provider id, `label` as the line names it,
 //   `remaining` the fraction left, unrounded, `used` the fraction used, only
-//   past the limit (over 1), `resetsAt` epoch ms, `text` its
-//   piece of the line. A window whose reset time had passed when it was
-//   written reads `<label> reset` in the line.
+//   past the limit (over 1), `resetsAt` epoch ms, `windowMs` how long it lasts
+//   (see windowLength), `text` its piece of the line. A window whose reset
+//   time had passed when it was written reads `<label> reset` in the line.
 // - ids: the chip name of every model whose id isn't its name, by id, for a
 //   chip that shows the id (omp 19.4's statusLine.segmentOptions.model.display
 //   `id` or `full`). An id two names share, or that two sessions name

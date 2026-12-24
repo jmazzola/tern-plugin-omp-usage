@@ -18,6 +18,16 @@ leads, on the line and in the card:
 
 <img src="images/line-fable.png" alt="With Fable 5.2 picked in the composer, the usage line starts with Claude's Fable 7-day window, amber at 25% left, then the 7-day window at 38% left with a saved reset" width="748">
 
+Cursor has two quotas: one for its own models (Grok, Composer and Auto) and one for every other maker's, such as Claude
+and GPT. The first shows as a plain window (`MO`, or `7D` on a weekly plan), the second as `OTHER MO` or `OTHER 7D`, and
+the one your model draws on leads. Here's a Claude model through Cursor, then Grok:
+
+<img src="images/line-cursor.png" alt="The usage line twice. On top, on a Claude model through Cursor: Cursor, then its OTHER MO window, amber at 19% left with a 12d 2h countdown, then its MO window at 63% left. Below, on Grok: the MO window at 63% left leads and OTHER MO at 19% left follows" width="748">
+
+On the X Subscription, other makers' models run on prepaid credit, so the second is `OTHER PREPAID`. An account with no
+credit shows it, at 0% left, only while you're on one of those models. On-demand usage, if you turned it on, has a
+window of its own (`ON-DEMAND MO`).
+
 A window at 25% left or less turns amber, and at 10% or less, red. When a share actually changes, the line prints
 again while a comet runs the bar to its new level: in the provider's color when quota went down, green when it came
 back. Set [Motion](display.md#motion) to Reduced and nothing moves. Once a window's reset time has passed, it reads
@@ -104,7 +114,8 @@ out in about two days, before it resets. It shows from 1.1× on. When, at that r
 (the numbers are old), it says the rate alone (`1.5× pace`). In the first tenth of a window, or once a window is used
 up, there's nothing. Pace never goes on the line. The [widget bar](widget-bar-and-alerts.md#widget-bar) warns about it, though.
 
-It's worked out from when omp observed the numbers, so old numbers don't skew it.
+It's worked out from when omp observed the numbers, so old numbers don't skew it. A monthly window is measured by the
+days its month has, 28 to 31.
 
 **Show pace** in the panel (or **omp Usage: Settings… › Show pace…**) picks which windows get the row:
 

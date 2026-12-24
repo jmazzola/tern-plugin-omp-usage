@@ -194,6 +194,102 @@ test("a Fable or Mythos model leads with the Fable weekly window it draws on", a
   assert.deepEqual(order(cache.providers.anthropic.line), ["5h", "7d", "Fable 7d"]);
 });
 
+// Cursor's limits as omp 19.8.14 reports them (its usage/cursor.ts): told apart by id alone, two of them or all three
+// in one window.
+test("a model on Cursor leads with the quota it draws on, and each quota and the money after it has its own window", async (t) => {
+  const day = 86400000;
+  const week = { id: "weekly", durationMs: 7 * day, resetsAt: Date.now() + 3 * day };
+  const month = { id: "monthly", resetsAt: Date.now() + 12 * day };
+  const prepaid = { id: "prepaid" };
+  const percent = (used) => ({ used, usedFraction: used / 100, unit: "percent" });
+  const dollars = (used, cap) => ({ used, limit: cap, remaining: cap - used, usedFraction: cap ? used / cap : 1, remainingFraction: cap ? 1 - used / cap : 0, unit: "usd" });
+  const limit = (id, window, amount) => ({ id: `cursor:usd:individual-${id}`, scope: { provider: "cursor", windowId: window.id }, window, amount });
+  const own = ["grok-4.7-xhigh", "composer-2.5", "default"];
+  const others = ["claude-opus-5-high", "gpt-5.6-sol", "gemini-3-pro"];
+  const models = [...others, ...own].map((id) => ({ provider: "cursor", id, name: id }));
+  // Each plan's limits, the windows of Cursor's own models, of the others and of the provider as a whole, and what the
+  // account can go on spending.
+  const plans = {
+    "monthly, other makers' quota used up, on-demand on": {
+      limits: [limit("auto", month, percent(37)), limit("api", month, percent(100)), limit("ondemand", month, dollars(4, 20))],
+      own: ["mo 63%", "Other mo 0%", "On-demand mo 80%"],
+      others: ["Other mo 0%", "mo 63%", "On-demand mo 80%"],
+      wallet: { left: 16, used: 4, cap: 20, currency: "USD", window: "On-demand mo" },
+    },
+    "weekly": {
+      limits: [limit("auto", week, percent(37)), limit("api", week, percent(81))],
+      own: ["7d 63%", "Other 7d 19%"],
+      others: ["Other 7d 19%", "7d 63%"],
+    },
+    "X Subscription with prepaid credit": {
+      limits: [limit("auto", week, dollars(200, 500)), limit("api", prepaid, dollars(5, 50))],
+      own: ["7d 60%", "Other prepaid 90%"],
+      others: ["Other prepaid 90%", "7d 60%"],
+      wallet: { left: 45, used: 5, cap: 50, currency: "USD", window: "Other prepaid" },
+    },
+    // no credit isn't a quota run out: only the models that need it say so
+    "X Subscription, never topped up": {
+      limits: [limit("auto", week, dollars(200, 500)), limit("api", prepaid, dollars(0, 0))],
+      own: ["7d 60%"],
+      others: ["Other prepaid 0%", "7d 60%"],
+    },
+    "one quota for every model": {
+      limits: [limit("plan", month, dollars(14, 20)), limit("ondemand", month, dollars(4, 20))],
+      own: ["mo 30%", "On-demand mo 80%"],
+      others: ["mo 30%", "On-demand mo 80%"],
+      wallet: { left: 16, used: 4, cap: 20, currency: "USD", window: "On-demand mo" },
+    },
+  };
+  const shown = (entry) => entry.windows.map((w) => `${w.label} ${Math.round(w.remaining * 100)}%`);
+  for (const [name, plan] of Object.entries(plans)) {
+    const cache = await nativeCache(t, { reports: [{ provider: "cursor", metadata: { email: "solo@example.com" }, limits: plan.limits }] }, models);
+    for (const id of own) assert.deepEqual(shown(cache.models[id]), plan.own, `${name}: ${id}`);
+    for (const id of others) assert.deepEqual(shown(cache.models[id]), plan.others, `${name}: ${id}`);
+    const provider = cache.providers.cursor;
+    assert.deepEqual(shown(provider), plan.own, `${name}: the provider`);
+    assert.equal(provider.modelWindows, undefined, `${name}: nothing more for All providers or the alerts`);
+    const { observedAt, ...wallet } = provider.wallets?.[0] ?? {};
+    assert.deepEqual(wallet, plan.wallet ?? {}, `${name}: what it can go on spending`);
+    if (plan.wallet) {
+      // the money's amounts are under its own window, not under the quota of the same month
+      const cap = provider.details.filter((d) => d.text === `Limit: USD ${plan.wallet.cap}.00`).map((d) => d.window);
+      assert.ok(cap.includes(plan.wallet.window), `${name}: its amounts are under ${cap}`);
+    }
+  }
+});
+
+test("a month's window lasts the days that month has, unless its report says how long", async (t) => {
+  const day = 86400000;
+  const at = (date) => Date.parse(`${date}T08:00:31Z`);
+  // what a report says of its window, and the days it lasts
+  const months = [
+    [{ id: "monthly", resetsAt: at("2027-01-01") }, 31],
+    [{ id: "monthly", resetsAt: at("2026-12-08") }, 30],
+    [{ id: "monthly", durationMs: 30 * day, resetsAt: at("2027-03-01") }, 28], // the round 30 days of a month nobody measured
+    [{ id: "1mo", durationMs: 30 * day, resetsAt: at("2028-03-01") }, 29],
+    // bought on a day the month before doesn't have
+    [{ id: "monthly", resetsAt: at("2027-03-31") }, 31],
+    [{ id: "monthly", resetsAt: at("2027-03-30") }, 30],
+    // from one month's last day to the next's: a reset on the 1st in Asia
+    [{ id: "monthly", resetsAt: at("2027-02-28") }, 28],
+    [{ id: "monthly", resetsAt: at("2027-04-30") }, 30],
+    // measured
+    [{ id: "1mo", durationMs: 28 * day, resetsAt: at("2027-01-15") }, 28],
+    [{ id: "monthly", durationMs: 14 * day, resetsAt: at("2027-01-15") }, 14],
+    [{ id: "30d", durationMs: 30 * day, resetsAt: at("2027-01-15") }, 30],
+    // no reset, so no pace either
+    [{ id: "monthly" }, 30],
+  ];
+  const reports = months.map(([window], i) => ({
+    provider: `month-${i}`,
+    metadata: { email: "solo@example.com" },
+    limits: [{ id: "plan", scope: { windowId: window.id }, window, amount: { remainingFraction: 0.5, usedFraction: 0.5, unit: "percent" } }],
+  }));
+  const cache = await nativeCache(t, { reports }, [{ provider: "month-0", id: "some-model", name: "Some model" }]);
+  const lasts = months.map((_, i) => cache.providers[`month-${i}`].windows.map((w) => [w.label, w.windowMs / day]));
+  assert.deepEqual(lasts, months.map(([, days]) => [["mo", days]]));
+});
+
 test("right after a limit reset, Claude's weekly window shows full instead of nothing", async (t) => {
   const models = [
     { provider: "anthropic", id: "claude-opus-5-5", name: "Opus 5.5" },

@@ -2,7 +2,8 @@
 // cap. A wallet is { left?, used?, cap?, unlimited?, currency?, general?, limit? }, with an amount only where the
 // provider reports one:
 // - a balance (Codex credits, Google AI credits) is `left` alone: nothing says what it started from, so it has no share
-// - capped spend (Claude extra usage, xAI pay-as-you-go) has `used`, `cap` and `left`; uncapped spend only `used`
+// - capped spend (Claude extra usage, xAI pay-as-you-go, Cursor on-demand) has `used`, `cap` and `left`; uncapped spend
+//   only `used`
 // - `currency`: an ISO code for money; without one, the amounts are credits
 // - `general`: it pays only for the plan's general windows, not a separate meter's (Codex Spark)
 // - `limit`: the id of the report's limit that measures the same money, so no view says it twice
@@ -38,6 +39,8 @@ const SPEND = {
   // omp passes xAI's amounts on as they come, in US cents, and doesn't say so.
   "xai-oauth": (limit) => (limit.id === "xai-oauth:on-demand" ? 100 : 0),
   xai: (limit) => (limit.scope?.tier === "on-demand" ? 1 : 0),
+  // Cursor's monthly plans go on with on-demand usage, its X Subscription with prepaid credit, whichever quota ran out.
+  cursor: (limit) => (limit.id === "cursor:usd:individual-ondemand" || limit.window?.id === "prepaid" ? 1 : 0),
 };
 
 function spendWallet(report, provider) {

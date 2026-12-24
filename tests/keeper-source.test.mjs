@@ -122,6 +122,20 @@ test("a row whose window lasts no time is no window, even with a status; one wit
   assert.deepEqual(report.limits.map((limit) => limit.id), ["openai-codex:primary", "openai-codex:code-review:primary"]);
 });
 
+test("Codex's 30 days are 30 days, unlike the round 30 Keeper gives xAI's month", async () => {
+  const month = { seconds: 2_592_000 };
+  const server = fakeKeeper({
+    identities: [credential("codex-1", "codex"), credential("xai-1", "xai")],
+    items: [
+      snapshot("codex-1", Date.now(), [{ key: "rate_limit.primary_window", label: "Monthly", scope: "window", usedPercent: 25, window: month }]),
+      snapshot("xai-1", Date.now(), [{ key: "billing.monthly", label: "Monthly Spend", scope: "billing", metric: "usd_cents", used: 1250, limit: 5000, usedPercent: 25, window: month }]),
+    ],
+  });
+  const reports = await source(server).poll();
+  const ids = ["codex-1", "xai-1"].map((id) => byAccount(reports, id).limits.map((limit) => [limit.window.id, limit.scope.windowId]));
+  assert.deepEqual(ids, [[["30d", "30d"]], [["monthly", "monthly"]]]);
+});
+
 test("an old snapshot keeps Keeper's observation time and its reset clock", async () => {
   const refreshedAt = Date.now() - 3 * DAY;
   const server = fakeKeeper({
