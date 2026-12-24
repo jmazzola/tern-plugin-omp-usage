@@ -1468,6 +1468,20 @@ describe("Display, where the line sits", function()
 		ok(has(stacked, "left: calc(0px + max(0px, (100% - 0px - 0px - 270px) / 2));\n\tright: auto;\n\twidth: 270px;"), "a stacked line in the middle too")
 	end)
 
+	-- Tern's context bar reaches 8px past Spine's composer column at either end, and the target ends with the column:
+	-- a line that ends anywhere else shows beside its copy when it's hovered
+	it("Align keeps Spine's line on the composer's column, under its hover copy", function()
+		local line = ".sf-chat-spine:not(.sf-tray-ctx) .sf-meter[data-role='omp.composer.context']::after {\n\t"
+		ok(has(sheet_of(nil), line .. "left: 8px;\n\tright: 8px;"), "Left: from the column's start, as far as its end")
+		ok(has(sheet_of({ ["omp-usage.place"] = "stack" }), line .. "left: auto;\n\tright: 8px;\n\tmax-width: calc(100% - 16px);"), "Stacked, at the column's end")
+		for _, place in { "above", "below" } do
+			local right = sheet_of({ ["omp-usage.place"] = place, ["omp-usage.line-align"] = "right" })
+			T.matches(right, "%.sf%-chat%-spine:not%(%.sf%-tray%-ctx%) %.sf%-meter[^\n]*::after {\n\t%-%-ou%-w: [^\n]*\n\tleft: auto;\n\tright: 8px;", place .. ", Right")
+			local center = sheet_of({ ["omp-usage.place"] = place, ["omp-usage.line-align"] = "center" })
+			ok(has(center, "left: calc(8px + max(0px, (100% - 8px - 8px - var(--ou-w)) / 2));"), place .. ", Center")
+		end
+	end)
+
 	it("opens the card above the line, and brings it down over the line in a pane too short to hold it there", function()
 		local _, data, render = setup()
 		local _, model, settings = drawn(data, render, nil)

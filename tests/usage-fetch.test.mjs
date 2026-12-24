@@ -309,6 +309,24 @@ test("a window whose reset time has passed reads reset, not its old percent", as
   assert.equal(windows[0].resetsAt, T0 - MINUTE);
 });
 
+test("a time that gives back only part of a window isn't its reset", async (t) => {
+  for (const [provider, windowId, durationMs, resetLabel] of [["synthetic", "7d", 7 * DAY, "regen"], ["umans", "5h", 5 * HOUR, "tick"]]) {
+    const clock = createClock();
+    const omp = createOmp(clock);
+    const window = limit(provider, windowId, durationMs, 0.18, T0 + 4 * MINUTE);
+    window.window.resetLabel = resetLabel;
+    omp.auto = (call) => call.reply({ reports: [{ provider, metadata: {}, limits: [window] }] });
+    const { file } = await cacheDir(t);
+    await createSession({ clock, omp, file, models: [{ provider, id: "model", name: "Model" }] }).start();
+    const read = () => readCache(file).providers[provider];
+    assert.match(read().line, / 18% left$/, `${provider}: no countdown`);
+    assert.equal(read().windows[0].resetsAt, undefined, `${provider}: nor a reset time for the card, its pace and the alerts`);
+    // the time passes: what's left is still what's left
+    await clock.advance(6 * MINUTE);
+    assert.match(read().line, / 18% left$/, `${provider}: not reset`);
+  }
+});
+
 test("percents round down, and anything left under 1% reads <1%", async (t) => {
   const clock = createClock();
   const omp = createOmp(clock);

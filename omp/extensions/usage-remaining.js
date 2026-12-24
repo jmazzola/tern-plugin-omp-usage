@@ -238,6 +238,20 @@ function withoutTimelessWindows(report) {
   return limits.length === report.limits.length ? report : { ...report, limits };
 }
 
+// A window that comes back bit by bit has no reset. omp says so in its `resetLabel`, `regen` for Synthetic's week
+// (2% of it every 3 hours or so) and `tick` for Umans's rolling 5 hours, with the next bit's time as `resetsAt`.
+// Taken for the window's reset, each of those made it read `reset`, as if full, until the next report, and was a
+// new period to the alerts. So it goes without one: no countdown and no pace. (`expires`, for Kiro's bonus credits,
+// is when all of a window goes, and stays.)
+const PARTIAL_RESETS = new Set(["regen", "tick"]);
+function withoutPartialResets(report) {
+  if (!report || typeof report !== "object" || !Array.isArray(report.limits)) return report;
+  const partial = (limit) => PARTIAL_RESETS.has(limit?.window?.resetLabel);
+  if (!report.limits.some(partial)) return report;
+  const limits = report.limits.map((limit) => (partial(limit) ? { ...limit, window: { ...limit.window, resetsAt: undefined } } : limit));
+  return { ...report, limits };
+}
+
 // Claude's windows that aren't running: omp leaves a window out of a report when Claude's usage API says null
 // for it, which it does for a window no request has started yet, and lists the shared ones it left out in
 // `metadata.inactiveSharedGates` (`["5h", "7d"]`). Right after a limit reset every window is like that, and a
@@ -1414,7 +1428,7 @@ function startNative(state, ctx) {
       if (data && Array.isArray(data.reports) && startedAt > n.fetchedAt) {
         const end = state.deps.now();
         // (an unread account's empty report stays empty: withIdleWindows is for a report omp sent)
-        const reports = [...data.reports.map((r) => withIdleWindows(withoutTimelessWindows(r))), ...unreadReports(data)];
+        const reports = [...data.reports.map((r) => withIdleWindows(withoutPartialResets(withoutTimelessWindows(r)))), ...unreadReports(data)];
         for (const report of reports) {
           if (!report || typeof report !== "object") continue;
           const at = finite(report.fetchedAt);

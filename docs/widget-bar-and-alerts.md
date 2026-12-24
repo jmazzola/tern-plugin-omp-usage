@@ -58,8 +58,9 @@ Here it shows All providers in a Compact card, while the line shows the current 
 
 ### The gauge
 
-Tern has its own AI usage widgets, and they already show each provider's share and when it resets. So omp Usage's
-segment among the Plugin segments only says what they don't: whether you're using a window up too fast.
+Tern has its own AI usage widgets, and they already show each provider's share and when it resets. Whether you're
+using a window up too fast, they say only in their cards (from Tern 1.0.3 on). So that's what omp Usage's segment
+among the Plugin segments says.
 
 Most of the time it's just a gauge. While a window in the focused omp pane runs ahead of its [pace](the-line.md#pace) (1.1× or
 more), it turns amber and names the provider and the rate:

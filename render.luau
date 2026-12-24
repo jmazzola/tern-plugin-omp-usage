@@ -1529,22 +1529,11 @@ local HOST = ":is("
 	.. ":is(.sf-hidden, .sf-void), "
 	.. CHIPS
 	.. " > .sf-card:first-child > .sf-card-head > .sf-card-end:is(.sf-hidden, .sf-void))"
--- Spine's composer column, as a length from its context meter: since Tern 0.9.40 the meter starts 8px before the
--- column (`left: calc(var(--sp-side) - 8px)`) and runs to 16px from the dock's right edge, past the column's end. The
--- column is `--sp-side` in from either side of the dock, Tern's `max(calc(var(--sp-pad) + var(--tv-px, 0px)),
--- calc(50% - (var(--sp-col) - 80px) / 2))`, with `--sp-pad` its `max(16px, min(40px, 4%))` and `--sp-col` 920px (1240px
--- wide, 100% full). Over the meter's width M that makes the column `min(--sp-col - 80px, M + 8px - --sp-pad -
--- --tv-px)` (the pad's 4% taken of about M + 40px, a px at most off), and at full width `M + 8px - max(--sp-pad +
--- --tv-px, 40px)`.
-local SPINE_PAD = "max(16px, min(40px, calc((100% + 40px) * 0.04)))"
--- (Over Tern's agents tray the meter sits on the tray's sides instead, as in every chat style: the tray's rules.)
-local SPINE_COLS: { { region: string, col: string } } = {
-	{ region = ".sf-chat-spine:not(.sf-tray-ctx)", col = "min(calc(var(--sp-col) - 80px), calc(100% + 8px - " .. SPINE_PAD .. " - var(--tv-px, 0px)))" },
-	{
-		region = ".sf-chat-spine.sf-width-full:not(.sf-tray-ctx)",
-		col = "calc(100% + 8px - max(calc(" .. SPINE_PAD .. " + var(--tv-px, 0px)), 40px))",
-	},
-}
+-- Spine's composer column, as a length from its context meter, which reaches 8px past the column at either end
+-- (Tern's `--sp-reach`; up to Tern 0.9.56 it ran on at the right, to 16px from the dock's edge). Over Tern's agents
+-- tray the meter sits on the tray's sides instead, as in every chat style: the tray's rules.
+local SPINE_REGION = ".sf-chat-spine:not(.sf-tray-ctx)"
+local SPINE_COL = "calc(100% - 16px)"
 
 -- The room above the composer counts on omp's working row being what's right above the line: that row is 26px tall,
 -- its text in the middle. Anything else omp shows there sits flush on the line: a progress row (such as the skill
@@ -1869,14 +1858,14 @@ $HOST:hover::before {
 }
 ]==]
 
--- Spine (see SPINE_COLS): the line goes under the hairline and Tern's labels there, on the composer's column, in
+-- Spine (see SPINE_COL): the line goes under the hairline and Tern's labels there, on the composer's column, in
 -- the room the margin above leaves between them and the input, with the working row right above the meter. Its tips
--- and comets (`::after`) go with it. Filled per column width, into ROW_CSS's `$SPINE`.
+-- and comets (`::after`) go with it. Filled into ROW_CSS's `$SPINE`.
 local ROW_SPINE_CSS = [==[
 $METER_SPINE::before,
 $METER_SPINE::after {
 	left: 8px;
-	right: calc(100% - 8px - $COL);
+	right: 8px;
 	top: calc(100% + $SPINE_UNDER);
 	bottom: auto;
 	margin-bottom: 0;
@@ -2953,8 +2942,8 @@ $HOST:not(.omp-usage-none)::before {
 	box-sizing: border-box;
 }]==]
 
--- Spine's meter rules for a stacked line and for a single line centered or at the right, filled per column width
--- (SPINE_COLS) into STACK_CSS's or ROW_ALIGN_CSS's `$SPINE`.
+-- Spine's meter rules for a stacked line and for a single line centered or at the right, filled into STACK_CSS's or
+-- ROW_ALIGN_CSS's `$SPINE`.
 local STACK_SPINE_CSS = [==[
 $METER_SPINE::before,
 $METER_SPINE::after {
@@ -3107,22 +3096,16 @@ local function geometry_css(line: Line, settings: Settings, card: number?): stri
 	end
 	-- the line's width, as its hover copy's, so the two lie glyph for glyph
 	local line_w = num(line.glyphs * GLYPH) .. "px"
-	-- Spine's rules (`template`) for each column width, the line placed across the column (8px into the meter)
+	-- Spine's rules (`template`), the line placed across the column (8px into the meter)
 	local function spine(template: string): string
-		local parts: { string } = {}
-		for _, width in SPINE_COLS do
-			local vis = visible_width(line, width.col)
-			table.insert(parts, fill(template, {
-				METER_SPINE = meter(width.region),
-				COL = width.col,
-				SPINE_VIS_WIDTH = vis,
-				SPINE_METER_SIDE = aligned(align, "8px", "calc(100% - 8px - " .. width.col .. ")", if stacked then line_w else "var(--ou-w)"),
-				RESERVE_SPINE = reserve(line, width.col, meter_pad),
-				LINE_WIDTH = line_w,
-				SPINE_UNDER = num(SPINE_UNDER) .. "px",
-			}))
-		end
-		return table.concat(parts, "\n")
+		return fill(template, {
+			METER_SPINE = meter(SPINE_REGION),
+			COL = SPINE_COL,
+			SPINE_VIS_WIDTH = visible_width(line, SPINE_COL),
+			SPINE_METER_SIDE = aligned(align, "8px", "8px", if stacked then line_w else "var(--ou-w)"),
+			RESERVE_SPINE = reserve(line, SPINE_COL, meter_pad),
+			SPINE_UNDER = num(SPINE_UNDER) .. "px",
+		})
 	end
 	local console_l = "calc(max(0px, (100% - 1040px) / 2) + var(--cn-gut) - 12px)"
 	local console_r = "max(0px, calc((100% - 1040px) / 2))"

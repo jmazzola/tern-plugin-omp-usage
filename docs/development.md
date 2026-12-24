@@ -34,7 +34,7 @@ omp's own fetch time, and a fetch that fails doesn't move it. Numbers more than 
 faded with their age (`as of 21m ago`); past 30 minutes they aren't drawn at all, and the line falls back to the
 focused session's own status (as it does for a pane over SSH or in WSL, whose omp writes no cache here). Pace is
 worked out at `observedAt` too, and reset times come from the windows' `resetsAt`, so neither drifts as the numbers
-age.
+age. A window omp says comes back bit by bit (its `resetLabel` is `regen` or `tick`) is written without one.
 
 `generatedAt` is a heartbeat, not a freshness stamp: every running session rewrites the file every 2 minutes even
 when nothing changed, so it says a session is alive. A file whose heartbeat is more than 30 minutes old (no session
@@ -93,7 +93,7 @@ GitHub Actions runs the same tests on Node 22 on Ubuntu and Windows for every pu
 (`.github/workflows/ci.yml`). The Luau half's tests (below) need the Luau CLI, and the smoke matrix Tern itself, so CI
 doesn't run them yet.
 
-Tested with Tern 1.0.2 and omp 19.8.10 on Windows. Alerts toast at the `warning` level, which Tern's SDK gained on
+Tested with Tern 1.0.3 and omp 19.8.12 on Windows. Alerts toast at the `warning` level, which Tern's SDK gained on
 2026-12-12, the day after 0.9.53 shipped, so it needs 0.9.54 or later; older builds were not tried with it. The omp
 Usage widget's card needs 0.9.61, which gave widget cards headings, tabs and meters. The quota
 details with Keeper data were checked against a redacted Keeper quota-cache replay on Linux (Tern 0.9.18, omp 18.18.9),

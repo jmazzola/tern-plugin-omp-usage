@@ -21,7 +21,8 @@ leads, on the line and in the card:
 A window at 25% left or less turns amber, and at 10% or less, red. When a share actually changes, the line prints
 again while a comet runs the bar to its new level: in the provider's color when quota went down, green when it came
 back. Set [Motion](display.md#motion) to Reduced and nothing moves. Once a window's reset time has passed, it reads
-`reset` (`5H reset`) until omp fetches its new numbers.
+`reset` (`5H reset`) until omp fetches its new numbers. A window that comes back bit by bit instead of all at once
+(Synthetic's week, Umans's rolling 5 hours) has no countdown and no [pace](#pace).
 
 Some plans let you go on for a while past a limit. Such a window reads `107% used` instead of `0% left`, in red, on
 the line, in the card, the quota details and the widget, as omp's `/usage` has it. Stencil's plan does this; for
