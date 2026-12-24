@@ -1,7 +1,7 @@
 schema = 1
 id = "omp-usage"
 name = "omp Usage"
-version = "1.2.2"
+version = "1.2.3"
 description = "Native, CLIProxyAPI and Keeper quotas with a compact hover summary and native quota details."
 icon = "gauge"
 window = "window.luau"

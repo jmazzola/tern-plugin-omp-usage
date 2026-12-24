@@ -35,8 +35,9 @@ M.CHOICES = {
 	{ id = "always", label = "Always", detail = "an account with credits or pay-per-use money shows that in place of its windows" },
 }
 
--- The coins (one path, filled even-odd over icons.luau's 24-unit square) and their color: a cyan no provider's preset
--- or warning takes, at 4.5:1 or more on the line's and the card's faces in both themes.
+-- The coins (one path, filled even-odd over icons.luau's 24-unit square) and their color: a cyan that no warning and
+-- no provider with credits takes (Stencil's is near it), at 4.5:1 or more on the line's and the card's faces in both
+-- themes.
 M.ICON = "credits"
 M.TINT = "light-dark(#0c6a85, #22d3ee)"
 

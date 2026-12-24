@@ -67,6 +67,7 @@ local PROVIDER_ORDER = {
 	"zai",
 	"zai-coding-plan",
 	"factory-droid",
+	"stencil",
 }
 local LABEL_IDS: { [string]: string } = {
 	Claude = "anthropic",
@@ -86,11 +87,13 @@ local LABEL_IDS: { [string]: string } = {
 	Cursor = "cursor",
 	Zai = "zai",
 	Factory = "factory-droid",
+	Stencil = "stencil",
 }
 -- A provider's colors: `a` for its label and the start of its bars, `b` (else `a`) for where they end, their
 -- tips and its comets. Each is a shade per theme, so it reads on light and dark alike. They follow each brand as
--- its own site, logo and style sheets show it (checked 2026-11-17), so brands that share a color look alike here
--- too: Gemini and Antigravity are both Google's #3186ff, and only how their bars end tells them apart.
+-- its own site, logo and style sheets show it (checked 2026-11-17, Stencil 2026-12-24), so brands that share a color
+-- look alike here too: Gemini and Antigravity are both Google's #3186ff, and only how their bars end tells them apart.
+-- A logo needs one: it's an image, which can't take the theme accent.
 export type Palette = { name: string, a: string, b: string? }
 local PRESETS: { [string]: Palette } = {
 	anthropic = { name = "Clay", a = "light-dark(#c6613f, #d97757)" },
@@ -111,6 +114,7 @@ local PRESETS: { [string]: Palette } = {
 	["zai-coding-plan"] = { name = "Ink to silver", a = "light-dark(#141618, #f4f6f8)", b = "light-dark(#8d8e99, #a0a5b3)" },
 	["factory-droid"] = { name = "Orange to ink", a = "light-dark(#d15010, #ef6f2e)", b = "light-dark(#020202, #eeeeee)" },
 	synthetic = { name = "Indigo to emerald", a = "light-dark(#625fff, #7d87ff)", b = "light-dark(#009767, #00bb7f)" },
+	stencil = { name = "Stencil cyan", a = "light-dark(#0a7cb5, #44cfff)" },
 }
 local ACCENT: Palette = { name = "Theme accent", a = "var(--accent)" }
 -- The alternatives the settings offer for any provider.

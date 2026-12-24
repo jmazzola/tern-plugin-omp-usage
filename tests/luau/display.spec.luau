@@ -1689,6 +1689,20 @@ describe("Display, provider logos", function()
 		ok(has(sheet_of({ anthropic = "named:accent" }), CLAY_DARK), "the theme accent: Claude's own clay")
 	end)
 
+	it("draws Stencil's in its own cyan, and keeps it there with the theme accent on its bars", function()
+		local doc = two_providers(NOW)
+		doc.providers.stencil = F.provider("stencil", "Stencil", {
+			F.win({ label = "5h", key = "5h", ms = 5 * F.H, r = 1, at = NOW + 5 * F.H, provider = "stencil" }),
+		}, NOW)
+		for name, colors in { preset = {}, accent = { stencil = "named:accent" } } do
+			local _, data, render = setup(with(ALL, { ["omp-usage.line-parts"] = { logo = true }, ["omp-usage.colors"] = colors }), doc)
+			local line, model, settings = drawn(data, render, nil)
+			ok(has(plain(line.text), "·    Stencil  5H"), name .. ": blank glyphs for it, then the name")
+			local sheet = render.sheet(model, settings, nil, "hint")
+			ok(has(sheet, "fill='%2344cfff'") and has(sheet, "fill='%230a7cb5'"), name .. ": in both themes")
+		end
+	end)
+
 	it("leads a stacked line's rows, faint where it repeats", function()
 		local _, data, render = setup(with(LOGO, { ["omp-usage.place"] = "stack" }))
 		local line, model, settings = drawn(data, render, nil)

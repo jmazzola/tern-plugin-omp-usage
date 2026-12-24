@@ -2,7 +2,7 @@
 
 Your omp usage limits, near your omp composer's context bar in [Tern](https://github.com/stencil-hq/tern):
 
-<img src="docs/images/line-overview.png" alt="The usage line above the omp composer with All providers and Provider logo on: Stencil's 5-hour window at 90% left and weekly window at 96% left, Claude's clay logo and name with its weekly window at 88% left with a saved reset and its Fable weekly window at 87% left, then OpenAI's blue logo for Codex at 100% left with two saved resets; above it the hover card, Usage, with a heading per provider led by its plan pill (Max, Ultra, Pro 200), each window's share, bar, reset time and saved resets, and the shortcuts for the details and settings" width="748">
+<img src="docs/images/line-overview.png" alt="The usage line above the omp composer with All providers and Provider logo on: Stencil's cyan logo and name with its 5-hour window at 90% left and weekly window at 96% left, Claude's clay logo and name with its weekly window at 88% left with a saved reset and its Fable weekly window at 87% left, then OpenAI's blue logo for Codex at 100% left with two saved resets; above it the hover card, Usage, with a heading per provider led by its plan pill (Max, Ultra, Pro 200), each window's share, bar, reset time and saved resets, and the shortcuts for the details and settings" width="748">
 
 ## Quick start
 
@@ -91,4 +91,5 @@ they are, and omp's Claude check identifies itself as Claude Code. With
 - [Troubleshooting](docs/troubleshooting.md)
 - [How it works](docs/development.md): the parts, the cache every pane reads, the tests
 
-Provider logos are LobeHub's [lobe-icons](https://github.com/lobehub/lobe-icons) (MIT).
+Provider logos are LobeHub's [lobe-icons](https://github.com/lobehub/lobe-icons) (MIT), Stencil's from
+[a pull request there](https://github.com/lobehub/lobe-icons/pull/506).

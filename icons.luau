@@ -4,7 +4,8 @@
 -- `statics`), an SVG in a data URL in the provider's own color, over two blank glyphs left for it. The card and the
 -- quota details keep the names.
 --
--- The logos are LobeHub's (lobe-icons, @lobehub/icons-static-svg 1.107.0), each one 24px square path set:
+-- The logos are LobeHub's (lobe-icons, @lobehub/icons-static-svg 1.107.0, and Stencil's from lobehub/lobe-icons#506,
+-- still open there on 2026-12-24), each one 24px square path set:
 --
 -- MIT License
 --
@@ -79,6 +80,9 @@ local PATHS: { [string]: { string } } = {
 	zai = {
 		"M12.105 2L9.927 4.953H.653L2.83 2h9.276zM23.254 19.048L21.078 22h-9.242l2.174-2.952h9.244zM24 2L9.264 22H0L14.736 2H24z",
 	},
+	stencil = {
+		"M9.887 5.283 4.453 8l3.853 1.927-4.123 2.061a.604.604 0 0 0 0 1.08l3.448 1.724-3.448 1.725a.604.604 0 0 0 0 1.08l5.704 2.852v-1.35l-4.084-2.042 3.178-1.59.906.453v-2.255l-.906.452-3.178-1.589 3.853-1.926.23.115Zm4.226 0v5.434l.23-.115 3.854 1.926-3.178 1.59-.906-.453v2.255l.906-.453 3.178 1.59-4.084 2.042v1.35l5.704-2.852a.604.604 0 0 0 0-1.08l-3.448-1.725 3.448-1.724a.604.604 0 0 0 0-1.08l-4.123-2.061L19.547 8Zm-2.717-2.708v20.821a.604.604 0 0 0 1.208 0V2.576a1.358 1.358 0 1 0-1.208 0",
+	},
 }
 
 -- The logo by provider id, and the label the extension gives that provider (data.luau's LABEL_IDS): a label that
@@ -102,6 +106,7 @@ local BY_PROVIDER: { [string]: { logo: string, label: string } } = {
 	cursor = { logo = "cursor", label = "Cursor" },
 	zai = { logo = "zai", label = "Zai" },
 	["zai-coding-plan"] = { logo = "zai", label = "Zai" },
+	stencil = { logo = "stencil", label = "Stencil" },
 }
 
 -- A provider's logo and what of its label stays beside it, from its id (an external source's names the provider

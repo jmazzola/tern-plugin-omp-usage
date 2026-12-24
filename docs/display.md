@@ -116,7 +116,8 @@ Switch any part of the line on or off: **Provider logo** (off by default), **Pro
   **Provider** off for the logo alone. A provider without a logo keeps its name, and an account or an external
   source keeps what follows it (the logo, then `alice` or `@dashboard`). Logos come from LobeHub's
   [lobe-icons](https://github.com/lobehub/lobe-icons) (MIT): Claude, OpenAI (also for Codex), Gemini, Antigravity,
-  Kimi, MiniMax, Qwen, Grok, Copilot, Cursor, Devin, Z.ai, Muse (Meta's) and OpenCode Go.
+  Kimi, MiniMax, Qwen, Grok, Copilot, Cursor, Devin, Z.ai, Muse (Meta's), OpenCode Go and Stencil, whose logo is from
+  [a pull request there](https://github.com/lobehub/lobe-icons/pull/506).
 
   <img src="images/line-logos.png" alt="The usage line twice with All providers: on top, Provider logo and Provider on, Claude's clay starburst logo before Claude and its weekly window at 88% left with a saved reset and its Fable weekly window at 87% left, then OpenAI's blue logo before Codex and its weekly window at 100% left with two saved resets; below, Provider off, the same line with the logos alone" width="748">
 
