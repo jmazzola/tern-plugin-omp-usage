@@ -1,7 +1,8 @@
 // What an account can go on spending once its plan's limits run out: prepaid credits, or pay-per-use money up to a
 // cap. A wallet is { left?, used?, cap?, unlimited?, currency?, general?, limit? }, with an amount only where the
 // provider reports one:
-// - a balance (Codex credits, Google AI credits) is `left` alone: nothing says what it started from, so it has no share
+// - a balance (Codex credits, Google AI credits, Devin's extra usage) is `left` alone: nothing says what it started
+//   from, so it has no share
 // - capped spend (Claude extra usage, xAI pay-as-you-go, Cursor on-demand, Kiro overage) has `used`, `cap` and `left`;
 //   uncapped spend only `used`
 // - `currency`: an ISO code for money; without one, the amounts are credits
@@ -58,6 +59,14 @@ function grantWallet(report) {
   return left > 0 ? { left, ...(grants.length === 1 ? { limit: grants[0].id } : {}) } : undefined;
 }
 
+// Bought ahead and carried over until it's spent: Devin's extra usage, or the add-on credits of its credit plans (omp's
+// `flex`).
+const PREPAID = new Set(["devin:extra-usage", "devin:credits:flex"]);
+function prepaidWallet(report) {
+  const { amount } = (report.limits ?? []).find((limit) => PREPAID.has(limit.id) && limit.amount?.remaining > 0) ?? {};
+  return balanceWallet(amount?.remaining, amount?.unit === "usd" ? "USD" : undefined);
+}
+
 function spendWallet(report, provider) {
   const per = SPEND[provider];
   for (const limit of per ? report.limits ?? [] : []) {
@@ -75,11 +84,12 @@ function spendWallet(report, provider) {
   return undefined;
 }
 
-// The wallet a report states: its source's own (a balance), else its extra credits', else its pay-per-use limit's. Old
-// numbers have none.
+// The wallet a report states: its source's own (a balance), else its extra credits', else what it has bought ahead, else
+// its pay-per-use limit's. Old numbers have none.
 export function walletOf(report) {
   if (!report || report.stale) return undefined;
-  return report.wallet ?? grantWallet(report) ?? spendWallet(report, report.metadata?.baseProvider ?? String(report.provider ?? "").toLowerCase());
+  return report.wallet ?? grantWallet(report) ?? prepaidWallet(report)
+    ?? spendWallet(report, report.metadata?.baseProvider ?? String(report.provider ?? "").toLowerCase());
 }
 
 // The ChatGPT account a Codex login token is for, from its claims; undefined when it can't be read.

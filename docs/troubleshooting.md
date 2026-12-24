@@ -38,6 +38,8 @@
 | A monthly window runs ahead of its pace early in the month, though you use it evenly | omp sessions started before 1.2.0 count every month as 30 days. Restart your omp sessions |
 | Kiro reads `0% left` while it still has credits to go on with | omp sessions started before 1.2.1 leave out its overage, and call its trial and add-on credits `BONUS-0` and `ADD-ON-0`. Restart your omp sessions. For the amount in the window's place, turn on [Credits](display.md#credits) |
 | Z.ai's `MO` ran out, but its models still work | It's the quota of Z.ai's web search and page reading, and reads `TOOLS MO` since 1.2.1. Restart your omp sessions |
+| Devin's week reads `MAX 7D` or `PRO 7D`, or a `MO` at 0% left sits beside its quotas | omp sessions started before 1.2.2 take the plan's name for a model's, and the credits a plan had before its quotas for a quota. Restart your omp sessions |
+| Copilot is missing from the card, or a provider that only has a balance (Venice, Charm Hyper) is | omp sessions started before 1.2.2 leave out an account with nothing to take a percentage of, such as an unlimited Copilot plan or one read with an API key. Restart your omp sessions |
 | Claude's line vanished right after a limit reset | Update to 0.11.1 or later and restart your omp sessions: the weekly window then shows full (`7D 100% left`) until your next request starts it |
 | Codex Spark's window is missing from All providers, or never alerts | omp sessions started before 0.12.7 list it only under models their own model list has. Restart your omp sessions |
 | The line counts more saved resets than the card lists | omp sessions started before 0.12.7 kept counting expired resets from a source that doesn't say which window they clear. Restart your omp sessions |

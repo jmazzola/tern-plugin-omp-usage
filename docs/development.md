@@ -36,8 +36,10 @@ focused session's own status (as it does for a pane over SSH or in WSL, whose om
 worked out at `observedAt` too, and reset times come from the windows' `resetsAt`, so neither drifts as the numbers
 age. A window omp says comes back bit by bit (its `resetLabel` is `regen` or `tick`) is written without one. Credits
 that go for good at their `resetsAt` (`resetLabel` `expires`: Kiro's trial and add-on ones) have `expires` set, and are
-left out once they're spent. How long a window lasts (`windowMs`) is what the report says, except for months: omp gives
-most of them no length, or a round 30 days, so those last the days of the month up to their reset.
+left out once they're spent. What none of omp's requests use up (Copilot's completions) is in the details only, and what
+no longer pays for any (the credits of a Devin plan that has quotas now) is left out. How long a window lasts
+(`windowMs`) is what the report says, except for months: omp gives most of them no length, or a round 30 days, so those
+last the days of the month up to their reset.
 
 `generatedAt` is a heartbeat, not a freshness stamp: every running session rewrites the file every 2 minutes even
 when nothing changed, so it says a session is alive. A file whose heartbeat is more than 30 minutes old (no session

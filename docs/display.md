@@ -168,6 +168,7 @@ What counts:
 | Grok | Pay-as-you-go, up to its cap | yes | yes |
 | Cursor | On-demand usage, up to its limit; on the X Subscription, the prepaid credit | yes | |
 | Kiro | Trial and add-on credits while there are any, then overage, up to its cap | yes | |
+| Devin | The extra usage balance, or on older Enterprise plans the add-on credits | yes | |
 | Gemini, Antigravity | Google AI credits | no: omp doesn't report them | yes |
 | A quota plugin's provider | The first amount in money or credits that the plugin calls a balance, or says is left or available | | yes |
 | Kimi | Nothing: the usage it reports has no credits or money that omp Usage knows of | | |

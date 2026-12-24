@@ -50,7 +50,7 @@ import { fileURLToPath } from "node:url";
 import { loadUsageSources } from "./usage-sources/index.js";
 import { finite, mapConcurrent } from "./usage-sources/common.js";
 import { fetchCodexWallet, isGrant, walletOf } from "./usage-sources/credits.js";
-import { cleanText, limitDetails, planRow, reportNotes, summaryRows } from "./usage-sources/details.js";
+import { cleanText, limitDetails, planRow, remainingFraction, reportNotes, summaryRows } from "./usage-sources/details.js";
 
 const STATUS_KEY = "usage-remaining";
 const INTERVAL_MS = 60_000;
@@ -245,6 +245,12 @@ function monthDays(at) {
   return day > before || day === lastDay(date.getUTCMonth()) ? day : before;
 }
 
+// Whether a limit draws a window: it has one, and a share left of it. A balance, a count without a cap (Copilot with an
+// API key) and an unlimited allowance are amounts for the details alone.
+function drawsWindow(limit) {
+  return windowOf(limit) !== undefined && remainingFraction(limit.amount ?? {}) !== undefined;
+}
+
 // How long limit `limit`'s window `w` (see windowOf) lasts, which its pace is
 // measured by. A month's length is the one reported, except the round 30 days
 // that omp and Keeper give a month they don't know the length of: that and one
@@ -287,6 +293,53 @@ function withoutSpentGrants(report) {
   if (!report || typeof report !== "object" || !Array.isArray(report.limits)) return report;
   const limits = report.limits.filter((limit) => !(isGrant(limit) && limit.amount?.remaining <= 0));
   return limits.length === report.limits.length ? report : { ...report, limits };
+}
+
+// A limit as an amount alone: rows in the quota details, never a window that runs out. `resetsAt`: when it starts over,
+// if it does, which those rows say.
+function asAmount(limit, resetsAt) {
+  return { ...limit, scope: { ...limit.scope, windowId: undefined }, window: { resetsAt } };
+}
+
+// Devin counts a plan by quotas or, on Enterprise's older contracts, by credits. Credits beside quotas are left from
+// before the plan had those: they pay for nothing, and would read as a month that ran out. On a credit plan, the ones
+// bought on top (omp's `flex`) carry over from month to month. What pays once a quota has run out, only the report's
+// metadata says (negative: owed).
+function devinLimits({ limits, metadata }) {
+  const isKind = (limit, kind) => String(limit?.id).startsWith(`devin:${kind}:`);
+  const quotas = limits.some((limit) => isKind(limit, "quota"));
+  const out = [];
+  for (const limit of limits) {
+    if (!isKind(limit, "credits")) out.push(limit);
+    else if (!quotas) {
+      const credits = { ...limit, amount: { ...limit.amount, unit: "credits" } };
+      out.push(limit.id === "devin:credits:flex" ? asAmount(credits) : credits);
+    }
+  }
+  const extra = finite(metadata?.overageBalanceUsd);
+  if (extra) out.push({ id: "devin:extra-usage", label: "Extra usage", amount: { remaining: extra, unit: "usd" } });
+  return out;
+}
+
+// Copilot's 0 of 0 is something the plan doesn't have (Free's premium requests). Completions are what an editor suggests
+// as you type, which no request of omp's counts as. Chats, Free's quota, read as the plan's month, or beside premium
+// requests as a meter of their own.
+function copilotLimits({ limits }) {
+  const had = limits.filter((limit) => !(limit?.amount?.limit === 0 && !limit.amount.used));
+  const premium = had.some((limit) => limit?.id === "copilot:premium");
+  return had.map((limit) => {
+    if (limit?.id === "copilot:completions") return asAmount(limit, limit.window?.resetsAt);
+    return limit?.id === "copilot:chat" && premium ? { ...limit, displayLabel: "chat" } : limit;
+  });
+}
+
+// The limits that hold omp's requests back, for the two providers whose reports have others too. Both name the plan as
+// each limit's tier, which made Devin's Max and Pro plans pass for a meter of the models called that (`Max 7d`).
+const PLAN_LIMITS = { devin: devinLimits, "github-copilot": copilotLimits };
+function withPlanLimits(report) {
+  const limitsOf = PLAN_LIMITS[report?.provider];
+  if (!limitsOf || !Array.isArray(report.limits)) return report;
+  return { ...report, limits: limitsOf(report).map((limit) => ({ ...limit, scope: { ...limit?.scope, tier: undefined } })) };
 }
 
 // Claude's windows that aren't running: omp leaves a window out of a report when Claude's usage API says null
@@ -473,11 +526,13 @@ const CURSOR_MODELS = /grok|composer|^default$/;
 const CURSOR_OTHER = "cursor:usd:individual-api";
 
 // Other meters that only their limit's id tells from the plan's own windows, by the name that labels theirs: Claude's
-// Fable week, and what's paid for once a plan ran out, which Cursor and Kiro count in the same month as the plan.
+// Fable week, what's paid for once a plan ran out, which Cursor and Kiro count in the same month as the plan, and the
+// second kind of credits Devin's older plans have a month.
 const METERS = new Map([
   ["anthropic:7d:fable", "fable"],
   ["cursor:usd:individual-ondemand", "on-demand"],
   ["kiro:overage", "overage"],
+  ["devin:credits:flow", "flow"],
 ]);
 
 // How a limit counts, as { kind, name, modelId, tier, except? } (`name`: what
@@ -674,14 +729,8 @@ function windowParts(report, applies, bares, account, bare, now) {
     const scoped = shownScope ? `${shownScope} ${w.label}` : w.label;
     const label = account ? `${account} ${scoped}` : scoped;
     const amount = limit.amount ?? {};
-    const remainingFrac =
-      typeof amount.remainingFraction === "number"
-        ? amount.remainingFraction
-        : typeof amount.usedFraction === "number"
-          ? 1 - amount.usedFraction
-          : undefined;
-    if (!Number.isFinite(remainingFrac)) continue;
-    const remaining = Math.min(1, Math.max(0, remainingFrac));
+    const remaining = remainingFraction(amount);
+    if (remaining === undefined) continue;
     if (held && remaining >= held.window.remaining) continue;
     // Past its limit: omp keeps counting where the provider does (Stencil's plan goes on a while after 100%).
     const past = Number.isFinite(amount.usedFraction) && amount.usedFraction > 1;
@@ -865,11 +914,12 @@ function drawn(view, provider, bare) {
   const parts = accounts.map((a) => windowParts(a.report, a.applies, a.bares, a.account, bare, view.now));
   const pieces = parts.map((p) => p.map(({ text }) => text).join(" · ")).filter(Boolean);
   const label = view.labels.get(provider) ?? shortProvider(provider);
-  // A provider that drew nothing still shows when a source names it or omp reported it with no windows at all
-  // (see NO_WINDOWS): its heading and its rows in the card, rather than no trace of it.
+  // A provider that drew nothing still shows when a source names it or one of its accounts has no window to draw
+  // (none at all, see NO_WINDOWS, or amounts alone, see drawsWindow): its heading and its rows in the card, rather
+  // than no trace of it.
   const line = pieces.length
     ? `${label} ${pieces.join(" · ")}`
-    : accounts.some((a) => a.report.metadata?.sourceId || a.report.limits.length === 0) ? `${label} quota details` : "";
+    : accounts.some((a) => a.report.metadata?.sourceId || !a.report.limits.some(drawsWindow)) ? `${label} quota details` : "";
   return { line, windows: parts.flat().map(({ window }) => window), observedAt: line ? observedFor(accounts) : undefined };
 }
 
@@ -966,17 +1016,20 @@ function detailsFor(view, provider, bare) {
       const scope = scopeOf(limit, bares).name.replace(/\s+/g, "-");
       const scoped = w ? (scope ? `${scope[0].toUpperCase()}${scope.slice(1)} ${w.label}` : w.label) : undefined;
       const window = scoped ? (account ? `${account} ${scoped}` : scoped) : undefined;
-      const metered = !report.stale && w && (typeof limit.amount?.remainingFraction === "number" || typeof limit.amount?.usedFraction === "number");
+      const metered = !report.stale && drawsWindow(limit);
+      // what names a quantity that draws none: its window, or omp's words for it when the window's id says no length
+      // (Venice's `epoch` is its `DIEM balance`)
+      const named = w && Number.isFinite(w.ms) ? scoped : cleanText(limit.displayLabel || limit.label || scoped || limit.id);
       // a window whose reset has passed starts over: estimates from its old numbers would promise what's gone
       const rolled = Number.isFinite(limit.window?.resetsAt) && limit.window.resetsAt <= view.now;
       for (const detail of limitDetails(limit, { estimates: !report.stale && !rolled, includeShare: !metered })) {
         // A quantity with no drawable window keeps its scope as plain text.
         if (metered) add(detail, account, window);
-        else add({ text: `${scoped || cleanText(limit.displayLabel || limit.label || limit.id)}: ${detail.text}` }, account);
+        else add({ text: `${named}: ${detail.text}` }, account);
       }
       if (!metered && Number.isFinite(limit.window?.resetsAt)) {
         const reset = new Date(limit.window.resetsAt);
-        if (Number.isFinite(reset.getTime())) add({ text: `${scoped || cleanText(limit.displayLabel || limit.label || limit.id)} resets ${reset.toISOString().slice(0, 16).replace("T", " ")} UTC` }, account);
+        if (Number.isFinite(reset.getTime())) add({ text: `${named} resets ${reset.toISOString().slice(0, 16).replace("T", " ")} UTC` }, account);
       }
     }
   }
@@ -1502,7 +1555,7 @@ function startNative(state, ctx) {
       if (data && Array.isArray(data.reports) && startedAt > n.fetchedAt) {
         const end = state.deps.now();
         // (an unread account's empty report stays empty: withIdleWindows is for a report omp sent)
-        const reports = [...data.reports.map((r) => withIdleWindows(withoutSpentGrants(withoutPartialResets(withoutTimelessWindows(r))))), ...unreadReports(data)];
+        const reports = [...data.reports.map((r) => withIdleWindows(withPlanLimits(withoutSpentGrants(withoutPartialResets(withoutTimelessWindows(r)))))), ...unreadReports(data)];
         for (const report of reports) {
           if (!report || typeof report !== "object") continue;
           const at = finite(report.fetchedAt);

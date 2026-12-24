@@ -43,6 +43,8 @@ export function limitDetails(limit, { estimates = true, includeShare = false } =
   const format = (value) => currency ? money(value, currency) : reportedUnit === "percent" ? `${quantity(value)}%` : `${quantity(value)} ${unit}`;
   const share = remainingFraction(amount);
   if (includeShare && share !== undefined) rows.push({ text: `Remaining: ${quantity(share * 100)}%` });
+  // omp gives an allowance without an end no amounts, only this note
+  if (limit.notes?.includes("Unlimited")) rows.push({ text: "Unlimited" });
   if (typeof limit.allowed === "boolean") rows.push({ text: `Requests allowed: ${limit.allowed ? "yes" : "no"}` });
   if (typeof limit.limitReached === "boolean") rows.push({ text: `Limit reached: ${limit.limitReached ? "yes" : "no"}` });
   for (const [key, label] of [["remaining", "Remaining"], ["used", "Used"], ["limit", "Limit"]]) {

@@ -35,6 +35,13 @@ they leave the line once they're spent.
 Z.ai's older plans count web search and page reading apart from the models. That's `TOOLS MO`: when it runs out, the
 models still work.
 
+Copilot's `MO` is its premium requests or AI credits, or on Copilot Free, its chats. A plan that limits chats as well as
+premium requests shows them as `CHAT MO`. GitHub also counts the completions an editor suggests as you type. omp never
+uses those, so they're only in the [quota details](quota-details.md).
+
+Devin's windows are its daily and weekly quotas. Once one runs out, Devin goes on with your extra usage balance if you
+have one: [Credits](display.md#credits) shows it. Older Enterprise plans count credits by the month instead (`MO`).
+
 A window at 25% left or less turns amber, and at 10% or less, red. When a share actually changes, the line prints
 again while a comet runs the bar to its new level: in the provider's color when quota went down, green when it came
 back. Set [Motion](display.md#motion) to Reduced and nothing moves. Once a window's reset time has passed, it reads
@@ -46,11 +53,14 @@ the line, in the card, the quota details and the widget, as omp's `/usage` has i
 Claude, Codex and most others omp stops counting at 100%.
 
 A window nothing has started yet is full: Claude's weekly window right after you use a limit reset reads
-`7D 100% left`, with no countdown until your next request starts it. A provider omp reports without any windows
-still shows up, as `Gemini details` on the line and "No usage windows reported right now" in the card. So does an
-account omp can't read usage for, or turned off, with why in the card and the quota details, in the warning color:
-"Usage unavailable: the provider refused omp's sign-in (403). Log in again with /login", or "Turned off in omp:
-…". Another account of the same provider keeps its windows beside it.
+`7D 100% left`, with no countdown until your next request starts it.
+
+A provider omp reports without any windows still shows up, as `Gemini details` on the line and "No usage windows
+reported right now" in the card. One with nothing to take a percentage of, such as a Venice balance or an unlimited
+Copilot plan, reads `Venice details`, and its card says what it has. An account omp can't read usage for, or turned off,
+shows up too, with why in the card and the quota details, in the warning color: "Usage unavailable: the provider refused
+omp's sign-in (403). Log in again with /login", or "Turned off in omp: …". Another account of the same provider keeps its
+windows beside it.
 
 The other omp panes in the tab show the line too, over their composers (Tern folds a composer to one row while you
 aren't typing in it), so a glance at any of them says the same. That holds while they'd all show the same line: Tern

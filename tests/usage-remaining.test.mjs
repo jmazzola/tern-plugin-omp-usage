@@ -321,6 +321,73 @@ test("Z.ai's web search quota doesn't pass for its models', and of two meters in
   assert.deepEqual(await shown(tight, loose), ["5h 18%"]);
 });
 
+// Devin's reports as omp 19.8.14 makes them (its usage/devin.ts): the plan's name is every limit's tier, and the money
+// that pays once a quota has run out is in the metadata alone.
+test("Devin's plans show what they count, and Credits says what pays next", async (t) => {
+  const day = 86400000;
+  const quota = (id, left) => {
+    const window = id === "daily" ? { id: "1d", durationMs: day, resetsAt: Date.now() + day / 2 } : { id: "7d", durationMs: 7 * day, resetsAt: Date.now() + 3 * day };
+    return { id: `devin:quota:${id}`, window, amount: { used: 100 - left, limit: 100, remaining: left, usedFraction: 1 - left / 100, remainingFraction: left / 100, unit: "percent" } };
+  };
+  const month = { id: "monthly", label: "Plan Period", durationMs: 31 * day, resetsAt: Date.now() + 12 * day };
+  const credits = (id, cap, used, left) => ({
+    id: `devin:credits:${id}`, label: `${id[0].toUpperCase()}${id.slice(1)} Credits`, window: month,
+    amount: { used, limit: cap, remaining: left, usedFraction: used / cap, remainingFraction: Math.max(0, 1 - used / cap), unit: "unknown" },
+  });
+  // Each account's plan, extra usage in dollars, limits, windows, what Credits says it can go on with, and a row of its
+  // details.
+  const accounts = [
+    // called what some of Devin's models are: not a meter of theirs
+    ["Max", 1829.59, [quota("weekly", 100)], ["7d 100%"], { left: 1829.59, currency: "USD" }, "Extra usage: Remaining: USD 1,829.59"],
+    // credits of the days before the plan's quotas: not a month that ran out
+    ["Pro", 150, [credits("prompt", 500, 500, 0), quota("daily", 40), quota("weekly", 0)], ["1d 40%", "7d 0%"], { left: 150, currency: "USD" }, "Extra usage: Remaining: USD 150.00"],
+    ["Pro", -5, [quota("weekly", 82)], ["7d 82%"], undefined, "Extra usage: Overdrawn: USD 5.00"],
+    ["Pro", undefined, [quota("weekly", 82)], ["7d 82%"], undefined, "Plan: Pro"],
+    // both quotas hidden by the plan
+    ["Max", 40, [], [], { left: 40, currency: "USD" }, "Extra usage: Remaining: USD 40.00"],
+    // a plan on credits: those bought on top carry over, so they aren't a second month
+    ["Enterprise", undefined, [credits("prompt", 500, 500, 0), credits("flex", 200, 50, 150)], ["mo 0%"], { left: 150 }, "Flex Credits: Remaining: 150 credits"],
+    ["Enterprise", undefined, [credits("prompt", 500, 125, 375), credits("flow", 1000, 900, 100)], ["mo 75%", "Flow mo 10%"], undefined, "Remaining: 375 credits"],
+  ];
+  const models = ["swe-2-max", "gemini-3-pro", "claude-opus-5-5"].map((id) => ({ provider: "devin", id, name: id }));
+  for (const [plan, extra, limits, windows, wallet, row] of accounts) {
+    const metadata = { source: "seat-management", email: "solo@example.com", planType: plan, ...(extra ? { overageBalanceUsd: extra } : {}) };
+    const scoped = limits.map((limit) => ({ ...limit, scope: { provider: "devin", tier: plan, windowId: limit.window.id } }));
+    const cache = await nativeCache(t, { reports: [{ provider: "devin", metadata, limits: scoped }] }, models);
+    const devin = cache.providers.devin;
+    const name = `${plan}, ${extra} left, ${limits.map((limit) => limit.id)}`;
+    assert.deepEqual(devin.windows.map((w) => `${w.label} ${Math.round(w.remaining * 100)}%`), windows, name);
+    for (const { id } of models) assert.deepEqual(cache.models[id].windows, devin.windows, `${name}: ${id}`);
+    const { observedAt, ...said } = devin.wallets?.[0] ?? {};
+    assert.deepEqual(said, wallet ?? {}, name);
+    assert.ok(devin.details.some((d) => d.text === row), `${name}: ${devin.details.map((d) => d.text)}`);
+  }
+});
+
+// Copilot's reports as omp 19.8.14 makes them (its usage/github-copilot.ts), of an account GitHub's own endpoint
+// answers for.
+test("Copilot's chats, premium requests and completions don't pass for one another", async (t) => {
+  const count = (id, cap, used) => ({
+    id: `copilot:${id}`, label: { premium: "Premium Requests", chat: "Chat Requests", completions: "Completions" }[id],
+    scope: { provider: "github-copilot", tier: "free", windowId: "monthly" }, window: { id: "monthly", resetsAt: Date.now() + 12 * 86400000 },
+    amount: { used, limit: cap, remaining: cap - used, ...(cap ? { usedFraction: used / cap, remainingFraction: 1 - used / cap } : {}), unit: "requests" },
+  });
+  const shown = async (...limits) => {
+    const cache = await nativeCache(t, { reports: [{ provider: "github-copilot", metadata: { plan: "free" }, limits }] }, [{ provider: "github-copilot", id: "gpt-5-mini", name: "GPT-5 mini" }]);
+    const { windows, details } = cache.providers["github-copilot"];
+    return { windows: windows.map((w) => `${w.label} ${Math.round(w.remaining * 100)}%`), left: details.filter((d) => /Remaining: .* requests$/.test(d.text)).map((d) => `${d.window ?? "-"} ${d.text}`) };
+  };
+  const typed = "- Completions: Remaining: 0 requests";
+  // Free: chats are its month. It has no premium requests, and an editor's completions stop nothing in omp.
+  assert.deepEqual(await shown(count("premium", 0, 0), count("chat", 50, 38), count("completions", 2000, 2000)), {
+    windows: ["mo 24%"], left: ["mo Remaining: 12 requests", typed],
+  });
+  // with premium requests, chats that ran out don't hide behind them
+  assert.deepEqual(await shown(count("premium", 50, 15), count("chat", 50, 50), count("completions", 2000, 2000)), {
+    windows: ["mo 70%", "Chat mo 0%"], left: ["mo Remaining: 35 requests", "Chat mo Remaining: 0 requests", typed],
+  });
+});
+
 test("a month's window lasts the days that month has, unless its report says how long", async (t) => {
   const day = 86400000;
   const at = (date) => Date.parse(`${date}T08:00:31Z`);
@@ -486,6 +553,32 @@ test("omp's balances with no window read by their names, in dollars and kWh, ove
     "API credits: Used: USD 6.50",
     "API credits: Limit: USD 5.00",
   ]);
+});
+
+test("an account omp reports only amounts for stays, saying them", async (t) => {
+  const month = { id: "monthly", resetsAt: Date.UTC(2099, 0, 1) };
+  const usage = { reports: [
+    // no end to it
+    { provider: "github-copilot", metadata: { plan: "enterprise" }, limits: [
+      { id: "copilot:premium", label: "Premium Requests", scope: { provider: "github-copilot", tier: "enterprise", windowId: "monthly" }, window: month, amount: { unit: "requests" }, notes: ["Unlimited"] },
+    ] },
+    // no cap on it
+    { provider: "litellm", metadata: {}, limits: [
+      { id: "litellm:key:budget", label: "Key budget", scope: { provider: "litellm", shared: true }, amount: { used: 3.21, unit: "usd" } },
+    ] },
+    // no start to it, under a window id that says nothing
+    { provider: "venice", metadata: {}, limits: [
+      { id: "venice:diem-credits:epoch", label: "DIEM balance", scope: { provider: "venice", windowId: "epoch" }, window: { id: "epoch" }, amount: { remaining: 3.5, unit: "credits" } },
+    ] },
+  ] };
+  const cache = await nativeCache(t, usage, [{ provider: "venice", id: "llama-5", name: "Llama 5" }]);
+  const said = Object.entries(cache.providers).map(([id, p]) => [id, p.line, p.windows.length, p.details.filter((d) => d.kind !== "plan").map((d) => d.text)]);
+  assert.deepEqual(said, [
+    ["github-copilot", "Copilot quota details", 0, ["mo: Unlimited", "mo resets 2099-01-01 00:00 UTC"]],
+    ["litellm", "Litellm quota details", 0, ["Key budget: Used: USD 3.21"]],
+    ["venice", "Venice quota details", 0, ["DIEM balance: Remaining: 3.5 credits"]],
+  ]);
+  assert.equal(cache.models["Llama 5"].line, "Venice quota details");
 });
 
 test("the cache names each model's chip by its id, for a chip that shows the id", async (t) => {
