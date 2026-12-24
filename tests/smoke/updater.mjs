@@ -551,6 +551,11 @@ async function finishStaged(root, up, fake) {
 const root = join(outDir, "work");
 mkdirSync(root, { recursive: true });
 const up = buildUpstream(root);
+const unknown = [...(only ?? [])].filter((name) => !["clone", "install", "resume", "staged"].includes(name));
+if (unknown.length) {
+  console.error(`No check named ${unknown.join(", ")}. The names: clone, install, resume, staged`);
+  process.exit(2);
+}
 const wanted = (name) => !only || only.has(name);
 if (wanted("clone")) {
   try {
@@ -584,3 +589,4 @@ if (fake) {
 }
 writeFileSync(join(outDir, "updater.json"), JSON.stringify(results, null, 1));
 writeFileSync(join(outDir, "updater.md"), results.map((r) => `### ${r.result} ${r.name}\n\n\`\`\`\n${r.seen}\n\`\`\`\n`).join("\n"));
+process.exitCode = results.every((r) => r.result === "PASS") ? 0 : 1;

@@ -75,7 +75,8 @@ scenarios.freshness = async () => {
   const fresh = await show(F.doc(now, { observed: now - 60_000 }), (v) => v.line.includes("62% left") && !v.dim);
   const shots = [await snap("fresh", true)];
   const t = Date.now();
-  const dim = await show(F.doc(t, { observed: t - 11 * F.M }), (v) => v.line.includes("62% left") && v.dim && v.card?.includes("as of 11m ago"));
+  // the start of the minute that reads `11m`, so it still does when `show` gives up
+  const dim = await show(F.doc(t, { observed: t - 10 * F.M - 35_000 }), (v) => v.line.includes("62% left") && v.dim && v.card?.includes("as of 11m ago"));
   shots.push(await snap("dim-11m", true));
   const t2 = Date.now();
   const fallback = await show(F.doc(t2, { observed: t2 - 31 * F.M }), (v) => v.line.includes("33% left"));
@@ -923,12 +924,19 @@ scenarios.credits = async () => {
   profile.writeCache(cache({ codex: { r7: 0.58 } }));
   a.ctl("plugins", "run", "plugin.omp-usage.panel");
   a.ctl("size", 1400, 2000);
+  const click = (node) => a.ctl("click", Math.round(node.rect[0] + node.rect[2] / 2), Math.round(node.rect[1] + node.rect[3] / 2));
+  const lineTab = () => a.tree(".tn-pane:not(.agent) .oup-tab").find((n) => n.text === "Line") ?? null;
   const section = () => a.tree(".tn-pane:not(.agent) .oup-sec").find((n) => (n.text ?? "").startsWith("Display")) ?? null;
+  await waitFor(lineTab, 15_000, 300);
+  // the panel slides in: its tabs settle where they stay
+  await sleep(1500);
+  // it opens on the tab it was last on, which an earlier scenario may have left on Widget
+  if (lineTab()) click(lineTab());
   await waitFor(section, 15_000, 300);
   await sleep(1500);
   const box = section()?.rect;
   const pill = box && a.tree(".tn-pane:not(.agent) .oup-pill").find((n) => n.text === "Always" && n.rect[1] >= box[1] && n.rect[1] < box[1] + box[3]);
-  if (pill) a.ctl("click", Math.round(pill.rect[0] + pill.rect[2] / 2), Math.round(pill.rect[1] + pill.rect[3] / 2));
+  if (pill) click(pill);
   note(pill && (await waitFor(() => profile.readKv()["omp-usage.credits"] === "always", 10_000, 250)), "Always, picked in the panel's Display section");
   await sleep(1500);
   const panel = a.shot("credits-panel");
@@ -971,6 +979,11 @@ const order = [
   "alerts_two_windows",
   "remote",
 ];
+const unknown = [...(only ?? [])].filter((name) => !order.includes(name));
+if (unknown.length) {
+  console.error(`No check named ${unknown.join(", ")}. The names: ${order.join(", ")}`);
+  process.exit(2);
+}
 
 try {
   await a.start();
@@ -992,3 +1005,4 @@ try {
   writeFileSync(join(outDir, "results.md"), md);
   await a.quit();
 }
+process.exitCode = results.every((r) => r.result === "PASS" || r.result === "INFO") ? 0 : 1;

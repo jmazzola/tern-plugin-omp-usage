@@ -84,11 +84,12 @@ export function claude(now, o = {}) {
   ];
 }
 
-// Codex's two windows.
+// Codex's two windows. Its week resets in 5 days and half an hour, which reads `5d` for as long as a slow run takes
+// to draw it.
 export function codex(now, o = {}) {
   return [
     win({ label: "5h", key: "5h", ms: 5 * H, r: o.r5 ?? 0.91, at: now + 3 * H, provider: "openai-codex" }),
-    win({ label: "7d", key: "7d", ms: 7 * D, r: o.r7 ?? 0.58, at: now + 5 * D, provider: "openai-codex", saved: o.saved }),
+    win({ label: "7d", key: "7d", ms: 7 * D, r: o.r7 ?? 0.58, at: now + 5 * D + 30 * M, provider: "openai-codex", saved: o.saved }),
   ];
 }
 
