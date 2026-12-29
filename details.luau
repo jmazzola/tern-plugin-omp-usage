@@ -43,6 +43,10 @@ export type Row = {
 	sum: number?,
 	-- a window's forecast on its meter, as shares of it (0–1)
 	going: Going?,
+	-- with Time on bars: where its meter marks its time (0–1: how much of it is left, or with shares used
+	-- gone), and on the row with its reset, the same in words at the row's right end (`day 3 of 7`)
+	mark: number?,
+	day: string?,
 }
 
 type Amounts = { tokens: string?, cost: string? }
@@ -234,6 +238,17 @@ local CSS = [==[
 	background-image: linear-gradient(90deg, rgb(from var(--oud-a) r g b / 40%), rgb(from var(--oud-b) r g b));
 	box-shadow: 4px 0 12px -3px rgb(from var(--oud-b) r g b / 75%);
 }
+/* where the window's time stands (Time on bars): a line across the meter */
+[data-role='omp-usage.details'] .oud-mark {
+	position: absolute;
+	top: -4px;
+	width: 2px;
+	height: 14px;
+	margin-left: -1px;
+	border-radius: 1px;
+	background-color: var(--t1);
+	box-shadow: 0 0 0 1px rgb(from var(--bg-4, var(--well)) r g b);
+}
 [data-role='omp-usage.details'] .oud-notes {
 	display: flex;
 	flex-direction: column;
@@ -245,6 +260,12 @@ local CSS = [==[
 	font-variant-numeric: tabular-nums;
 	color: var(--t3);
 	overflow-wrap: anywhere;
+}
+[data-role='omp-usage.details'] .oud-spread {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	column-gap: 12px;
 }
 /* a saved reset, in its provider's color as on the line */
 [data-role='omp-usage.details'] .oud-lit {
@@ -360,7 +381,11 @@ local function note(row: Row, lit: string?): Node
 	elseif lit and row.color == lit then
 		class ..= " oud-lit"
 	end
-	return ui.el("div", { class = class, text = string.gsub(row.text, "^%s+", "") })
+	local text = string.gsub(row.text, "^%s+", "")
+	if row.day then
+		return ui.el("div", { class = class .. " oud-spread" }, { ui.el("span", { text = text }), ui.el("span", { text = row.day }) })
+	end
+	return ui.el("div", { class = class, text = text })
 end
 
 local function metric(label: string, values: Amounts): Node?
@@ -545,6 +570,10 @@ local function view(rows: { Row }, logos: { [number]: boolean }?): (Node, string
 							SELECTOR, id, row.a or "var(--accent)", tip, kept, pale, kept, pale, tip
 						))
 					end
+				end
+				if row.mark then
+					table.insert(rules, string.format("%s [data-window='%s'] .oud-mark { left: %.2f%%; }", SELECTOR, id, (row.mark :: number) * 100))
+					table.insert(meter, ui.el("div", { class = "oud-mark" }))
 				end
 				table.insert(content, ui.el("div", { class = "oud-track", attrs = { role = "meter", ["aria-label"] = row.text .. (if unit == "used" then " used" else " remaining"), ["aria-valuenow"] = if past then "100" else tostring((row.share :: number) * 100), ["aria-valuemin"] = "0", ["aria-valuemax"] = "100" } }, meter))
 			end

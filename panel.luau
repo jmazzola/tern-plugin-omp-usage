@@ -295,6 +295,7 @@ $P .oup-stage {
 }
 $P .oup-card {
 	display: flex;
+	max-width: 100%;
 }
 /* the composer's line box, font and colors at rest (see LINE_CSS), its bars' lit tips over it as there (see
    TIPS_CSS; `build.preview` sets them) */
@@ -318,6 +319,7 @@ $P .oup-line {
 	--ou-dim: var(--t4);
 	--ou-soft: var(--t3);
 	--ou-track: color-mix(in srgb, var(--t1) 13%, transparent);
+	--ou-mark: var(--t1);
 }
 /* what sits behind the line at rest (Line background): the composer's hover target, here a box of its own under
    the line, 6px wider at each end as there, from the stage's padding box (`build.preview` sizes it and fills it
@@ -1603,7 +1605,7 @@ function build.preview_controls(settings: Settings): { Node }
 	for _, choice in PACES do
 		local on = choice.id == settings.pace
 		if on then
-			pace_note = choice.label .. ": " .. choice.detail .. "." .. (if choice.id == "off" then "" else " In the card, the quota details and, with Pace on bars, on the bars.")
+			pace_note = choice.label .. ": " .. choice.detail .. "." .. (if choice.id == "off" then "" else " Above 1× it runs out before its reset. The card and the quota details say it.")
 		end
 		table.insert(pace_pills, ui.el("button", {
 			class = "oup-pill",
@@ -1617,30 +1619,26 @@ function build.preview_controls(settings: Settings): { Node }
 		ui.el("div", { class = "oup-pills", attrs = { role = "group", ["aria-label"] = "Which windows say their pace" } }, pace_pills),
 		ui.el("span", { class = "oup-note", text = pace_note }),
 	})
-	-- whether the bars and meters of those windows draw their forecast too (data.luau's KV_PACE_BARS)
-	local bars_pills: { Node } = {}
-	for _, choice in { { id = "on", label = "On" }, { id = "off", label = "Off" } } do
-		local on = (choice.id == "on") == settings.pace_bars
-		table.insert(bars_pills, ui.el("button", {
-			class = "oup-pill",
-			text = choice.label,
-			actions = { click = "pace-bars=" .. choice.id },
-			attrs = { ["data-on"] = if on then true else nil, ["aria-pressed"] = if on then "true" else "false" },
-		}))
+	-- what bars and meters draw besides the share, each switched on its own: a window's forecast (data.luau's
+	-- KV_PACE_BARS), and its time (KV_TIME_BARS)
+	local function on_bars(label: string, aria: string, act: string, on: boolean, note: string): Node
+		local pills = build.choices({ { id = "on", label = "On", detail = "" }, { id = "off", label = "Off", detail = "" } }, if on then "on" else "off", act)
+		return ui.el("div", { class = "oup-urow oup-limit" }, {
+			ui.el("span", { class = "oup-ulabel", text = label }),
+			ui.el("div", { class = "oup-pills", attrs = { role = "group", ["aria-label"] = aria } }, pills),
+			ui.el("span", { class = "oup-note", text = note }),
+		})
 	end
-	local bars = ui.el("div", { class = "oup-urow oup-limit" }, {
-		ui.el("span", { class = "oup-ulabel", text = "Pace on bars" }),
-		ui.el("div", { class = "oup-pills", attrs = { role = "group", ["aria-label"] = "Whether bars and meters draw pace" } }, bars_pills),
-		ui.el("span", {
-			class = "oup-note",
-			-- (Dial's glyphs and Compact's text can't draw it; the card's, the details' and the widget's meters always do.
-			-- The same length in every style: the styles are right under it, and would move under the pointer)
-			text = if settings.pace == "off" then "Show pace is off, so there is no pace to draw."
-				elseif not settings.pace_bars then "Off: bars and meters look as they do without pace. The card still says it."
-				else string.format("On: %s. %s On the line, Instrument, Blocks and Ring draw it.", data.pace_bars_says(settings)),
-		}),
-	})
-	return { height, backdrop, fill, pace, bars }
+	-- (Dial's glyphs and Compact's text can't draw either; the card's, the details' and the widget's meters always do.
+	-- The same length in every style: the styles are right under them, and would move under the pointer)
+	local bars = on_bars("Pace on bars", "Whether bars and meters draw pace", "pace-bars", settings.pace_bars,
+		if settings.pace == "off" then "Show pace is off, so there is no pace to draw."
+			elseif not settings.pace_bars then "Off: bars and meters look as they do without pace. The card still says it."
+			else string.format("On: %s. %s On the line it needs the Instrument, Blocks or Ring style.", data.pace_bars_says(settings)))
+	local time = on_bars("Time on bars", "Whether bars and meters mark how far along a window is", "time-bars", settings.time_bars,
+		if settings.time_bars then string.format("On: %s. %s On the line it needs the Instrument or Blocks style.", data.time_bars_says(settings))
+			else "Off: bars and meters don't show how far along a window is.")
+	return { height, backdrop, fill, pace, bars, time }
 end
 
 -- The preview's stage, drawn from `line` (`line_box` px tall, `stacked` or not), the card over it, then a warning
@@ -2641,6 +2639,7 @@ local function panel_state(cx: WindowCx, settings: Settings, cache: Cache?): Pan
 		settings.usage_opens,
 		settings.pace,
 		tostring(settings.pace_bars),
+		tostring(settings.time_bars),
 		tostring(alerts.enabled()),
 		settings.metric,
 		display_key(settings),
@@ -3040,11 +3039,11 @@ tern.on("canvas_action", function(ev: CanvasAction, cx: WindowCx): boolean
 			return false
 		end
 		store.set(KV_PACE, value)
-	elseif act == "pace-bars" then
+	elseif act == "pace-bars" or act == "time-bars" then
 		if value ~= "on" and value ~= "off" then
 			return false
 		end
-		store.set(data.KV_PACE_BARS, value == "on")
+		store.set(if act == "time-bars" then data.KV_TIME_BARS else data.KV_PACE_BARS, value == "on")
 	elseif act == "alerts" then
 		if value ~= "on" and value ~= "off" then
 			return false

@@ -642,7 +642,7 @@ describe("Display, shares left or used", function()
 			has(sheet2, "\n\tmax-width: calc(100% + 12px + clamp(0px, calc((0.5px - max(100% - 192px, 192px - 100%)) * 100000), 100000px));"),
 			"the card: no cap while the target is its line's width"
 		)
-		ok(not has(render2.card_css(render2.card(model2, "hint", settings2.card_rows), ".preview"), "max-width"), "the panel's preview is never capped")
+		ok(has(render2.card_css(render2.card(model2, "hint", settings2.card_rows), ".preview"), "\n\tmax-width: calc(100%);\n\toverflow: hidden;\n\ttext-fit: shrink consistent;"), "the panel's preview: capped at its box in the panel")
 		eq(line.glyphs, 102)
 	end)
 

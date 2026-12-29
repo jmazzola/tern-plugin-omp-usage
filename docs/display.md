@@ -23,7 +23,8 @@ While the style is Blocks, a **Blocks** row under the styles (or **omp Usage: Se
 blocks stand: **Slanted** (default), or **Vertical**, upright like a battery's charge.
 
 Colors, warnings (amber at 25% left, red at 10%) and fading work the same in every style. Instrument, Blocks and Ring
-also draw where a window is heading (see [Pace on the bars](the-line.md#pace-on-the-bars)). When a share changes, the
+also draw where a window is heading (see [Pace on the bars](the-line.md#pace-on-the-bars)), and Instrument and Blocks
+can mark how much of its time is left (see [Time on the bars](the-line.md#time-on-the-bars)). When a share changes, the
 comets run on Instrument's and Blocks' bars; Dial, Ring and Compact print the line again without them.
 
 ## Position

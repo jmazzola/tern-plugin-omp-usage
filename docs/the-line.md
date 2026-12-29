@@ -164,6 +164,27 @@ only keep the amber. Accounts averaged together (**Combined**, or several of one
 bars, since each has its own. **Pace on bars**, under Show pace (or **omp Usage: Settings… › Pace on bars…**), turns it
 off: the bars go back to showing the share alone, and the card still says the pace.
 
+### Time on the bars
+
+A bar can also mark how much of its window's time is left, to hold the share against. It's off by default: switch on
+**Time on bars**, under Pace on bars (or **omp Usage: Settings… › Time on bars…**). Here are the same windows with both
+on:
+
+<img src="images/time-bars.png" alt="Claude with Time on bars on and Show pace on Always, as a hover card over the line in Instrument, then the line in Blocks. A thin white mark crosses each bar. The 5-hour window at 38% left ends well before its mark, in amber, and says hour 2 of 5 beside its reset. The weekly window at 61% left reaches past its mark at the middle of the bar, and so does the Fable weekly window at 86% left; both say day 4 of 7" width="748">
+
+- **What's left reaches past the mark:** the window lasts until its reset if you go on like this. **It ends before the
+  mark:** the window runs out first. What's left is the bar up to its light, the paler part included.
+- With **Shares** on Used, the mark is the time that's gone. A window lasts while what's used stops short of it, even
+  where the paler part after that runs past it.
+- Beside its reset, a window says how far along it is: `day 4 of 7`, or `hour 2 of 5` for one shorter than two days.
+- The mark stands where the time was when omp read the numbers, as pace does, so it always belongs to the share it's
+  held against. The words follow the clock.
+
+The mark and Pace on bars are switched on their own, and fit on one bar: the paler part is what you'll use up before
+the reset, the mark is the clock. **Show pace** makes no difference to it. You see it in the card, in the quota details,
+in the widget's card and, with Instrument and Blocks, on the line. A window's first percent has no mark yet, and
+neither does one without a length or a reset time, or an average of several accounts.
+
 ## How old the numbers are
 
 omp checks usage every few minutes, so numbers up to about 7 minutes old are normal. Past 10 minutes since omp

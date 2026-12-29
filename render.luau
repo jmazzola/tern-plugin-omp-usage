@@ -571,6 +571,14 @@ local function going_on(model: Model, window: Window, length: number, fill: numb
 	}
 end
 
+-- Where a bar or meter `length` long marks a window's time, in those units, with Time on bars (data.luau's `gone`):
+-- how much of it is left, or with shares used gone. A bar that reaches past it (used: stays short of it) lasts to its
+-- reset.
+local function mark_on(model: Model, window: Window, length: number): number?
+	local gone = window.gone
+	return if gone then (if model.used then gone :: number else 1 - (gone :: number)) * length else nil
+end
+
 -- `dim`: a provider's numbers that are old (see data.luau's FRESH_MS), drawn faint.
 type Paint = { from: number, to: number, color: string, dim: boolean? }
 -- A window's bar: its first glyph, its length and how many glyphs it fills (a fraction), the glyph its window ends
@@ -579,10 +587,11 @@ type Paint = { from: number, to: number, color: string, dim: boolean? }
 -- Instrument bars: its rows take a color each, so its text can't fill a bar). `blocks`: Blocks' bar, drawn in the
 -- tips' layer under blank glyphs on every line (see `blocks_on`); `upright`: its blocks don't lean (Display's
 -- Blocks on Vertical), `image`: what draws them, once worked out. `going`: its window's forecast, in glyphs from the
--- bar's start.
-type Bar = { at: number, glyphs: number, fill: number, ends: number, key: string, a: string, b: string, row: number, boxed: boolean, blocks: boolean?, upright: boolean?, image: string?, dim: boolean?, going: detail_view.Going? }
+-- bar's start, and `mark`: where its time stands (see `mark_on`).
+type Bar = { at: number, glyphs: number, fill: number, ends: number, key: string, a: string, b: string, row: number, boxed: boolean, blocks: boolean?, upright: boolean?, image: string?, dim: boolean?, going: detail_view.Going?, mark: number? }
 -- Ring's ring before a window, over ARC_GLYPHS blank glyphs, as a logo is placed: `now`, the share it is drawn to
--- (0–1), its window's forecast as shares of the turn, and the color its arc ends in.
+-- (0–1), its window's forecast as shares of the turn, and the color its arc ends in. (No mark: beside its light, one
+-- on a ring this small only looks like dirt.)
 type Arc = { at: number, ends: number, row: number, now: number, b: string, dim: boolean?, going: detail_view.Going? }
 -- A plan's pill around its glyphs (a no-break space of padding either side), as a bar is placed.
 type Pill = { at: number, glyphs: number, ends: number, row: number, dim: boolean? }
@@ -975,6 +984,7 @@ local function stack_of(model: Model, settings: Settings): Line
 					upright = if style == "blocks" and settings.blocks == "vertical" then true else nil,
 					dim = entry.dim,
 					going = going_on(model, window, BAR_GLYPHS, filled, GLYPH, entry.b, entry.dim),
+					mark = mark_on(model, window, BAR_GLYPHS),
 				})
 				-- (drawn over blanks, no-break ones: a row can end in its bar, and is as wide as it then)
 				row ..= string.rep(NBSP, BAR_GLYPHS)
@@ -1249,6 +1259,7 @@ local function single_line(model: Model, settings: Settings, short: boolean): Li
 						upright = if style == "blocks" and settings.blocks == "vertical" then true else nil,
 						dim = if dim then true else nil,
 						going = going_on(model, window, bar_glyphs, filled, GLYPH, b, dim),
+						mark = mark_on(model, window, bar_glyphs),
 					}
 				end
 				if on.share then
@@ -1725,6 +1736,13 @@ local function statics(line: Line, dy: number, into: Layers?): Layers
 		arc_on(layers, line, ring, dy)
 	end
 	for _, bar in line.bars do
+		if bar.mark then
+			-- where its window's time stands: a line across it, a px wide, 2px past the blocks (or 3 past a thin bar)
+			local x = math.clamp(math.floor((bar.mark :: number) * GLYPH), 0, bar.glyphs * GLYPH - 1)
+			local ink = if bar.dim then faded("var(--ou-mark)", 45) else solid("var(--ou-mark)")
+			local h = if bar.blocks then BLOCK_H + 4 else 8
+			layer(layers, string.format("linear-gradient(%s, %s)", ink, ink), bar.at * GLYPH + x, bar.row * LINE_ROW + 7 - h / 2 + dy, fits(line, bar.ends, 1), h)
+		end
 		if bar.blocks then
 			blocks_on(layers, line, bar, dy)
 		elseif bar.boxed then
@@ -2069,6 +2087,7 @@ $HOST::before {
 	--ou-dim: var(--t4);
 	--ou-soft: var(--t3);
 	--ou-track: color-mix(in srgb, var(--t1) 13%, transparent);
+	--ou-mark: var(--t1);
 }
 /* the text is the focused agent's, so it shows on the focused pane only */
 $METER::before {
@@ -2148,6 +2167,7 @@ $HOST::before {
 	--ou-dim: var(--ou-t3, var(--t3));
 	--ou-soft: var(--ou-t2, var(--t2));
 	--ou-track: color-mix(in srgb, var(--ou-t1, var(--t1)) 13%, transparent);
+	--ou-mark: var(--ou-t1, var(--t1));
 }
 $HOST:hover::before {
 	opacity: 1;
@@ -2303,6 +2323,7 @@ $METER::after {
 	-stencil-vibrancy: none;
 	pointer-events: none;
 	--ou-track: color-mix(in srgb, var(--t1) 13%, transparent);
+	--ou-mark: var(--t1);
 	--ou-soft: var(--t3);
 }]==]
 
@@ -4038,14 +4059,14 @@ local function card(model: Model, hint: string, limit: number, fixed: string?): 
 						wallet = nil
 						for r, row in credits.rows(found :: credits.Wallet, model.used, icons.image(credits.ICON, credits.TINT, 1)) do
 							if window and row.share then
-								row.going = going_on(model, window, 1, row.share, 250, row.b)
+								row.going, row.mark = going_on(model, window, 1, row.share, 250, row.b), mark_on(model, window, 1)
 							end
 							if r == 1 or not compact then
 								table.insert(new, row)
 							end
 						end
 						if window and window.reset and not compact then
-							table.insert(new, { text = CARD_INDENT .. (if window.ends then "expires in " else "resets in ") .. window.reset, color = "var(--oc-mute)" })
+							table.insert(new, { text = CARD_INDENT .. (if window.ends then "expires in " else "resets in ") .. window.reset, color = "var(--oc-mute)", day = window.day })
 						end
 						local pace, ahead = pace_text(window and window.pace, window and window.remaining, model.used)
 						if pace and not compact then
@@ -4075,6 +4096,7 @@ local function card(model: Model, hint: string, limit: number, fixed: string?): 
 							lit = accent,
 							-- its forecast on the meter, as shares of it (the card's is about 250px wide)
 							going = if share then going_on(model, window, 1, share :: number, 250, b) else nil,
+							mark = if share then mark_on(model, window, 1) else nil,
 						})
 						-- what goes under the window (compact: nowhere)
 						local under = if compact then {} else new
@@ -4097,7 +4119,7 @@ local function card(model: Model, hint: string, limit: number, fixed: string?): 
 							if at then
 								row ..= " · " .. (at :: string)
 							end
-							table.insert(under, { text = CARD_INDENT .. row, color = "var(--oc-mute)" })
+							table.insert(under, { text = CARD_INDENT .. row, color = "var(--oc-mute)", day = window.day })
 						end
 						local pace, ahead = pace_text(window.pace, window.remaining, model.used)
 						if pace then
@@ -4419,6 +4441,9 @@ local function card_glyphs(rows: { Row }): number
 		if row.badge then
 			n += 4 + cells(row.badge :: string)
 		end
+		if row.day then
+			n += 2 + cells(row.day :: string)
+		end
 		-- (whole glyphs: the rows are padded out to it with spaces)
 		width = math.max(width, math.ceil(n))
 	end
@@ -4435,8 +4460,9 @@ end
 -- another element.
 -- Over the line the card is never wider than its pane has room for: at most CARD_PASS past the target's far end
 -- (`host_px`: the target's width while the pane has room, see `host_width`), and in a pane narrower than that its
--- text shrinks to fit, every row alike (`text-fit`), instead of running out of the pane. What is drawn over the
--- text (a plan's pill, the estimates' icons) is placed as a share of the row, so it stays on its glyphs then.
+-- text shrinks to fit, every row alike (`text-fit`), instead of running out of the pane; so it does in a narrow
+-- settings panel. What is drawn over the text (a plan's pill, the estimates' icons) is placed as a share of the row,
+-- so it stays on its glyphs then.
 local function card_css(rows: { Row }, target: string?, side: string?, host_px: number?): string
 	local GLYPH_W = CARD_GLYPH
 	-- the estimate icons' colors (tokens, API-equivalent value)
@@ -4448,18 +4474,18 @@ local function card_css(rows: { Row }, target: string?, side: string?, host_px: 
 		local share = cell / width
 		return string.format("calc(%s%% + %spx)", num(share * 100, 4), num(share * w - w / 2 + dx, 3))
 	end
-	local fit = ""
-	-- how wide the card may be over the line (its target's width and CARD_PASS, but a short line's target says
-	-- nothing of its pane's room)
-	local cap = "100% + " .. num(CARD_PASS) .. "px"
+	-- how wide the card may be: in the panel its box, over the line its target's width and CARD_PASS (but a short
+	-- line's target says nothing of its pane's room)
+	local cap = "100%"
 	if target == nil then
+		cap ..= " + " .. num(CARD_PASS) .. "px"
 		local host = host_px or 0
 		if host > 0 and hugs(host, card_px(rows)) then
 			-- its target is as wide as its short or wrapped line, not as its pane's room: no cap
 			cap ..= string.format(" + clamp(0px, calc((0.5px - max(100%% - %spx, %spx - 100%%)) * 100000), 100000px)", num(host), num(host))
 		end
-		fit = "\n\tmax-width: calc(" .. cap .. ");\n\toverflow: hidden;\n\ttext-fit: shrink consistent;"
 	end
+	local fit = "\n\tmax-width: calc(" .. cap .. ");\n\toverflow: hidden;\n\ttext-fit: shrink consistent;"
 	local lines: { string } = {}
 	local paint: { string } = {}
 	-- Tern draws one text-clipped layer. The remaining layers are the compact meters, pills, icons and title band.
@@ -4488,6 +4514,10 @@ local function card_css(rows: { Row }, target: string?, side: string?, host_px: 
 			local badge = row.badge :: string
 			text ..= string.rep(" ", math.floor(width - cells(row.text) - cells(badge) - 1)) .. badge .. " "
 		end
+		if row.day then
+			local day = row.day :: string
+			text ..= string.rep(" ", math.floor(width - cells(row.text) - cells(day))) .. day
+		end
 		if row.share then
 			local a = row.a or "var(--accent)"
 			local b = row.b or a
@@ -4497,6 +4527,17 @@ local function card_css(rows: { Row }, target: string?, side: string?, host_px: 
 			-- strong only up to what stays at the reset
 			local going = row.going
 			local kept = if going and not going.over then going.from else share
+			-- where its time stands: a line across the meter, 2px past it on either side (3 would touch the text)
+			if row.mark then
+				local at = row.mark :: number
+				layer(
+					string.format("linear-gradient(%s, %s)", solid("var(--oc-head)"), solid("var(--oc-head)")),
+					string.format("calc(%s%% + %spx) %spx", num(at * 100), num(at * 2 - 1), num(meter - 2)),
+					"2px 6px",
+					"2px 6px",
+					"content-box"
+				)
+			end
 			-- a background-position percentage places the layer's own share of the slack: this centers the tip on it
 			layer(
 				tip_image(b, 70),

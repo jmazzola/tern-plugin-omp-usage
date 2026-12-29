@@ -100,6 +100,26 @@ local REACH = [[%s .wgc-plugin-row[%s='%s'] :is(.wgc-plugin-meter, .oup-wc-meter
 	width: %.2f%%;
 	background-color: %s;
 }]]
+-- Where a window's time stands on its meter (Time on bars), as the hover card draws it: a line across it.
+local MARK = [[%s .wgc-plugin-row[%s='%s'] :is(.wgc-plugin-meter, .oup-wc-meter) {
+	overflow: visible;
+}
+%s .wgc-plugin-row[%s='%s'] :is(.wgc-plugin-meter, .oup-wc-meter)::after {
+	content: "";
+	position: absolute;
+	top: -3px;
+	bottom: -3px;
+	left: calc(%.2f%% - 1px);
+	width: 2px;
+	border-radius: 1px;
+	background-color: var(--t1);
+}]]
+-- A reset with its window's time in words at the row's right end: all of it as quiet as a row of text.
+local DAY = [[%s .wgc-plugin-row[%s='%s'] > :is(.wgc-k, .oup-wc-k) {
+	flex: none;
+	max-width: none;
+	color: var(--t4);
+}]]
 -- A heading's label (at its right) in a color of its own: a provider summed up on its heading, its windows there.
 local META = [[%s .wgc-plugin-row[%s='%s'] .wgc-plugin-meta {
 	color: %s;
@@ -246,6 +266,12 @@ local function rows_of(rows: { Row }, groups: number, logos: { [number]: string 
 			if going and going.over then
 				table.insert(rules, string.format(REACH, scope, attr, id, going.from * 100, (going.to - going.from) * 100, pale))
 			end
+			if row.mark then
+				table.insert(rules, string.format(MARK, scope, attr, id, scope, attr, id, (row.mark :: number) * 100))
+			end
+		elseif row.day then
+			table.insert(out, { id = id, label = text, text = row.day, tone = tone })
+			table.insert(rules, string.format(DAY, scope, attr, id))
 		elseif row.kind == "estimate" then
 			table.insert(out, { id = id, label = "Estimated remaining", text = text })
 		elseif text ~= "" then

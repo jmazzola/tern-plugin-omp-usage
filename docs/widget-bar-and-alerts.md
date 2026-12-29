@@ -17,10 +17,10 @@ least left instead, and say less (see [Setting it up](#setting-it-up)).
 
 Rest the pointer on it, or click it, for its card: the hover card's rows, drawn by Tern. Each provider or account
 gets a heading with its logo and plan, each window its share over a bar in its provider's colors (with where it's
-[heading](the-line.md#pace-on-the-bars)), and under it, as in the hover card, when it resets, its pace and its saved
-resets. While the line shows two to five providers whose names
-fit across the card, tabs show one at a time. The last row says what it shows, and **Details** and **Settings** open
-the quota details and the settings panel.
+[heading](the-line.md#pace-on-the-bars) and, if you turn it on, [its time](the-line.md#time-on-the-bars)), and under it,
+as in the hover card, when it resets, its pace and its saved resets. While the line shows two to five providers whose
+names fit across the card, tabs show one at a time. The last row says what it shows, and **Details** and **Settings**
+open the quota details and the settings panel.
 
 <img src="images/widget-card.png" alt="The omp Usage widget's card over the widget bar, with All providers: All, Stencil, Claude and Codex tabs, All picked; Stencil's heading with its logo and Max, its 5-hour window at 90% left and weekly window at 96% left over cyan bars with when each resets under it; Claude's heading with its logo and Ultra, its weekly window at 88% left with a saved reset in Claude's color and its Fable weekly window at 87% left over clay bars; Codex's heading with its logo and Pro 200, its weekly window at 100% left over a blue bar with two saved resets; the last row says All providers beside the Details and Settings buttons; under the card, the widget reads Claude 7D 88% beside its ring" width="320">
 

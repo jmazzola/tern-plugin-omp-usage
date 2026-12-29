@@ -39,6 +39,8 @@ looking while you work: above the composer, every time you glance down, without 
 - [pace](docs/the-line.md#pace): when you're using a window up faster than its time runs out, its bar turns amber and
   the card says when it would run dry (`1.2× pace · empty ~2d`). Set to Always, every bar shows what will be left at
   its reset if you go on like this.
+- [time](docs/the-line.md#time-on-the-bars), if you turn it on: a thin mark on every bar shows how much of its
+  window's time is left, and the card says how far along it is (`day 4 of 7`).
 - [honest about old numbers](docs/the-line.md#how-old-the-numbers-are): numbers older than 10 minutes fade and say
   how old they are (`as of 21m ago`), and after 30 minutes the line goes back to omp's own status.
 - [says what you can still spend](docs/display.md#credits), if you turn it on: when a window runs out, your Codex

@@ -253,6 +253,12 @@ local function menu_items(settings: Settings, providers: { Provider }, keys: str
 		group = "Card",
 		pick = "pace-bars",
 	})
+	table.insert(items, {
+		label = "Time on bars…",
+		detail = if settings.time_bars then "on: " .. (data.time_bars_says(settings)) else "off: bars and meters don't show how far along a window is",
+		group = "Card",
+		pick = "time-bars",
+	})
 	local backdrop = data.BACKDROPS[1].label
 	for _, choice in data.BACKDROPS do
 		if choice.id == settings.backdrop then
@@ -547,23 +553,35 @@ local function open_usage_opens(cx: WindowCx)
 		end)
 end
 
--- Show pace: which windows say their pace in the card and the quota details. `bars`: Pace on bars instead, whether
--- those windows' bars and meters draw it too.
-local function open_pace(cx: WindowCx, bars: boolean?)
+-- Show pace: which windows say their pace in the card and the quota details.
+local function open_pace(cx: WindowCx)
 	local settings = load_settings()
 	local items: { PickItem } = {}
-	if bars then
-		table.insert(items, { label = "On", detail = (data.pace_bars_says(settings)), current = settings.pace_bars, pace = true })
-		table.insert(items, { label = "Off", detail = "bars and meters look as they do without pace; the card still says it", current = not settings.pace_bars, pace = false })
-	else
-		for _, choice in data.PACES do
-			table.insert(items, { label = choice.label, detail = choice.detail, current = choice.id == settings.pace, pace = choice.id })
-		end
+	for _, choice in data.PACES do
+		table.insert(items, { label = choice.label, detail = choice.detail, current = choice.id == settings.pace, pace = choice.id })
 	end
-	cx:pick({ items = items, placeholder = if bars then "Draw pace on the bars and meters?" else "Which windows say their pace in the card?", icon = "gauge" })
+	cx:pick({ items = items, placeholder = "Which windows say their pace in the card?", icon = "gauge" })
 		:next(function(item: PickItem?, _err: string?, next_cx: WindowCx?)
 			if item then
-				store.set(if bars then data.KV_PACE_BARS else data.KV_PACE, (item :: any).pace)
+				store.set(data.KV_PACE, (item :: any).pace)
+				after_change(next_cx or cx)
+			end
+		end)
+end
+
+-- Pace on bars, whether bars and meters draw a window's forecast; or with `time` Time on bars, whether they mark how
+-- much of its time is left.
+local function open_bars(cx: WindowCx, time: boolean)
+	local settings = load_settings()
+	local on = if time then settings.time_bars else settings.pace_bars
+	local items: { PickItem } = {
+		{ label = "On", detail = (if time then data.time_bars_says(settings) else data.pace_bars_says(settings)), current = on, on = true },
+		{ label = "Off", detail = if time then "bars and meters don't show how far along a window is" else "bars and meters look as they do without pace", current = not on, on = false },
+	}
+	cx:pick({ items = items, placeholder = if time then "Mark each window's time on its bar?" else "Draw pace on the bars and meters?", icon = "gauge" })
+		:next(function(item: PickItem?, _err: string?, next_cx: WindowCx?)
+			if item then
+				store.set(if time then data.KV_TIME_BARS else data.KV_PACE_BARS, (item :: any).on)
 				after_change(next_cx or cx)
 			end
 		end)
@@ -1171,6 +1189,7 @@ return {
 	open_plans = open_plans,
 	open_alerts = open_alerts,
 	open_pace = open_pace,
+	open_bars = open_bars,
 	open_card_fill = open_card_fill,
 	prompt_card_color = prompt_card_color,
 	card_fill_summary = card_fill_summary,

@@ -78,16 +78,16 @@ describe("Pace on every surface", function()
 		end
 	end)
 
-	it("follows Pace on bars, switched in the panel and in the palette", function()
+	it("follows Pace on bars and Time on bars, each on its own, switched in the panel and in the palette", function()
 		local w = open_window({})
 		w:write_cache(F.doc(NOW, { claude = F.claude(NOW, { r5 = 0.55, in5 = 3.5 * F.H }) }))
 		w:advance(2000)
 		w.commands.panel.run(w.cx)
-		local function on(value: string): any
+		local function on(act: string, value: string): any
 			local found: any = nil
 			local function walk(at: any)
 				if type(at) == "table" then
-					if at.ui == "el" and type(at.args[2]) == "table" and at.args[2].actions and at.args[2].actions.click == "pace-bars=" .. value then
+					if at.ui == "el" and type(at.args[2]) == "table" and at.args[2].actions and at.args[2].actions.click == act .. "=" .. value then
 						found = at.args[2].attrs["data-on"]
 					end
 					for _, child in (if at.ui then at.args else at) do
@@ -98,9 +98,9 @@ describe("Pace on every surface", function()
 			walk(w.panel)
 			return found
 		end
-		local function act(value: string): boolean
+		local function act(name: string, value: string): boolean
 			for _, handler in w.handlers.canvas_action do
-				if handler({ title = "omp Usage settings", pane = 7, act = "pace-bars", value = value }, w.cx) then
+				if handler({ title = "omp Usage settings", pane = 7, act = name, value = value }, w.cx) then
 					return true
 				end
 			end
@@ -119,13 +119,125 @@ describe("Pace on every surface", function()
 			end
 			error("no item " .. label)
 		end
-		eq({ on("on"), on("off"), drawn() }, { true, nil, true }, "on unless switched off")
-		ok(act("off"), "Off in the panel")
-		eq({ on("on"), on("off"), w.kv.raw("omp-usage.pace-bars"), drawn() }, { nil, true, "false", false }, "off: stored, shown and drawn")
+		-- (the hover card's line, at 70% of the 5 hours left)
+		local function marked(): boolean
+			return has(w.sheets.usage, "calc(70% + 0.4px)") and has((string.gsub(w.sheets.usage, "\194\160", " ")), "hour 2 of 5")
+		end
+		eq({ on("pace-bars", "on"), on("pace-bars", "off"), on("time-bars", "on"), on("time-bars", "off"), drawn(), marked() }, { true, nil, nil, true, true, false }, "the pace unless switched off, the time only switched on")
+		ok(act("time-bars", "on"), "the time on in the panel")
+		eq({ on("pace-bars", "on"), on("time-bars", "on"), w.kv.raw("omp-usage.time-bars"), drawn(), marked() }, { true, true, "true", true, true }, "both on the same bar")
+		ok(act("pace-bars", "off"), "the pace off in the panel")
+		eq({ on("pace-bars", "off"), on("time-bars", "on"), w.kv.raw("omp-usage.pace-bars"), drawn(), marked() }, { true, true, "false", false, true }, "the time alone")
+		eq({ act("pace-bars", "time"), act("time-bars", "") }, { false, false }, "nothing but On and Off")
+		w.commands.settings.run(w.cx)
+		pick("Time on bars…")
+		pick("Off")
+		eq({ on("time-bars", "off"), w.kv.raw("omp-usage.time-bars"), drawn(), marked() }, { true, "false", false, false }, "the time off in the palette: neither")
 		w.commands.settings.run(w.cx)
 		pick("Pace on bars…")
 		pick("On")
-		eq({ on("on"), w.kv.raw("omp-usage.pace-bars"), w.kv.raw("omp-usage.pace"), drawn() }, { true, "true", nil, true }, "On in the palette")
+		eq({ on("pace-bars", "on"), w.kv.raw("omp-usage.pace-bars"), w.kv.raw("omp-usage.time-bars"), w.kv.raw("omp-usage.pace"), drawn(), marked() }, { true, "true", "false", nil, true, false }, "the pace on in the palette, and nothing else")
+	end)
+
+	it("with Time on bars says and marks how much of a window's time is left, whatever its pace", function()
+		local function windows(kv: { [string]: any }, doc: any): any
+			return (model_of(kv, doc)).groups[1].windows
+		end
+		-- 5h: 1h 25m gone (0.35×). 7d: 3 days and a bit gone at 40% left (1.3×)
+		local doc = F.doc(NOW, { claude = F.claude(NOW, { r5 = 0.9, in5 = 3 * F.H + 35 * F.M, r7 = 0.4, in7 = 3.8 * F.D, rf = 1, in7f = 6.99 * F.D }) })
+		for name, kv in { ["Show pace on Always"] = { ["omp-usage.pace"] = "always" }, ["When ahead"] = {}, ["Show pace off"] = { ["omp-usage.pace"] = "off" }, ["Pace on bars off"] = { ["omp-usage.pace-bars"] = false } } do
+			local plain = windows(kv, doc)
+			eq({ plain[1].day, plain[1].gone, plain[2].day, plain[2].gone }, {}, name .. ": no time unless it's on")
+			kv["omp-usage.time-bars"] = true
+			local found = windows(kv, doc)
+			eq({ found[1].day, found[1].gone }, { "hour 2 of 5", 0.285 }, name .. ": a 5-hour window, to the half percent")
+			eq({ found[2].day, found[2].gone }, { "day 4 of 7", 0.455 }, name .. ": a week")
+			for index in found do
+				eq({ found[index].pace, found[index].forecast }, { plain[index].pace, plain[index].forecast }, name .. ": the pace as without it")
+			end
+		end
+	end)
+
+	it("with Time on bars counts in days, hours or minutes, by a window's length and never past it", function()
+		local function day(length: number, left: number): string?
+			local doc = F.doc(NOW, { claude = { F.win({ label = "7d", key = "7d", ms = length, r = 0.5, at = NOW + left }) } })
+			return (model_of({ ["omp-usage.time-bars"] = true }, doc)).groups[1].windows[1].day
+		end
+		eq(day(30 * F.D + F.H, 10 * F.M), "day 30 of 30", "a month an hour longer than its days")
+		eq(day(31 * F.D, 31 * F.D), "day 1 of 31", "one that has just reset")
+		eq(day(2 * F.D, 1 * F.M), "day 2 of 2", "two days")
+		eq(day(36 * F.H, 10 * F.H), "hour 27 of 36", "a day and a half")
+		eq(day(24 * F.H, 10 * F.H), "hour 15 of 24", "a day")
+		eq(day(5 * F.H, 5 * F.H), "hour 1 of 5", "its first minute")
+		eq(day(5 * F.H, 4 * F.H + F.M), "hour 1 of 5", "the last minute of its first hour")
+		eq(day(5 * F.H, 4 * F.H), "hour 2 of 5", "the first of its second")
+		eq(day(5 * F.H, 1 * F.M), "hour 5 of 5", "its last minute")
+		eq(day(90 * F.M, 30 * F.M), "minute 61 of 90", "an hour and a half")
+		eq(day(1 * F.M, 1 * F.M), "minute 1 of 1", "a minute")
+	end)
+
+	it("with Time on bars marks where the time was when the numbers were read, as the pace goes by it", function()
+		-- 83% left after 45 minutes (1.1×: it runs out first), read 9 minutes ago: by now 82% of its time is left
+		for _, age in { 0, 9, 28 } do
+			local doc = F.doc(NOW, { claude = F.claude(NOW, { r5 = 0.83, in5 = 4 * F.H + (15 - age) * F.M }), observed = NOW - age * F.M })
+			local window = (model_of({ ["omp-usage.time-bars"] = true }, doc)).groups[1].windows[1]
+			eq({ window.gone, window.pace.ratio > 1.1 }, { 0.15, true }, age .. " minutes old: the bar ends before its mark, as its pace says")
+			eq(window.day, if age == 28 then "hour 2 of 5" else "hour 1 of 5", age .. " minutes old: the words go by the clock")
+		end
+	end)
+
+	it("with Time on bars leaves the line out in a window's first percent and says nothing of one that has reset", function()
+		local TIME = { ["omp-usage.time-bars"] = true }
+		local function first(in7: number, now: number?): any
+			local doc = F.doc(NOW, { claude = F.claude(NOW, { r7 = 1, in7 = in7 }) })
+			for _, window in (model_of(TIME, doc)).groups[1].windows do
+				if window.label == "7d" then
+					return window
+				end
+			end
+			return nil
+		end
+		local fresh = first(7 * F.D - 60 * F.M)
+		eq({ fresh.day, fresh.gone }, { "day 1 of 7", nil }, "an hour into the week")
+		local over = first(-5 * F.M)
+		eq({ over.passed, over.day, over.gone }, { true, nil, nil }, "its reset has passed")
+	end)
+
+	it("with Time on bars draws the line on the card, Instrument and Blocks, and with shares used where the time gone ends", function()
+		local doc = F.doc(NOW, { claude = F.claude(NOW, { r5 = 0.9, in5 = 3 * F.H, r7 = 0.8, in7 = 3.5 * F.D }) })
+		for _, case in { { style = "instrument", mark = 4.8 }, { style = "blocks", mark = 4.8 }, { style = "blocks", metric = "used", mark = 3.2 }, { style = "arc" }, { style = "ring" } } do
+			local model, settings, render = model_of({ ["omp-usage.time-bars"] = true, ["omp-usage.pace"] = "always", ["omp-usage.style"] = case.style, ["omp-usage.metric"] = case.metric }, doc)
+			local line = render.line_of(model, settings)
+			local name = case.style .. " " .. (case.metric or "left")
+			if case.mark then
+				T.near(line.bars[1].mark, case.mark, 1e-9, name .. ": 60% of its 5 hours left, in glyphs of 8")
+				ok(line.bars[1].going ~= nil, name .. ": on a bar that draws its pace too")
+			else
+				eq(#line.bars, 0, name .. ": no bar to mark")
+			end
+			local rows = render.card(model, "", settings.card_rows)
+			local meter, reset = nil, nil
+			for _, row in rows do
+				meter = meter or (if row.share then row else nil)
+				reset = reset or (if row.day then row else nil)
+			end
+			T.near(meter.mark, if case.metric == "used" then 0.4 else 0.6, 1e-9, name .. ": the card's meter")
+			eq(reset.day, "hour 3 of 5", name .. ": on the row with its reset")
+		end
+	end)
+
+	it("defines every color a stacked line's bars take where they're drawn", function()
+		-- (one that isn't there drops the whole layer: every bar and logo, not only what takes it)
+		for _, style in { "instrument", "blocks" } do
+			local w = open_window({ ["omp-usage.time-bars"] = true, ["omp-usage.style"] = style, ["omp-usage.place"] = "stack" })
+			local layer = string.match(w.sheets.usage, "each bar's lit tip, where its window stands %*/\n(.-)\n}")
+			ok(layer ~= nil and has(layer, "--ou-mark"), style .. ": the bars' layer, with the time line")
+			for name in string.gmatch(layer, "var%((%-%-ou%-[%w%-]+)%)") do
+				if not string.match(name, "^%-%-ou%-g%d") then
+					ok(has(layer, "\t" .. name .. ": "), style .. ": " .. name .. " is defined there")
+				end
+			end
+		end
 	end)
 
 	it("leaves the panel's controls under the pointer, whichever Show pace is clicked", function()
