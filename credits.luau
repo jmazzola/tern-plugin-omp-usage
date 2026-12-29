@@ -28,7 +28,7 @@ export type Said = { amount: string, word: string, tone: string, share: number? 
 local M = {}
 
 M.KV = "omp-usage.credits"
--- Off unless set: the extension has to ask Codex for the balance itself (see `sync`).
+-- Off unless set: with omp before 19.8.16 the extension has to ask Codex for the balance itself (see `sync`).
 M.CHOICES = {
 	{ id = "off", label = "Off", detail = "windows only, even once one has run out" },
 	{ id = "empty", label = "When used up", detail = "credits or pay-per-use money take the place of a window that has run out; its countdown stays" },
@@ -291,11 +291,11 @@ function M.signature(wallet: Wallet): string
 	)
 end
 
--- omp's own Codex report leaves the balance out, so the extension asks Codex for it with omp's login, which it only
--- does while this file is beside the cache: there while the setting is on. Every window keeps it so, each writing only
--- when the setting changes and once after a reload.
+-- omp before 19.8.16 leaves the balance out of its Codex report, so there the extension asks Codex for it with omp's
+-- login, which it only does while this file is beside the cache: there while the setting is on. Every window keeps it
+-- so, each writing only when the setting changes and once after a reload.
 local FILE = "/.omp/cache/usage-remaining.credits"
-local TEXT = "The Tern plugin omp Usage keeps this file here while its Credits setting is on: its omp extension then reads your Codex credit balance.\n"
+local TEXT = "The Tern plugin omp Usage keeps this file here while its Credits setting is on: its omp extension then shows your Codex credit balance, and reads it from Codex on omp before 19.8.16.\n"
 local synced: boolean? = nil
 function M.sync()
 	local home = tern.getenv("USERPROFILE") or tern.getenv("HOME")

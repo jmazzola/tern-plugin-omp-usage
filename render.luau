@@ -1495,9 +1495,10 @@ local function tip_x(bar: Bar): (number, number)
 	return math.min((bar.at + bar.fill) * GLYPH, (bar.at + bar.glyphs) * GLYPH - (w / 2 - 1)), if bar.blocks then 0 else w
 end
 
-local function tip_image(color: string, strength: number): string
+-- `strength`: its alpha.
+local function tip_image(color: string, strength: string): string
 	return string.format(
-		"radial-gradient(closest-side, color-mix(in srgb, %s 45%%, white), rgb(from %s r g b / %d%%) 45%%, rgb(from %s r g b / 0%%))",
+		"radial-gradient(closest-side, color-mix(in srgb, %s 45%%, white), rgb(from %s r g b / %s) 45%%, rgb(from %s r g b / 0%%))",
 		color,
 		color,
 		strength,
@@ -1777,11 +1778,16 @@ local function ghost_paint(line: Line): string
 	return "linear-gradient(180deg, " .. table.concat(stops, ", ") .. ")"
 end
 
--- The tips' layer of a line: its narrow copy's dots, what doesn't move, and (`strength`: at rest and hovered, not
--- while comets run) each bar's lit tip where its window stands. `text`: first, the paint of the text the layer
--- carries, for the box that has it (the meter's `::after`): the narrow copy's, or a stacked line's repeats'; the
--- hover's copy paints its text in one image (`line_css`).
-local function decor(line: Line, strength: number?, dy: number, text: boolean): Layers
+-- How strong a bar's lit tip is: at rest 55%, on old numbers half that, and brighter in the hover's copy, which says
+-- so in `--ou-tip` and `--ou-tip-old`.
+local TIP_REST = "\n\t--ou-tip: 55%;\n\t--ou-tip-old: 27%;"
+local TIP_HOVER = "\n\t--ou-tip: 70%;\n\t--ou-tip-old: 35%;"
+
+-- The tips' layer of a line: its narrow copy's dots, what doesn't move, and (`lit`: at rest and hovered, not while
+-- comets run) each bar's lit tip where its window stands. `text`: first, the paint of the text the layer carries,
+-- for the box that has it (the meter's `::after`): the narrow copy's, or a stacked line's repeats'; the hover's copy
+-- paints its text in one image (`line_css`).
+local function decor(line: Line, lit: boolean, dy: number, text: boolean): Layers
 	local layers: Layers = { images = {}, positions = {}, sizes = {} }
 	local short = line.short
 	if text and line.ghosts then
@@ -1794,13 +1800,13 @@ local function decor(line: Line, strength: number?, dy: number, text: boolean): 
 		statics(short :: Line, dy, layers)
 	end
 	statics(line, dy, layers)
-	if strength then
+	if lit then
 		for _, bar in line.bars do
 			local x, w = tip_x(bar)
 			if w > 0 then
 				layer(
 					layers,
-					tip_image(bar.b, if bar.dim then math.floor((strength :: number) / 2) else strength :: number),
+					tip_image(bar.b, if bar.dim then "var(--ou-tip-old, 27%)" else "var(--ou-tip, 55%)"),
 					x - w / 2, bar.row * LINE_ROW + BAR_Y - TIP_H / 2 + dy, fits(line, bar.ends, w), TIP_H
 				)
 			end
@@ -1811,13 +1817,13 @@ end
 
 -- The tips' layer at rest: what doesn't move, and each bar's lit tip where its window stands (the settings panel's
 -- preview draws it for a line without a narrow copy); first, the paint of a stacked line's repeats, the layer's text.
-local function tips(line: Line, strength: number): Layers
-	return decor(line, strength, 0, line.ghosts ~= nil)
+local function tips(line: Line): Layers
+	return decor(line, true, 0, line.ghosts ~= nil)
 end
 
 -- What the tips' layer keeps while a change's comets run over it.
 local function rest_layers(line: Line): Layers
-	return decor(line, nil, 0, true)
+	return decor(line, false, 0, true)
 end
 
 -- The hover target (see the header), laid over the usage line: the composer's chips row while it's empty, or the
@@ -1838,11 +1844,25 @@ local TRAY_LIFT = "var(--sf-tray-lift, var(--ou-tray-lift, 0px))"
 local TRAY_L = "var(--sf-tray-ctx-l, var(--ou-tray-side, 24px))"
 local TRAY_R = "var(--sf-tray-ctx-r, var(--ou-tray-end, 24px))"
 local TRAY_AVAIL = "calc(100% - " .. TRAY_L .. " - " .. TRAY_R .. " + 12px)"
+-- Tern's quick terminal as a card (its Summon style) has a compact composer, `.sf-compact`, with no place for a line:
+-- its context meter lies on the card's edge, and in a chat is a ring, drawn by the pseudo-elements the line would take.
+-- There the line was cut off or left its capsule empty over a garbled ring. So there is none, no target, no room for
+-- them (`room_css`), and omp's own usage status stays (`hide_css`). Adds nothing to a selector's specificity.
+local NOT_COMPACT = ":not(:where(.sf-compact *))"
+-- omp says what becomes of a draft by a tab on the composer's top edge (its mode chip): a `!` or `$` command, a `?`
+-- question on the side, and, for as long as it lasts, a side chat. Tern runs its context line round the tab, drawn by
+-- the meter's `::after`, which is the line's: its bars went while a command was typed, and in Console, where Tern moves
+-- the meter down by the tab's height, its text left its capsule. So there nothing here matches the meter, whose
+-- pseudo-elements are Tern's, and the line is the target's copy, at rest as well (`tab_css`).
+local TAB = "[data-role='omp.composer.line'] > [data-role='omp.composer.mode']"
+-- The meter where the line is drawn on it: neither in a compact composer nor in one with a tab. No specificity either.
+local ON_METER = ":not(:where(.sf-compact *, :has(> " .. TAB .. ") > *))"
 local HOST = ":is("
 	.. CHIPS
 	.. ":is(.sf-hidden, .sf-void), "
 	.. CHIPS
 	.. " > .sf-card:first-child > .sf-card-head > .sf-card-end:is(.sf-hidden, .sf-void))"
+	.. NOT_COMPACT
 -- Spine's composer column, as a length from its context meter, which reaches 8px past the column at either end
 -- (Tern's `--sp-reach`; up to Tern 0.9.56 it ran on at the right, to 16px from the dock's edge). Over Tern's agents
 -- tray the meter sits on the tray's sides instead, as in every chat style: the tray's rules.
@@ -1911,13 +1931,24 @@ local line_pane = FOCUSED_PANE
 
 -- The context meter in the line's pane; `region` narrows it as in `host` (`.sf-chat-spine`).
 local function meter(region: string?): string
-	return line_pane .. " " .. (if region then region .. " " else "") .. ".sf-meter[data-role='omp.composer.context']"
+	return line_pane .. " " .. (if region then region .. " " else "") .. ".sf-meter[data-role='omp.composer.context']" .. ON_METER
 end
 
 -- The target in the line's pane; `region` narrows it by a class of the surface region (`.sf-chat-reader`,
 -- `.sf-still`), which sits between the pane and the composer.
 local function host(region: string?): string
 	return line_pane .. " " .. (if region then region .. " " else "") .. HOST
+end
+
+-- A dock with a dialog of omp's over its composer: a `/live` call, a question, a tool approval. Tern hides the context
+-- meter then (the dialog stands where it does), and the line on it goes too; the target, in the composer, stayed: an
+-- empty capsule, over the call's wave in Spine. So while one shows there is no line at all, nor the room it takes
+-- (`room_css`): the dock is as Tern lays it out. Answered, the dialog fades out behind the composer (`.sf-leaving`),
+-- the meter back at once, and the line with it.
+local DIALOG = ":has(> .sf-col > .sf-col[data-role='omp.dock.dialog']:not(.sf-leaving))"
+local function dialog_css(): string
+	local docks = ".sf-dock" .. DIALOG
+	return meter(docks) .. "::before,\n" .. meter(docks) .. "::after,\n" .. host(docks) .. " {\n\tdisplay: none !important;\n}"
 end
 
 -- The quota details' providers' logos (details.luau's headings), whatever the line draws: a rule each, under
@@ -2049,6 +2080,37 @@ local function palette_css(model: Model, settings: Settings, target: string?): s
 	return (target or line_pane .. " .sf-col[data-role^='omp.editor']") .. " {\n" .. table.concat(lines, "\n") .. "\n}"
 end
 
+-- The line's tones at rest: its labels, separators and shares, what's dim, a bar's track and marks, and the rest.
+local REST_INKS = [==[
+
+	--ou-lbl: var(--t3);
+	--ou-sep: var(--t4);
+	--ou-num-ok: var(--t2);
+	--ou-dim: var(--t4);
+	--ou-soft: var(--t3);
+	--ou-track: color-mix(in srgb, var(--t1) 13%, transparent);
+	--ou-mark: var(--t1);]==]
+-- The hover target's copy (its `::before`, below) as the line at rest, for where the meter can't draw the line: in the
+-- line's tones, its tips as strong, its repeats as faint. Those are in the copy's text, in their rows' color, and a
+-- box paints its text in one image only, so the mask that cuts out Ring's rings (`lit`: the copy's layers) takes as
+-- much of them as the line's `--t4` is fainter than a row's `--t2` (not of a logo before them, faint in its own way).
+local GHOST_CUT = "linear-gradient(rgb(0 0 0 / 22%), rgb(0 0 0 / 22%))"
+local function resting_copy(line: Line, lit: Layers): string
+	local css = "\n\topacity: 1;\n\ttransition: none;" .. REST_INKS .. TIP_REST
+	if line.ghosts == nil then
+		return css
+	end
+	local cut = lit.holes or { images = {}, positions = {}, sizes = {} }
+	local holes: Layers = { images = table.clone(cut.images), positions = table.clone(cut.positions), sizes = table.clone(cut.sizes) }
+	for r, ghost in line.ghosts :: { string } do
+		if ghost ~= "" then
+			local from = #(string.match(ghost, "^ *") :: string)
+			layer(holes, GHOST_CUT, from * GLYPH, (r - 1) * LINE_ROW, num((cells(ghost) - from) * GLYPH) .. "px", LINE_ROW)
+		end
+	end
+	return css .. mask_css({ images = {}, positions = {}, sizes = {}, holes = holes })
+end
+
 -- The line twice: on the meter at rest, and on the hover target over it, at full strength. The target's two
 -- pseudo-elements are all a hover can change: Tern restyles the hovered element and its own parts, not its
 -- siblings (`:hover +` never updates there), and the line lives on the meter, which comes before the target. So
@@ -2078,16 +2140,9 @@ $HOST::before {
 	background-repeat: no-repeat;
 	background-clip: text;
 	-stencil-vibrancy: none;
-	pointer-events: none;
-	--ou-lbl: var(--t3);
-	--ou-sep: var(--t4);
-	--ou-num-ok: var(--t2);
+	pointer-events: none;$REST_INKS
 	--ou-num-warn: var(--warn);
 	--ou-num-bad: var(--bad);
-	--ou-dim: var(--t4);
-	--ou-soft: var(--t3);
-	--ou-track: color-mix(in srgb, var(--t1) 13%, transparent);
-	--ou-mark: var(--t1);
 }
 /* the text is the focused agent's, so it shows on the focused pane only */
 $METER::before {
@@ -2167,7 +2222,7 @@ $HOST::before {
 	--ou-dim: var(--ou-t3, var(--t3));
 	--ou-soft: var(--ou-t2, var(--t2));
 	--ou-track: color-mix(in srgb, var(--ou-t1, var(--t1)) 13%, transparent);
-	--ou-mark: var(--ou-t1, var(--t1));
+	--ou-mark: var(--ou-t1, var(--t1));$TIP_HOVER
 }
 $HOST:hover::before {
 	opacity: 1;
@@ -2321,10 +2376,7 @@ $METER::after {
 	background-repeat: no-repeat;$SHORT
 	letter-spacing: 0;
 	-stencil-vibrancy: none;
-	pointer-events: none;
-	--ou-track: color-mix(in srgb, var(--t1) 13%, transparent);
-	--ou-mark: var(--t1);
-	--ou-soft: var(--t3);
+	pointer-events: none;$REST_INKS
 }]==]
 
 local SHORT_TIPS = [==[
@@ -2332,12 +2384,8 @@ local SHORT_TIPS = [==[
 	font-variant-numeric: tabular-nums;
 	padding-right: $DOTS;
 	background-clip: $CLIPS;
-	--ou-lbl: var(--t3);
-	--ou-sep: var(--t4);
-	--ou-num-ok: var(--t2);
 	--ou-num-warn: var(--warn);
-	--ou-num-bad: var(--bad);
-	--ou-dim: var(--t4);]==]
+	--ou-num-bad: var(--bad);]==]
 
 -- Liquid Glass's sheen (below), as background images.
 local GLASS_SHEEN = "linear-gradient(180deg, rgb(from light-dark(rgb(255 255 255 / 55%), rgb(255 255 255 / 10%)) r g b / alpha), rgb(255 255 255 / 0%) 60%),\n"
@@ -2529,54 +2577,31 @@ local TRAY_CSS = ([==[
 	--ou-tray-side: calc(max(0px, (100% - 1040px) / 2) + var(--cn-gut) + 16px);
 	--ou-tray-end: calc(max(0px, (100% - 1040px) / 2) + 16px);
 }]==])
--- Neither a sheet nor the plugin can see a pane, but a sheet knows the window's height (`vh`) and, as Tern's own
--- sheets do, where a pane that fills the window lies in it: its view (`.tv`, which cuts off what leaves it) starts
--- `--ou-top` under the window's top and ends `--ou-foot` over its bottom, and `--ou-head` lower under a pane's
--- header. What is placed by the window's height goes by those: the opening composer's room and a stacked block's
--- fold (`room_css`). The numbers here were measured in the Tiles layout at compact density, without the widget bar
--- or headers: a pane from PANE_TOP, its view from VIEW_TOP down to VIEW_FOOT over the window's bottom.
-local PANE_TOP = 37
-local VIEW_TOP = 40
-local VIEW_FOOT = 6
-local WIDGET_BAR = 26
--- The height of the view of a pane that fills its window, as a length.
-local VIEW = string.format("(100vh - var(--ou-top, %dpx) - var(--ou-head, 0px) - var(--ou-foot, %dpx))", VIEW_TOP, VIEW_FOOT)
--- Tern 0.9.53's own rules for where its panes start and end (`#panel`, `.tn-stage` and a pane's padding), by the
--- classes it keeps on `html`: the layout (Rail has no bar over its panes, Dock keeps its bar under them and the
--- widget bar in its title band), the density (Islands keeps a gap around the panes: Tern's `--tn-inset`), the tabs'
--- side (Studio's tabs at the side leave no bar over the panes, unless the window draws its own controls there; nor do
--- Float's from Tern 1.0.2, unless they hide themselves and leave the panes under those controls),
--- and the widget bar; Float's bar is gone while its pane is typed in (`.tn-typing`, on the panes' stage). In Tern's
--- own lengths, so they follow its zoom; the fallbacks are Tern's at no zoom.
-local CHROME_CSS = table.concat({
-	"html {\n\t--ou-top: var(--tn-inset, 0px);\n\t--ou-foot: var(--tn-inset, 0px);\n}",
-	"html.lay-tiles,\nhtml.lay-studio,\nhtml.lay-float.tabs-h.dense-compact,\nhtml.lay-dock.dense-compact,\n"
-		.. "html:is(.csd, .csd-tl, .tl-sys).lay-float:is(.tabs-h.dense-islands, .tabs-v.tabs-auto) {\n\t--ou-top: var(--tn-bar, 40px);\n}",
-	"html.lay-studio.tabs-v:not(.tabs-auto, .csd) {\n\t--ou-top: var(--tn-inset, 0px);\n}",
-	"html.lay-float.tabs-h.dense-compact:not(.csd, .csd-tl, .tl-sys) .tn-stage.tn-typing {\n\t--ou-top: 0px;\n}",
-	"html.lay-rail.tabs-v.tabs-auto {\n\t--ou-top: calc(var(--tn-band, 40px) + var(--tn-inset, 0px));\n}",
-	"html.lay-dock.dense-islands {\n\t--ou-top: calc(max(var(--tn-bar, 0px), var(--tn-inset, 8px) - var(--tn-card-in, 4px)) + var(--tn-card-in, 4px));\n}",
-	"html.lay-dock {\n\t--ou-foot: calc(var(--tn-dock, 66px) + var(--tn-card-in, 0px));\n}",
-	"html.tn-widgets:not(.lay-dock) {\n\t--ou-foot: calc(var(--tn-inset, 0px) + " .. WIDGET_BAR .. "px);\n}",
-	".tn-pane.headed {\n\t--ou-head: var(--tn-head-h, 30px);\n}",
-}, "\n")
+-- No length in a sheet says how tall a pane is (Tern, to 1.0.7, has `vh`, the window's, and none for a box), but a
+-- container query can ask whether its view, the pane's body, which cuts off what leaves it, is under a height. What
+-- goes by that height here only compares it with a few: the opening composer's room and a stacked block's fold
+-- (`room_css`), and the glass over omp's rows (`covering_css`). So `--ou-view`, which VIEW_CSS sets, is the tallest of
+-- those that the view is no shorter than, and next to any of them says what the view's own height would. A view taller
+-- than all of them sets none: the window's height is as good.
+local VIEW = "var(--ou-view, 100vh)"
+-- How far a pane's top is over its view's.
+local PANE_OVER = 3
 -- Reader's opening composer (`.sf-fresh`, Tern 0.9.53) is placed by its dock's height. The dock sits in the pane's
--- middle (OPEN_MID under the window's), or under the welcome lockup where that is lower, unless its bottom then came
--- within OPEN_BOTTOM of the window's bottom (the widget bar's top): it keeps that far, down to a top OPEN_TOP under
--- the window's. The dock is what omp shows over the composer, the room the line keeps there, the composer's column
--- (OPEN_INPUT tall with one line of input) and OPEN_FOOT under it. (The lockup's foot is 173px down with a tip of
--- one line, a line more with a longer one: nothing a sheet can tell.)
-local OPEN_MID = 17
-local OPEN_BOTTOM = 44
-local OPEN_TOP = 50
+-- middle, or under the welcome lockup where that is lower, unless its bottom then came within OPEN_BOTTOM of its
+-- view's foot: it keeps that far, down to a top OPEN_TOP under its view's. The dock is what omp shows over the
+-- composer, the room the line keeps there, the composer's column (OPEN_INPUT tall with one line of input) and
+-- OPEN_FOOT under it. (The lockup's foot is 133px down its view with a tip of one line, a line more with a longer one:
+-- nothing a sheet can tell.)
+local OPEN_BOTTOM = 38
+local OPEN_TOP = 10
 local OPEN_INPUT = 138
 local OPEN_FOOT = 10
--- Tern holds a Reader dock, that one or a conversation's, as far inside its view's foot as inside its top (OPEN_TOP
--- under the window's, VIEW_TOP the view's), and the composer's box ends OPEN_FOOT over the dock's: room nothing
--- shows in. In a pane too short for its dock the composer's block reaches into it (`room_css`), READER_REACH under
--- the dock's box: all of it but OPEN_EDGE, which the box's foot keeps over the view's.
+-- Tern holds a Reader dock, that one or a conversation's, as far inside its view's foot as inside its top (OPEN_TOP),
+-- and the composer's box ends OPEN_FOOT over the dock's: room nothing shows in. In a pane too short for its dock the
+-- composer's block reaches into it (`room_css`), READER_REACH under the dock's box: all of it but OPEN_EDGE, which the
+-- box's foot keeps over the view's.
 local OPEN_EDGE = 2
-local READER_REACH = OPEN_FOOT + OPEN_TOP - VIEW_TOP - OPEN_EDGE
+local READER_REACH = OPEN_FOOT + OPEN_TOP - OPEN_EDGE
 -- How much taller Tern's opening dock is with the tray's cards than with its dots (264px to 182px with one agent
 -- and nothing else, Tern 0.9.53), and 4px.
 local OPEN_TRAY_OVER_DOTS = 86
@@ -2599,10 +2624,10 @@ local SPINE_DOTS_BACK = 4
 local DOCK_GAP = 4
 local ROOM_YIELDS = 100000
 local REACH_YIELDS = 1000 * ROOM_YIELDS
--- How far over its window's bottom the top of omp's composer column stands (Spine's: of its dock's column, which the
--- block is placed from), with one line of input and no widget bar, by dock (Tern 0.9.53, omp 19.6): what a stacked
--- block folds by (`room_css`). Typed in, with a row of attachments (Console's line is under them), folded (a pane
--- not typed in), and Reader's opening composer (OPEN_LOW). A block reaches its pane's top with nothing over the
+-- How far over its view's foot the top of omp's composer column stands (Spine's: of its dock's column, which the block
+-- is placed from), with one line of input, by dock (Tern 0.9.53 to 1.0.7, omp 19.6 on): what a stacked block folds by
+-- (`room_css`). Typed in, with a row of attachments (Console's line is under them), folded (a pane not typed in), and
+-- Reader's opening composer (OPEN_LOW; folded, OPEN_FOLDED tall). A block reaches its pane's top with nothing over the
 -- composer, or in a pane too short for its dock, where it is over the rows above it: there Reader's composer has
 -- come down by READER_REACH while the line's room gives way, its opening one always (Tern holds that dock's top
 -- in its pane) and a conversation's with anything over it (ROWS_ABOVE: omp's job rows, the working row, Tern's
@@ -2610,31 +2635,33 @@ local REACH_YIELDS = 1000 * ROOM_YIELDS
 -- folds on, as if it went on up.) FOLD_CLEAR: how far under its pane's top the block's top stays.
 local FOLD_CLEAR = 2
 local ATTACHED = ":has(" .. CHIPS .. SHOWN .. ")"
-local OPEN_LOW = OPEN_INPUT + OPEN_EDGE + VIEW_FOOT
+local OPEN_LOW = OPEN_INPUT + OPEN_EDGE
+local OPEN_FOLDED = 36
 local OPEN_ALONE = ":not(:has(> :not(:last-child)" .. SHOWN .. ")):not(:has(> .sf-tray-dotted))"
 local OPEN_UNDER = ":not(.sf-tray-ctx):is(:has(> :not(:last-child)" .. SHOWN .. "), :has(> .sf-tray-dotted))"
 local READER_TALK = ".sf-dock.sf-chat-reader:not(.sf-fresh):not(.sf-tray-ctx)"
 -- (`typed`: a composer typed in, whose block also folds no further than what shows above it has room for, ABOVE)
 local FOLDS: { { dock: string, px: number, typed: boolean? } } = {
-	{ dock = ".sf-dock.sf-chat-console:not(.sf-tray-ctx):not(.sf-folded)", px = 82, typed = true },
-	{ dock = ".sf-dock.sf-chat-console.sf-folded:not(.sf-tray-ctx)", px = 55.5 },
-	{ dock = ".sf-dock.sf-chat-spine:not(.sf-tray-ctx):not(.sf-folded)", px = 85, typed = true },
-	{ dock = ".sf-dock.sf-chat-spine:not(.sf-tray-ctx):not(.sf-folded)" .. ATTACHED, px = 135, typed = true },
-	{ dock = ".sf-dock.sf-chat-spine.sf-folded:not(.sf-tray-ctx)", px = 42 },
-	{ dock = READER_TALK .. ":not(.sf-folded)", px = 114, typed = true },
-	{ dock = READER_TALK .. ":not(.sf-folded)" .. ATTACHED, px = 166, typed = true },
-	{ dock = READER_TALK .. ".sf-folded", px = 62 },
-	{ dock = READER_TALK .. ":not(.sf-folded)" .. ROWS_ABOVE, px = 114 - READER_REACH, typed = true },
-	{ dock = READER_TALK .. ":not(.sf-folded)" .. ROWS_ABOVE .. ATTACHED, px = 166 - READER_REACH, typed = true },
-	{ dock = READER_TALK .. ".sf-folded" .. ROWS_ABOVE, px = 62 - READER_REACH },
+	{ dock = ".sf-dock.sf-chat-console:not(.sf-tray-ctx):not(.sf-folded)", px = 76, typed = true },
+	{ dock = ".sf-dock.sf-chat-console.sf-folded:not(.sf-tray-ctx)", px = 50 },
+	{ dock = ".sf-dock.sf-chat-spine:not(.sf-tray-ctx):not(.sf-folded)", px = 79, typed = true },
+	{ dock = ".sf-dock.sf-chat-spine:not(.sf-tray-ctx):not(.sf-folded)" .. ATTACHED, px = 129, typed = true },
+	{ dock = ".sf-dock.sf-chat-spine.sf-folded:not(.sf-tray-ctx)", px = 36 },
+	{ dock = READER_TALK .. ":not(.sf-folded)", px = 108, typed = true },
+	{ dock = READER_TALK .. ":not(.sf-folded)" .. ATTACHED, px = 160, typed = true },
+	{ dock = READER_TALK .. ".sf-folded", px = 56 },
+	{ dock = READER_TALK .. ":not(.sf-folded)" .. ROWS_ABOVE, px = 108 - READER_REACH, typed = true },
+	{ dock = READER_TALK .. ":not(.sf-folded)" .. ROWS_ABOVE .. ATTACHED, px = 160 - READER_REACH, typed = true },
+	{ dock = READER_TALK .. ".sf-folded" .. ROWS_ABOVE, px = 56 - READER_REACH },
 	{ dock = ".sf-dock.sf-chat-reader.sf-fresh:not(.sf-folded)" .. OPEN_ALONE, px = OPEN_LOW },
 	{ dock = ".sf-dock.sf-chat-reader.sf-fresh:not(.sf-folded)" .. OPEN_ALONE .. ATTACHED, px = OPEN_LOW + 52 },
 	{ dock = ".sf-dock.sf-chat-reader.sf-fresh:not(.sf-folded)" .. OPEN_UNDER, px = OPEN_LOW, typed = true },
 	{ dock = ".sf-dock.sf-chat-reader.sf-fresh:not(.sf-folded)" .. OPEN_UNDER .. ATTACHED, px = OPEN_LOW + 52, typed = true },
+	{ dock = ".sf-dock.sf-chat-reader.sf-fresh.sf-folded:not(.sf-tray-ctx)", px = OPEN_FOLDED + OPEN_EDGE },
 }
 -- A pane too short for its dock (shorter than the room above gives back): Tern holds the dock's top in the pane,
 -- and the composer stands where what omp shows above it puts it, further down than FOLDS has it, out of the pane's
--- foot. The block is over those rows then, and folded by the window's height alone it showed its last row with
+-- foot. The block is over those rows then, and folded by its view's height alone it showed its last row with
 -- room for more over it. What a sheet can tell of those rows gives the least the block's origin (what FOLDS counts
 -- from) is under its view's top, `--ou-above`: with omp's job rows (`job` px with one, `row` more with each
 -- further; omp shows two and a row for the rest), with Tern's dotted tray alone (`dotted`), and with both, or the
@@ -2682,21 +2709,62 @@ local function covering_css(settings: Settings): string
 	local spine = if glass == "" then "" else "\n" .. host(".sf-dock.sf-chat-spine" .. ROWS_ABOVE) .. ":not(:hover) {" .. glass .. "\n}"
 	return "\n" .. meter(docks) .. " {\n\tz-index: 2;\n}\n" .. host(docks) .. ":not(:hover) {\n\tz-index: 1;" .. glass .. "\n}" .. spine
 end
--- `room_scope`: the panes the room is for (unfocused_sheet's other panes); nil, every agent pane.
+-- How tall a view a stacked block of `fits` rows needs, over a composer whose column's top stands `px` over the view's
+-- foot (0: what the block itself takes, over that top).
+local function fold_view(px: number, fits: number): number
+	return FOLD_CLEAR - PANE_OVER + METER_ABOVE + 1 + LIFT_PX - 2 + px + fits * LINE_ROW
+end
+-- Over Reader's opening composer: how far a line `height` px tall reaches over the dock with the line's room in it, and
+-- how tall a view holds that line 8px under its pane's top (`more`: a row of attachments makes the column taller).
+local function open_over(height: number): number
+	return METER_ABOVE + 1 + LIFT_PX + height - ROOM_PX
+end
+local function open_view(height: number, more: number): number
+	return 8 - PANE_OVER + open_over(height) + ROOM_PX + OPEN_INPUT + OPEN_FOOT + OPEN_BOTTOM + more
+end
+-- `--ou-view` (see VIEW), a rule for each height anything here compares a view with, tallest first: of those the view is
+-- under, the last one's holds, which names the next height down (0 under them all). Every line's, whatever its rows:
+-- the sheets of a tab's panes set the same.
+local VIEW_CSS = (function(): string
+	local heights = { COVER_VIEW }
+	for rows = 1, STACK_ROWS do
+		table.insert(heights, open_view(rows * LINE_ROW - 2, 0))
+		table.insert(heights, open_view(rows * LINE_ROW - 2, 52))
+		for _, fold in FOLDS do
+			table.insert(heights, fold_view(fold.px, rows))
+		end
+	end
+	table.sort(heights)
+	local rules = { ".tn-body:has(> .tv) {\n\tcontainer: ou-view / size;\n}" }
+	for i = #heights, 1, -1 do
+		if heights[i] ~= heights[i + 1] then
+			local down = i - 1
+			while down > 0 and heights[down] == heights[i] do
+				down -= 1
+			end
+			table.insert(rules, string.format("@container ou-view (height < %spx) {\n\t.sf-dock {\n\t\t--ou-view: %spx;\n\t}\n}", num(heights[i]), num(heights[down] or 0)))
+		end
+	end
+	return table.concat(rules, "\n")
+end)()
+-- `room_scope`: the panes the room is for (unfocused_sheet's other panes); nil, every agent pane. A dock without a line
+-- keeps none: Tern's compact one (NOT_COMPACT), and any with a dialog over its composer (DIALOG).
+local BARE_DOCK = ".sf-dock:not(.sf-compact, " .. DIALOG .. ")"
 local room_scope: string? = nil
 local function room_css(line: Line, settings: Settings): string
 	local rules: { string } = {}
 	local function rule(selectors: { string }, body: string)
 		local all: { string } = {}
 		for _, list in selectors do
-			for _, selector in string.split(list, ",\n") do
+			for _, any_dock in string.split(list, ",\n") do
+				local selector = string.gsub(any_dock, "%.sf%-dock", BARE_DOCK, 1)
 				table.insert(all, if room_scope then (room_scope :: string) .. " " .. selector else selector)
 			end
 		end
 		table.insert(rules, table.concat(all, ",\n") .. " {\n\t" .. body .. "\n}")
 	end
-	-- (the window's own, so they are named without the room's panes)
-	table.insert(rules, CHROME_CSS)
+	-- (every pane's own, so they are named without the room's panes)
+	table.insert(rules, VIEW_CSS)
 	local room = "margin-top: " .. num(ROOM_PX) .. "px;"
 	-- (Tern 0.9.57 gives Spine's composer a margin of its own, `--sp-context-room` above its top, which its padding
 	-- gives back, in a rule more specific than any room rule here: the room comes on top of that, over it)
@@ -2913,7 +2981,6 @@ local function room_css(line: Line, settings: Settings): string
 			-- taller.)
 			local count = if line.rows then #(line.rows :: { StackRow }) else 1
 			if count > 1 then
-				local over = PANE_TOP - VIEW_TOP - VIEW_FOOT + FOLD_CLEAR + METER_ABOVE + 1 + LIFT_PX - 2
 				for _, fold in FOLDS do
 					local cuts: { string } = {}
 					local skips: { string } = {}
@@ -2922,11 +2989,11 @@ local function room_css(line: Line, settings: Settings): string
 						local short = if fold.typed
 							then string.format(
 								"calc(min(%spx - %s, %spx - var(--ou-above, 0px)) * 1000)",
-								num(over + fold.px + fits * LINE_ROW),
+								num(fold_view(fold.px, fits)),
 								VIEW,
-								num(over + VIEW_FOOT + fits * LINE_ROW)
+								num(fold_view(0, fits))
 							)
-							else string.format("calc((%spx - %s) * 1000)", num(over + fold.px + fits * LINE_ROW), VIEW)
+							else string.format("calc((%spx - %s) * 1000)", num(fold_view(fold.px, fits)), VIEW)
 						table.insert(cuts, string.format("clamp(0px, %s, %spx)", short, num(LINE_ROW)))
 						-- (past the block of `fits` rows)
 						table.insert(skips, string.format("clamp(0px, %s, %spx)", short, num(fits * LINE_ROW)))
@@ -2956,7 +3023,7 @@ local function room_css(line: Line, settings: Settings): string
 	end
 	-- Reader's opening composer in a short pane: Tern holds the dock's top in the pane (OPEN_TOP), but the line reaches
 	-- `over` px above the dock (its room there is ROOM_PX; the rest lies over what's above the dock), and left the pane,
-	-- a stacked block by its first rows. While nothing shows above the composer and the window is too short to hold the
+	-- a stacked block by its first rows. While nothing shows above the composer and the pane is too short to hold the
 	-- line's top 8px under the pane's, the dock holds all of the line: `--ou-open` more room over the composer, which
 	-- comes down under the line. Tern keeps the dock's height in a pane too short for it, so as a margin that room
 	-- came off the composer: its column was squashed and omp's bar hung under its box. It is a box of the dock's
@@ -2965,12 +3032,10 @@ local function room_css(line: Line, settings: Settings): string
 	-- its box. Only the line's own room (ROOM_PX, the composer's margin) stays in a pane shorter still: the line is
 	-- then at its pane's top, a stacked block folded to a row (FOLDS).
 	if settings.place ~= "below" then
-		local over = METER_ABOVE + 1 + LIFT_PX + line_height(line) - ROOM_PX
-		-- (as a height of the pane's view, VIEW)
-		local short = PANE_TOP + 8 + over + ROOM_PX + OPEN_INPUT + OPEN_FOOT + OPEN_BOTTOM - VIEW_TOP - VIEW_FOOT
+		local height = line_height(line)
 		local alone = ".sf-dock.sf-chat-reader.sf-fresh" .. OPEN_ALONE
 		local function open(more: number): string
-			return string.format("--ou-open: clamp(0px, calc((%spx - %s) * 1000), %spx);", num(short + more), VIEW, num(over))
+			return string.format("--ou-open: clamp(0px, calc((%spx - %s) * 1000), %spx);", num(open_view(height, more)), VIEW, num(open_over(height)))
 		end
 		rule({ alone }, open(0))
 		-- (a row of attachments makes the column 52px taller)
@@ -3323,7 +3388,7 @@ end
 -- is the row's own last line (`room_css`), which a pane too short for its dock takes back: the row's foot stays Tern's
 -- 20px over the meter, the target with it, and the line then lies over the attachments, which come before it: there
 -- the meter (the line on it) and the target under it go over them, as they do over Console's input box Under the bar.
-local function console_attached_css(align: string, top: string, width: string, below: boolean): string
+local function console_attached_css(resting: string, align: string, top: string, width: string, below: boolean): string
 	local row = line_pane .. " .sf-chat-console" .. (if below then " " else ":not(.sf-tray-ctx) ") .. CHIPS .. SHOWN
 	local slot = " > .sf-card:first-child > .sf-card-head > .sf-card-end:is(.sf-hidden, .sf-void)"
 	-- (Under the bar, in the input's box: the capsule's pad in from its sides, see UNDER_STYLES)
@@ -3343,7 +3408,7 @@ local function console_attached_css(align: string, top: string, width: string, b
 		local lifted = ".sf-dock.sf-chat-console.sf-tray-ctx:not(.sf-folded)"
 		local on = meter(lifted .. ATTACHED)
 		css ..= "\n" .. on .. "::before,\n" .. on .. "::after {\n\tdisplay: none;\n}\n"
-			.. line_pane .. " " .. lifted .. " " .. CHIPS .. SHOWN .. slot .. "::before {\n\topacity: 1;\n}"
+			.. line_pane .. " " .. lifted .. " " .. CHIPS .. SHOWN .. slot .. ":not(:hover)::before {" .. resting .. "\n}"
 	end
 	-- (a folded composer's row keeps nothing under it, see `room_css`: the target is where it is without attachments)
 	return css
@@ -3391,9 +3456,42 @@ local function card_gap_css(settings: Settings): string
 		.. " {\n\t--ou-gap: " .. num(SPINE_CARD_GAP) .. "px;\n}"
 end
 
+-- A composer with a tab on its top edge (TAB): the line there is the target's copy, at rest as well (`resting`, see
+-- `resting_copy`), and the target goes where the tab leaves the line room. `--ou-tab`: how much lower that is;
+-- `--bud-h`: the tab's height, which a Tern without tabs has none of.
+local TAB_CLEAR = 8
+local function tab_css(resting: string, settings: Settings): string
+	local tabbed = ".sf-dock:has(" .. EDITOR .. " > " .. TAB .. ")"
+	-- (a folded composer has its glass's text tones on the meter, but not on the row the target is in)
+	local folded = string.gsub(REST_INKS, "var%(%-%-t(%d)%)", "var(--glass-t%1, var(--t%1))")
+	local css = host(tabbed) .. ":not(:hover)::before {" .. resting .. "\n}\n"
+		.. host(tabbed .. ".sf-folded") .. ":not(:hover)::before {" .. folded .. "\n}"
+	local function lower(dock: string, by: string)
+		css ..= "\n" .. host(tabbed .. dock) .. " {\n\t--ou-tab: " .. by .. ";\n}"
+	end
+	-- Console's tab takes its room in the column, over the input's box: the box, and the meter on it, are that much lower
+	local console = ".sf-chat-console:not(.sf-tray-ctx)"
+	if settings.place == "below" then
+		lower(console, "var(--bud-h, 0px)")
+		return css
+	end
+	lower(console .. ".sf-folded", "var(--bud-h, 0px)")
+	-- what stands on the composer's edge, Above the bar's line (Spine's is under the hairline) and Stacked's block,
+	-- keeps clear of the tab (a folded composer shows none)
+	local clear = num(TAB_CLEAR) .. "px"
+	lower(console .. ":not(.sf-folded)", "max(0px, var(--bud-h, 0px) - " .. clear .. ")")
+	lower(
+		":not(.sf-chat-console):not(.sf-tray-ctx):not(.sf-folded)" .. (if settings.place == "stack" then "" else ":not(.sf-chat-spine)"),
+		"max(0px - " .. clear .. ", 0px - var(--bud-h, 0px))"
+	)
+	-- Tern's agents tray, and the line over it, make room for the tab (Console's tray stays)
+	lower(".sf-tray-ctx:not(.sf-chat-console):not(.sf-folded)", "calc(0px - var(--bud-h, 0px))")
+	return css
+end
+
 -- The geometry for Display's Position (ROW_CSS or STACK_CSS), filled for the line's pane; `card`: its card's
--- width in px (see `host_width`).
-local function geometry_css(line: Line, settings: Settings, card: number?): string
+-- width in px (see `host_width`); `resting`: the hover's copy as the line at rest (`resting_copy`).
+local function geometry_css(line: Line, settings: Settings, card: number?, resting: string): string
 	local align = settings.align
 	local stacked = settings.place == "stack"
 	local wraps = not stacked and #visible_steps(line) > 1
@@ -3471,7 +3569,8 @@ local function geometry_css(line: Line, settings: Settings, card: number?): stri
 			then "top: calc(100% + 4px + " .. TRAY_LIFT .. ");\n\tbottom: auto;\n\tmargin-bottom: 0;"
 			else vars.LINE_Y
 		-- under the hairline: the line 4px under the meter (14px tall), and the target 1px above the line
-		vars.HOST_TOP = if below then num(4 + 14 - METER_ABOVE - 1) .. "px" else above_top(line_height(line))
+		-- (`--ou-tab`: beside a tab, see `tab_css`)
+		vars.HOST_TOP = "calc(" .. (if below then num(4 + 14 - METER_ABOVE - 1) .. "px" else above_top(line_height(line))) .. " + var(--ou-tab, 0px))"
 		-- over the tray Tern lifts the meter from TRAY_METER_ABOVE over the column's top, not METER_ABOVE: the target
 		-- TRAY_SHIFT lower
 		vars.TRAY_HOST_TOP = if below
@@ -3522,6 +3621,7 @@ local function geometry_css(line: Line, settings: Settings, card: number?): stri
 		vars.SPINE = spine(ROW_SPINE_CSS)
 		local css = fill(ROW_CSS, vars)
 		local attached = console_attached_css(
+			resting,
 			align,
 			vars.HOST_TOP,
 			host_width(line, if below then "calc(100% - 12px)" else "100%", card),
@@ -3534,12 +3634,11 @@ local function geometry_css(line: Line, settings: Settings, card: number?): stri
 		vars.SPINE = spine(ALIGN_SPINE_CSS)
 		return css .. "\n" .. fill(ROW_ALIGN_CSS, vars) .. "\n" .. attached
 	end
-	vars.HOST_TOP = above_top(line_height(line))
 	local folds = line.folds
+	-- (a block folded in a short pane, see `room_css`: its target starts as much lower as the block is shorter,
+	-- `--ou-cut`; its boxes, as tall as all the blocks it folds to, go down by those under the one that shows)
+	vars.HOST_TOP = "calc(" .. above_top(line_height(line)) .. " + var(--ou-tab, 0px)" .. (if folds then " + var(--ou-cut, 0px))" else ")")
 	if folds then
-		-- (a block folded in a short pane, see `room_css`: its target starts as much lower as the block is shorter,
-		-- `--ou-cut`; its boxes, as tall as all the blocks it folds to, go down by those under the one that shows)
-		vars.HOST_TOP = "calc(" .. vars.HOST_TOP .. " + var(--ou-cut, 0px))"
 		vars.LIFT = string.format(
 			"calc(%spx + var(--ou-skip, 0px) - var(--ou-cut, 0px))",
 			num(LIFT_PX - (line_height(folds :: Line) - line_height(line)))
@@ -3548,7 +3647,7 @@ local function geometry_css(line: Line, settings: Settings, card: number?): stri
 	vars.SPINE = spine(STACK_SPINE_CSS)
 	vars.TRAY_TERM = TRAY_TERM
 	return fill(STACK_CSS, vars)
-		.. "\n" .. console_attached_css(align, vars.HOST_TOP, host_width(line, "100%", card), false)
+		.. "\n" .. console_attached_css(resting, align, vars.HOST_TOP, host_width(line, "100%", card), false)
 		.. "\n" .. reader_attached_css(line, card, align)
 end
 
@@ -3566,9 +3665,10 @@ local function line_css(line: Line, model: Model, settings: Settings, card: numb
 	local drawn = folded or line
 	local paint = line_paint(drawn)
 	local short = line.short
-	local rest = decor(drawn, 55, 0, true)
+	local rest = decor(drawn, true, 0, true)
 	-- hovered, the copy's two rows put its layers a row down (see below)
-	local lit = decor(drawn, 70, if short then LINE_ROW else 0, false)
+	local lit = decor(drawn, true, if short then LINE_ROW else 0, false)
+	local resting = resting_copy(drawn, lit)
 	local function more(list: { string }): string
 		return if #list > 0 then ", " .. table.concat(list, ", ") else ""
 	end
@@ -3627,6 +3727,8 @@ local function line_css(line: Line, model: Model, settings: Settings, card: numb
 		copy_top = num(1 - LINE_ROW) .. "px"
 	end
 	return fill(LINE_CSS, {
+		REST_INKS = REST_INKS,
+		TIP_HOVER = TIP_HOVER,
 		METER = meter(),
 		CHIPS = line_pane .. " " .. CHIPS,
 		FOLDED_CHIPS = line_pane .. " .sf-folded " .. CHIPS .. SHOWN,
@@ -3649,6 +3751,7 @@ local function line_css(line: Line, model: Model, settings: Settings, card: numb
 		HOVER_PAINT_SIZE = hover_size,
 		TIPS_CSS = if #rest.images > 0 or line.ghosts
 			then fill(TIPS_CSS, {
+				REST_INKS = REST_INKS,
 				METER = meter(),
 				HEIGHT = height,
 				CLIP = clip,
@@ -3665,7 +3768,7 @@ local function line_css(line: Line, model: Model, settings: Settings, card: numb
 				SIZES = if #rest.images > 0 then table.concat(rest.sizes, ", ") else "auto",
 			})
 			else "",
-		GEOMETRY = geometry_css(line, settings, card) .. "\n" .. card_gap_css(settings),
+		GEOMETRY = geometry_css(line, settings, card, resting) .. "\n" .. tab_css(resting, settings) .. "\n" .. card_gap_css(settings) .. "\n" .. dialog_css(),
 		HOVER_IMAGES = more(lit.images),
 		HOVER_POSITIONS = more(lit.positions),
 		HOVER_SIZES = more(lit.sizes),
@@ -4540,7 +4643,7 @@ local function card_css(rows: { Row }, target: string?, side: string?, host_px: 
 			end
 			-- a background-position percentage places the layer's own share of the slack: this centers the tip on it
 			layer(
-				tip_image(b, 70),
+				tip_image(b, "70%"),
 				string.format(
 					"calc(%s%% + %spx) %spx",
 					num(share * 100),
@@ -4835,7 +4938,7 @@ local function pulse_css(top: Line, p: Pulse): string
 				strength = 80
 			end
 			local k = over or #images + 1
-			table.insert(images, k, tip_image(ink, strength))
+			table.insert(images, k, tip_image(ink, strength .. "%"))
 			table.insert(images, k + 1, trail_image(ink))
 			table.insert(positions, k, string.format("%spx %spx", num(x - w / 2), num(y - h / 2)))
 			table.insert(positions, k + 1, string.format("%spx %spx", num(x - trail), num(y - TRAIL_H / 2)))
@@ -4922,14 +5025,14 @@ end
 
 -- Hides the status facts the line redraws from the focused pane's bar (or, `scope`, other panes'), by their exact
 -- ids: `hook-N` numbers depend on which statuses a session has set, so another pane's `hook-1` may be another
--- extension's.
+-- extension's. (Not where there is no line: NOT_COMPACT.)
 local function hide_css(ids: { string }, scope: string?): string
 	if #ids == 0 then
 		return ""
 	end
 	local selectors: { string } = {}
 	for _, id in ids do
-		table.insert(selectors, (scope or line_pane) .. " [data-role='omp.composer.bar'] [data-id=" .. css_string(id) .. "]")
+		table.insert(selectors, (scope or line_pane) .. " [data-role='omp.composer.bar'] [data-id=" .. css_string(id) .. "]" .. NOT_COMPACT)
 	end
 	return table.concat(selectors, ",\n") .. " {\n\tdisplay: none !important;\n}\n"
 end
@@ -5090,6 +5193,9 @@ return {
 	sheet = sheet,
 	unfocused_sheet = unfocused_sheet,
 	UNFOCUSED_PANE = UNFOCUSED_PANE,
+	BARE_DOCK = BARE_DOCK,
+	NOT_COMPACT = NOT_COMPACT,
+	ON_METER = ON_METER,
 	hide_css = hide_css,
 	install = install,
 	PANEL_KEYS = PANEL_KEYS,

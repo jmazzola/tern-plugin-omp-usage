@@ -70,6 +70,11 @@ until you click into one. Their line catches up with a model switch or a countdo
 
 <img src="images/line-unfocused.png" alt="Two omp panes side by side: the focused one on the right with its full composer and the usage line above its context bar, and the one on the left folded to a single row with the same line, Claude's weekly window at 90% left with a saved reset and its Fable weekly window at 87% left, above its context bar" width="1096">
 
+While omp has something open over the composer (a `/live` call, a question, a tool approval), Tern puts its context bar
+away, and the line goes with it. Both are back as soon as it closes. Tern's quick terminal in its Summon style has a
+composer too small for the line: there's none in it. Until the chat starts, omp's own usage status shows there instead,
+if it fits.
+
 Tern's chats scroll under the composer, so the line sits on a strip of Liquid Glass: a faint tint with a lit rim and a
 sheen, which softens the chat behind it without hiding it. **Line background** in the panel makes it Solid (opaque),
 or Clear (no background at all). Here's the same moment Clear, then Glass:

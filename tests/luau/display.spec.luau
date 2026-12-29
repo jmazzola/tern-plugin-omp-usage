@@ -1111,14 +1111,34 @@ end)
 
 describe("Display, where the line sits", function()
 	local EDITOR = ".sf-col[data-role^='omp.editor']"
-	local function sheet_of(kv: { [string]: any }?): string
+	local function whole_sheet_of(kv: { [string]: any }?): (string, any)
 		local _, data, render = setup(kv)
 		local _, model, settings = drawn(data, render, nil)
-		return render.sheet(model, settings, nil, "hint")
+		return render.sheet(model, settings, nil, "hint"), render
 	end
-	-- The height of the view of a pane that fills its window, as the sheet writes it: the window's less what Tern's
-	-- chrome takes over the pane (a header's too) and under it.
-	local VIEW = "(100vh - var(--ou-top, 40px) - var(--ou-head, 0px) - var(--ou-foot, 6px))"
+	-- The sheet as the tests read it: its selectors without what keeps the line and its room from a composer that has
+	-- none (a dialog over it, Tern's compact one), and without what a tab on the composer changes (tests of their own,
+	-- next).
+	local function sheet_of(kv: { [string]: any }?): string
+		local sheet, render = whole_sheet_of(kv)
+		for part, plain in { [render.BARE_DOCK] = ".sf-dock", [render.ON_METER] = "", [render.NOT_COMPACT] = "" } do
+			sheet = table.concat(string.split(sheet, part), plain)
+		end
+		sheet = string.gsub(sheet, "calc%((%-?[%d.]+px) %+ var%(%-%-ou%-tab, 0px%)%)", "%1")
+		return (string.gsub(sheet, " %+ var%(%-%-ou%-tab, 0px%)", ""))
+	end
+	-- The height of a pane's view, as the sheet writes it: what its container queries set for it.
+	local VIEW = "var(--ou-view, 100vh)"
+	-- What that comes to in `sheet` for a view `view` px tall: of the queries the view is under, the last one's.
+	local function said_view(sheet: string, view: number): number
+		local said = math.huge
+		for under, px in string.gmatch(sheet, "@container ou%-view %(height < ([%d.]+)px%) {\n\t%.sf%-dock {\n\t\t%-%-ou%-view: ([%d.]+)px;\n\t}\n}") do
+			if view < (tonumber(under) :: number) then
+				said = tonumber(px) :: number
+			end
+		end
+		return said
+	end
 	-- How many of a stacked block's `count` rows `sheet` shows in `dock` (the rule's selector) while the pane's view is
 	-- `view` px tall: a row goes for each height the dock's fold names that the view is under.
 	local function rows_shown(sheet: string, dock: string, count: number, view: number): number
@@ -1126,8 +1146,8 @@ describe("Display, where the line sits", function()
 		ok(from ~= nil, "a fold for " .. dock)
 		local to = string.find(sheet, ";\n", from :: number, true) :: number
 		local shown = count
-		for px in string.gmatch(string.sub(sheet, from :: number, to), "([%d.]+)px %- %(100vh %- var%(%-%-ou%-top, 40px%) %- var%(%-%-ou%-head, 0px%) %- var%(%-%-ou%-foot, 6px%)%)") do
-			if (tonumber(px) :: number) > view then
+		for px in string.gmatch(string.sub(sheet, from :: number, to), "([%d.]+)px %- var%(%-%-ou%-view, 100vh%)") do
+			if (tonumber(px) :: number) > said_view(sheet, view) then
 				shown -= 1
 			end
 		end
@@ -1148,6 +1168,107 @@ describe("Display, where the line sits", function()
 		end
 		return shown
 	end
+
+	it("goes away whole while omp has a dialog over the composer (a call, a question): the line, its capsule, and the room they take", function()
+		for _, place in { "above", "below", "stack" } do
+			local sheet, render = whole_sheet_of({ ["omp-usage.place"] = place })
+			local gone = ""
+			for selectors in string.gmatch(sheet_of({ ["omp-usage.place"] = place }), "\n([^\n{}@][^{}]*) {\n\tdisplay: none !important;\n}") do
+				if has(selectors, ".tn-pane.on .sf-dock:has(> .sf-col > .sf-col[data-role='omp.dock.dialog']") then
+					gone ..= selectors
+				end
+			end
+			for _, what in { ".sf-meter[data-role='omp.composer.context']::before", ".sf-meter[data-role='omp.composer.context']::after", ".sf-row[data-role='omp.composer.chips']:is(.sf-hidden, .sf-void)" } do
+				ok(has(gone, what), place .. ": hidden there, " .. what)
+			end
+			local rooms = 0
+			for selectors, body in string.gmatch(sheet, "\n([^\n{}@][^{}]*) {\n([^{}]*)\n}") do
+				if string.find(body, "margin") or string.find(body, "padding") or string.find(body, "flex:") or string.find(body, "order:") then
+					for _, selector in string.split(selectors, ",\n") do
+						if string.sub(selector, 1, 8) == ".sf-dock" then
+							rooms += 1
+							ok(has(selector, render.BARE_DOCK), place .. ": no room there, " .. selector)
+						end
+					end
+				end
+			end
+			ok(rooms > 0, place .. ": rules that make room")
+		end
+	end)
+
+	it("leaves Tern's compact composer alone (its quick terminal as a card), whose context bar is a ring in a chat", function()
+		for _, place in { "above", "below", "stack" } do
+			local sheet, render = whole_sheet_of({ ["omp-usage.place"] = place })
+			-- each rule for the bar the line is drawn on, and for the target (whose selector ends in its slot's)
+			for named, but in {
+				[".sf-meter[data-role='omp.composer.context']"] = render.ON_METER,
+				[":is(.sf-hidden, .sf-void))"] = render.NOT_COMPACT,
+			} do
+				local rest = string.split(sheet, named)
+				ok(#rest > 1, place .. ": names " .. named)
+				for i = 2, #rest do
+					eq(string.sub(rest[i], 1, #but), but, place .. ": after " .. named)
+				end
+				ok(has(but, ".sf-compact *"), "not in a compact one")
+			end
+			ok(has(render.BARE_DOCK, ".sf-compact"), "nor the room")
+		end
+	end)
+
+	-- omp puts a tab on the composer's top edge for a `!`, `$` or `?` draft and a side chat, and Tern runs its context
+	-- line round it with the bar's own `::after`: the line's bars went, and in Console its text left its capsule
+	it("beside a tab on the composer (a command, a question on the side), leaves the context bar to Tern and draws the line on its target", function()
+		local TAB = "[data-role='omp.composer.line'] > [data-role='omp.composer.mode']"
+		local tabbed = ".tn-pane.on .sf-dock:has(" .. EDITOR .. " > " .. TAB .. ")"
+		-- how far down the target goes there, by dock
+		local function lowered(sheet: string): { [string]: string }
+			local by: { [string]: string } = {}
+			for selector, px in string.gmatch(sheet, "\n([^\n{}]*) {\n\t%-%-ou%-tab: ([^\n]*);\n}") do
+				eq(string.sub(selector, 1, #tabbed), tabbed, "only beside a tab")
+				by[string.match(string.sub(selector, #tabbed + 1), "^(%S*)") :: string] = px
+			end
+			return by
+		end
+		local lift, tab = "max(0px - 8px, 0px - var(--bud-h, 0px))", "var(--bud-h, 0px)"
+		local console, plain = ".sf-chat-console:not(.sf-tray-ctx)", ":not(.sf-chat-console):not(.sf-tray-ctx):not(.sf-folded)"
+		-- over the composer: its tab in Console, folded or not, and Tern's agents tray, which rises by the tab
+		local over = {
+			[console .. ".sf-folded"] = tab,
+			[console .. ":not(.sf-folded)"] = "max(0px, var(--bud-h, 0px) - 8px)",
+			[".sf-tray-ctx:not(.sf-chat-console):not(.sf-folded)"] = "calc(0px - var(--bud-h, 0px))",
+		}
+		local wanted = {
+			above = { [plain .. ":not(.sf-chat-spine)"] = lift },
+			stack = { [plain] = lift },
+			below = { [console] = tab },
+		}
+		for place, docks in wanted do
+			local sheet, render = whole_sheet_of({ ["omp-usage.place"] = place })
+			ok(has(render.ON_METER, ":has(> " .. TAB .. ") > *"), "no rule for the bar beside a tab")
+			local from = string.find(sheet, "\n" .. tabbed .. " :is(", 1, true)
+			ok(from ~= nil, place .. ": the target's copy there")
+			local rule = string.match(sheet, "^[^\n]*:not%(:hover%)::before {\n([^{}]*)\n}", (from :: number) + 1) or ""
+			ok(has(rule, "\topacity: 1;\n\ttransition: none;") and has(rule, "--ou-num-ok: var(--t2);") and has(rule, "--ou-tip: 55%;"), place .. ": shows at rest, in the line's tones")
+			local folded = string.match(sheet, "\n%.tn%-pane%.on %.sf%-dock:has[^\n]*%.sf%-folded :is[^\n]*:not%(:hover%)::before {\n([^{}]*)\n}") or ""
+			ok(has(folded, "--ou-num-ok: var(--glass-t2, var(--t2));"), place .. ": in a composer not typed in, in those its context bar has there")
+			for dock, px in if place == "below" then {} else over do
+				docks[dock] = px
+			end
+			eq(lowered(sheet), docks, place .. ": clear of the tab, in Console down by it")
+		end
+	end)
+
+	it("keeps a stacked block's repeated names faint beside a tab, where one color paints each row", function()
+		local _, data, render = setup({ ["omp-usage.place"] = "stack" })
+		local line, model, settings = drawn(data, render, nil)
+		eq(line.ghosts, { "", "Claude", "Claude" }, "the rows that repeat a name")
+		local sheet = render.sheet(model, settings, nil, "hint")
+		local faint = "linear-gradient(rgb(0 0 0 / 22%), rgb(0 0 0 / 22%))"
+		-- (each of them, and those of the shorter blocks a short pane folds to)
+		ok(has(sheet, "mask-image: linear-gradient(#000, #000), " .. faint .. ", " .. faint), "a part of them cut out")
+		ok(has(sheet, "mask-position: 0 0, 0px 15px, 0px 30px"), "on their rows")
+		ok(has(sheet, "mask-size: 100% 100%, 36px 15px, 36px 15px"), "as wide as the name")
+	end)
 
 	it("Above the bar: room over every composer, and the line lifted clear of the context bar's labels", function()
 		local sheet = sheet_of(nil)
@@ -1355,7 +1476,7 @@ describe("Display, where the line sits", function()
 		ok(has(below, ".tn-pane.on .sf-chat-console.sf-folded:not(.sf-tray-ctx) " .. chips .. slot .. " {\n\ttop: calc(100% + 5.5px);\n}"), "its target in the input's box, where it is without attachments")
 	end)
 
-	it("Stacked folds its block in a window too short for it and the composer", function()
+	it("Stacked folds its block in a pane too short for it and the composer", function()
 		local sheet = sheet_of({ ["omp-usage.place"] = "stack" })
 		-- (`--ou-cut`: a row less each time; `--ou-skip`: past the block of three rows, then the one of two)
 		-- (`folded`: a composer not typed in, which folds by the view alone; typed in, also no further than what
@@ -1378,7 +1499,8 @@ describe("Display, where the line sits", function()
 		ok(has(sheet, ".sf-dock.sf-chat-console:not(.sf-tray-ctx):not(.sf-folded)" .. cut(135.5, 120.5)), "Console: its composer's top is 76px over its view's foot")
 		ok(has(sheet, ".sf-dock.sf-chat-spine:not(.sf-tray-ctx):not(.sf-folded)" .. cut(138.5, 123.5)), "Spine: 79px")
 		ok(has(sheet, ".sf-dock.sf-chat-reader:not(.sf-fresh):not(.sf-tray-ctx):not(.sf-folded)" .. cut(167.5, 152.5)), "Reader: 108px")
-		ok(has(sheet, ".sf-dock.sf-chat-console.sf-folded:not(.sf-tray-ctx)" .. cut(109, 94, true)), "a folded composer is shorter")
+		ok(has(sheet, ".sf-dock.sf-chat-console.sf-folded:not(.sf-tray-ctx)" .. cut(109.5, 94.5, true)), "a folded composer is shorter")
+		ok(has(sheet, ".sf-dock.sf-chat-reader.sf-fresh.sf-folded:not(.sf-tray-ctx)" .. cut(97.5, 82.5, true)), "Reader's opening one too, which stands 38px over the foot: its block ran past the pane's top")
 		ok(has(sheet, ":has(" .. EDITOR .. " > .sf-row[data-role='omp.composer.chips']:not(.sf-void):not(.sf-hidden))" .. cut(188.5, 173.5)), "Spine's attachments make it 50px taller")
 		ok(has(sheet, "height: calc(45px - var(--ou-cut, 0px));"), "the target is as much shorter as the block")
 		ok(has(sheet, "top: calc(-60.5px + var(--ou-cut, 0px));"), "and starts as much lower: the block stays in the pane")
@@ -1402,29 +1524,37 @@ describe("Display, where the line sits", function()
 		ok(has(one, "height: 13px;") and has(one, "margin-bottom: 5px;"), "which is drawn as the line Above the bar is")
 	end)
 
-	it("folds by the room its pane really has: Tern's layouts, pane headers and the widget bar", function()
+	it("folds by the height of its own pane, a split's as a window's", function()
+		-- (each pane's body answers for itself: a block in the upper of two panes went by the window's height, and ran
+		-- past its pane's top)
+		for _, kv in {
+			{ ["omp-usage.place"] = "stack" },
+			{ ["omp-usage.place"] = "stack", ["omp-usage.mode"] = "all" },
+			{ ["omp-usage.place"] = "above" },
+			{ ["omp-usage.place"] = "above", ["omp-usage.mode"] = "all" },
+		} do
+			local sheet = sheet_of(kv)
+			local name = kv["omp-usage.place"] .. " " .. (kv["omp-usage.mode"] or "current")
+			ok(has(sheet, ".tn-body:has(> .tv) {\n\tcontainer: ou-view / size;\n}"), name .. ": a pane's body is what the queries measure")
+			ok(not has(sheet, "100vh -"), name .. ": nothing counts from the window's height")
+			-- what the queries say compares with every height the sheet names as the view's own height does
+			local named = 0
+			for px in string.gmatch(sheet, "([%d.]+)px %- var%(%-%-ou%-view, 100vh%)") do
+				local height = tonumber(px) :: number
+				named += 1
+				for _, view in { 0, height - 40, height - 0.5, height, height + 0.5, height + 40, 2000 } do
+					if (said_view(sheet, view) < height) ~= (view < height) then
+						error(string.format("%s: a view of %gpx reads %g beside %gpx", name, view, said_view(sheet, view), height))
+					end
+				end
+			end
+			ok(named > 0, name .. ": it names some")
+		end
 		local sheet = sheet_of({ ["omp-usage.place"] = "stack" })
 		local console = ".sf-dock.sf-chat-console:not(.sf-tray-ctx):not(.sf-folded)"
-		-- A block of three rows in Console, in a window `window` px tall whose chrome leaves a pane's view `top` px under
-		-- its top (`head` more under a pane header) and `foot` over its bottom, as Tern 0.9.53 lays them out
-		local function rows(window: number, top: number, foot: number, head: number?): number
-			return rows_shown(sheet, console, 3, window - top - (head or 0) - foot)
-		end
-		-- (the composer's top is 76px over the view's foot and the line reaches 17.5px over that: three rows take
-		-- 135.5px)
-		eq({ rows(183, 40, 6), rows(181, 40, 6), rows(166, 40, 6) }, { 3, 2, 1 }, "Tiles, as it always folded: its bar's 40px, and 6px under the pane")
-		eq({ rows(213, 40, 6, 30), rows(205, 40, 6, 30), rows(170, 40, 6, 30) }, { 3, 2, 1 }, "under a pane header the view starts 30px lower: the block lost its first rows behind it")
-		eq({ rows(205, 0, 66), rows(186, 0, 66), rows(170, 0, 66) }, { 3, 1, 1 }, "Dock keeps 66px under its panes: the block left the pane's top")
-		eq({ rows(170, 0, 0), rows(136, 0, 0), rows(135, 0, 0) }, { 3, 3, 2 }, "Rail has nothing over or under its panes: the block folded with room to spare")
-		eq({ rows(209, 40, 32), rows(207, 40, 32) }, { 3, 2 }, "the widget bar takes 26px")
-		-- where Tern's own sheets put a pane, by the classes it keeps on `html`, in its own lengths
-		ok(has(sheet, "html {\n\t--ou-top: var(--tn-inset, 0px);\n\t--ou-foot: var(--tn-inset, 0px);\n}"), "Rail: the pane is the window's, but for the gap Islands keeps around it")
-		ok(has(sheet, "html.lay-tiles,\nhtml.lay-studio,\nhtml.lay-float.tabs-h.dense-compact,\nhtml.lay-dock.dense-compact,\n"), "Tiles, Studio, Float (with its tabs on top) and Dock: under their bars")
-		ok(has(sheet, "html.lay-studio.tabs-v:not(.tabs-auto, .csd) {\n\t--ou-top: var(--tn-inset, 0px);\n}"), "Studio with its tabs at the side has none")
-		ok(has(sheet, "html.lay-dock {\n\t--ou-foot: calc(var(--tn-dock, 66px) + var(--tn-card-in, 0px));\n}"), "Dock's bar is under its panes")
-		ok(has(sheet, "html.tn-widgets:not(.lay-dock) {\n\t--ou-foot: calc(var(--tn-inset, 0px) + 26px);\n}"), "the widget bar, but in Dock, which keeps it in its title band")
-		ok(has(sheet, ".tn-pane.headed {\n\t--ou-head: var(--tn-head-h, 30px);\n}"), "a pane's header")
-		ok(not has(sheet, "+ var(--ou-foot, 0px) - 100vh"), "nothing counts from the window's height alone")
+		-- (its composer's top is 76px over the view's foot and the line reaches 14.5px over that, the view's top 3px
+		-- under the pane's: three rows take 135.5px)
+		eq({ rows_shown(sheet, console, 3, 135.5), rows_shown(sheet, console, 3, 135), rows_shown(sheet, console, 3, 120) }, { 3, 2, 1 }, "a block of three rows in Console")
 	end)
 
 	it("folds on Reader's opening screen with rows above the composer too", function()
@@ -1534,7 +1664,6 @@ describe("Display, where the line sits", function()
 		local function open(short: number, over: number): string
 			return string.format(" {\n\t--ou-open: clamp(0px, calc((%spx - %s) * 1000), %spx);\n}", tostring(short), VIEW, tostring(over))
 		end
-		-- (a pane's view: in Tiles the window less its bar's 40px and 6px under the pane, 269px of window)
 		ok(has(above, alone .. open(221.5, 12.5)), "under 221.5px of view the line's top came within 8px of the pane's")
 		-- Tern keeps the dock's height in a pane too short for it: as a margin on the composer that room came off
 		-- the composer, whose bar hung up to 23px under its box (windows 200 to 260px tall). It is a box of the
@@ -1548,7 +1677,6 @@ describe("Display, where the line sits", function()
 		ok(has(above, alone .. ":has(" .. EDITOR .. " > .sf-row[data-role='omp.composer.chips']:not(.sf-void):not(.sf-hidden))" .. open(273.5, 12.5)), "with attachments, from a pane their row taller")
 		ok(has(sheet_of({ ["omp-usage.place"] = "stack" }), alone .. open(251.5, 42.5)), "a stacked block from two rows taller")
 		ok(not has(sheet_of({ ["omp-usage.place"] = "below" }), "--ou-open:"), "Under the bar the line is in the composer")
-		ok(has(above, "html.tn-widgets:not(.lay-dock) {\n\t--ou-foot: calc(var(--tn-inset, 0px) + 26px);\n}"), "Tern's widget bar, while it shows, ends the pane 26px higher")
 	end)
 
 	it("Align puts a single line in the composer's middle or at its right edge, its target and card with it", function()

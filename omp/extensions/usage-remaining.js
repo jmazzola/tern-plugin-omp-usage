@@ -29,9 +29,10 @@
 //
 // What an account can spend once its plan runs out (credits, pay-per-use money:
 // see usage-sources/credits.js) goes with its provider's entry in LINES_FILE.
-// omp's own Codex report leaves the credit balance out, so while CREDITS_FILE
-// exists (the Tern plugin's Credits setting is on) it's read from Codex itself
-// with the login omp has, every CREDITS_MS per account, whichever session does it.
+// omp before 19.8.16 leaves the credit balance out of its Codex report. There,
+// while CREDITS_FILE exists (the Tern plugin's Credits setting is on), it's
+// read from Codex itself with the login omp has, every CREDITS_MS per account,
+// whichever session does it.
 //
 // Every available model's line, windows and saved-reset expiries are also
 // written to LINES_FILE, keyed by the name omp's model chip shows. The Tern
@@ -871,10 +872,10 @@ function appliesFor(report, bare, bares) {
 
 // What every line, window and detail of one write or draw is made from: the
 // reports, the available models' ids by provider (see modelIndex), the clock,
-// the providers' labels (see providerLabels) and the Codex balances read apart
-// (see requestCredits; none while the plugin doesn't want them).
+// the providers' labels (see providerLabels) and, while the plugin wants
+// credits, the Codex balances read apart (see requestCredits).
 function makeView(state, reports, now) {
-  const balances = state.credits.on ? state.credits.known : new Map();
+  const balances = state.credits.on ? state.credits.known : undefined;
   return { reports, index: modelIndex(state.models, state.sources, reports), now, labels: providerLabels(reports), balances };
 }
 
@@ -961,15 +962,21 @@ function codexReports(state) {
   return state.native.reports.filter((r) => r?.provider === CODEX && r.metadata && !r.notice);
 }
 
+// Whether omp's report of a Codex account says what it can spend, nothing included (omp 19.8.16 on).
+function saysCredits(report) {
+  return report.provider === CODEX && isMap(report.credits);
+}
+
 // What an account's balance is kept under, in `state.credits.known` and in LINES_FILE, without naming the account.
 function walletKey(metadata) {
   const who = `${metadata?.accountId ?? ""}\0${String(metadata?.email ?? "").toLowerCase()}`;
   return createHash("sha256").update(who).digest("hex").slice(0, 16);
 }
 
-// The balance read apart for one of omp's own Codex accounts, { observedAt, wallet } (wallet null: none to spend).
+// The balance read apart for one of omp's own Codex accounts whose report leaves it out, { observedAt, wallet }
+// (wallet null: none to spend).
 function balanceOf(view, report) {
-  return report.provider === CODEX ? view.balances.get(walletKey(report.metadata)) : undefined;
+  return report.provider === CODEX && !saysCredits(report) ? view.balances?.get(walletKey(report.metadata)) : undefined;
 }
 
 // What each of a provider's accounts can spend once its plan runs out (see credits.js), for those that can: its
@@ -1013,8 +1020,9 @@ function detailsFor(view, provider, bare) {
   };
   for (const { report, bares, account, applies } of accountsFor(view, provider, bare)) {
     // omp's own reports add only their plan, which rides on the account's heading, and say when they have no
-    // windows (an account omp has no report for, why: see unreadReports); and a Codex balance, as a source says it
-    const balance = balanceOf(view, report)?.wallet?.left;
+    // windows (an account omp has no report for, why: see unreadReports); and while the plugin wants credits, a
+    // Codex balance, as a source says it
+    const balance = (saysCredits(report) && view.balances ? walletOf(report) : balanceOf(view, report)?.wallet)?.left;
     const notes = report.metadata?.sourceId
       ? reportNotes(report)
       : [
@@ -1640,13 +1648,14 @@ function adoptCredits(state) {
   return adopted;
 }
 
-// Reads the balance of omp's Codex accounts, once any is CREDITS_MS old here and in LINES_FILE, and at most that
-// often however it goes: an account that can't be read keeps its last balance until the plugin finds it too old.
+// Reads the balance of omp's Codex accounts whose reports leave it out, once any is CREDITS_MS old here and in
+// LINES_FILE, and at most that often however it goes: an account that can't be read keeps its last balance until the
+// plugin finds it too old.
 function requestCredits(state, ctx) {
   const c = state.credits;
   if (c.flight || !c.on) return c.flight ?? Promise.resolve();
   const now = state.deps.now();
-  const accounts = codexReports(state);
+  const accounts = codexReports(state).filter((r) => !saysCredits(r));
   const recent = (at) => at <= now + CLOCK_SKEW_MS && now - at < CREDITS_MS;
   const due = () => accounts.some((r) => !recent(c.known.get(walletKey(r.metadata))?.observedAt));
   if (!due()) return Promise.resolve();

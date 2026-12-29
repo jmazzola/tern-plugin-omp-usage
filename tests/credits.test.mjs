@@ -79,8 +79,18 @@ test("a stale report has nothing to spend", () => {
 
 const token = (account) => `h.${Buffer.from(JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: account } })).toString("base64url")}.s`;
 const usageOf = (...accounts) => ({
-  reports: accounts.map(({ id, email }) => ({ provider: "openai-codex", metadata: { accountId: id, email }, limits: [limit("openai-codex", "7d", 7 * DAY, 0, T0 + 3 * DAY)] })),
+  reports: accounts.map(({ id, email, credits }) => ({
+    provider: "openai-codex",
+    metadata: { accountId: id, email },
+    limits: [limit("openai-codex", "7d", 7 * DAY, 0, T0 + 3 * DAY)],
+    ...(credits ? { credits } : {}),
+  })),
 });
+// `credits` of a Codex report, as omp 19.8.16 writes it.
+const SAID = {
+  balance: "60068.7482950000", unit: "credits", hasCredits: true, unlimited: false,
+  overageLimitReached: false, spendCapReached: false, includedUsageAllowed: true, funding: "included",
+};
 
 // omp with `accounts` signed in to Codex, whose balances are `balances[id]` (an Error: the request fails); Credits is
 // on unless `off`. `asked`: the accounts Codex was asked about; `tokens`: the `omp token` calls.
@@ -122,6 +132,44 @@ test("with Credits off, no login token is taken and Codex isn't asked", async (t
   assert.deepEqual([world.tokens().length, world.asked.length], [0, 0]);
   assert.equal(world.wallets(), undefined);
   assert.equal(readRawCache(world.file).credits, undefined);
+});
+
+test("a balance in omp's own Codex report counts while the account may spend it", () => {
+  const wallet = (credits, provider = "openai-codex") => walletOf({ provider, limits: [], credits: { ...SAID, ...credits } });
+  assert.deepEqual(wallet({}), { left: 60068.748295, general: true });
+  assert.deepEqual(wallet({ unlimited: true, balance: null }), { unlimited: true, general: true });
+  assert.equal(wallet({ balance: null }), undefined);
+  assert.equal(wallet({ balance: "0", hasCredits: false }), undefined);
+  assert.equal(wallet({ overageLimitReached: true, funding: "blocked" }), undefined);
+  assert.equal(wallet({ spendCapReached: true, funding: "blocked" }), undefined);
+  assert.equal(wallet({}, "some-provider"), undefined);
+});
+
+test("a balance omp reports itself is taken from there: no login token is taken and Codex isn't asked", async (t) => {
+  const world = await codexWorld(t, [{ ...SOLO, credits: SAID }]);
+  await world.session().start();
+  await world.clock.advance(20 * MINUTE);
+  assert.deepEqual([world.tokens().length, world.asked.length], [0, 0]);
+  const [wallet, ...more] = world.wallets();
+  assert.deepEqual([wallet.left, wallet.general, more.length], [60068.748295, true, 0]);
+  assert.deepEqual(readRawCache(world.file).providers["openai-codex"].details, [{ text: "Credit balance: 60.07K credits" }]);
+  // and with the setting off, no view says it
+  nodeFs.rmSync(world.flag);
+  await world.clock.advance(2 * MINUTE);
+  assert.deepEqual(readRawCache(world.file).providers["openai-codex"].details, []);
+});
+
+test("what an older session read apart doesn't stand in once omp's report says nothing can be spent", async (t) => {
+  const account = { ...SOLO };
+  const world = await codexWorld(t, [account]);
+  world.balances[SOLO.id] = 48200;
+  await world.session().start();
+  await flush();
+  assert.equal(world.wallets()[0].left, 48200);
+  account.credits = { ...SAID, spendCapReached: true, funding: "blocked" };
+  await world.clock.advance(2 * MINUTE);
+  assert.equal(world.wallets(), undefined);
+  assert.deepEqual(readRawCache(world.file).providers["openai-codex"].details, []);
 });
 
 test("with Credits on, the Codex balance joins its provider's entry, and neither the token nor the account id is written", async (t) => {

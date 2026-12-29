@@ -7,7 +7,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as F from "./fixtures.mjs";
-import { crop, DEFAULT_STATUS, pluginLog, Profile, redact, Serve, sleep, waitFor } from "./lib.mjs";
+import { crop, DEFAULT_STATUS, pluginLog, Profile, redact, Serve, sleep, unlike, waitFor } from "./lib.mjs";
 
 const args = process.argv.slice(2);
 const onlyAt = args.indexOf("--only");
@@ -678,7 +678,7 @@ scenarios.unfocused = async () => {
   const folded = a.tree(".tn-pane.agent:not(.on) .sf-dock.sf-folded").length > 0;
   const otherHost = a.tree(".tn-pane.agent:not(.on) .sf-col[data-role^='omp.editor'] > .sf-row[data-role='omp.composer.chips']")[0]?.rect;
   const otherEditor = a.tree(".tn-pane.agent:not(.on) .sf-col[data-role^='omp.editor']")[0]?.rect;
-  const otherDrawn = unfocused.includes(".tn-pane.agent:not(.on) .sf-meter[data-role='omp.composer.context']::before") && unfocused.includes("62% left");
+  const otherDrawn = /\.tn-pane\.agent:not\(\.on\) \.sf-meter\[data-role='omp\.composer\.context'\][^\n{]*::before/.test(unfocused) && unfocused.includes("62% left");
   const otherAbove = Boolean(otherHost && otherEditor && otherHost[1] + otherHost[3] <= otherEditor[1] - 12);
   const png1 = a.shot("unfocused-cached");
   const t2 = Date.now();
@@ -865,6 +865,152 @@ scenarios.display = async () => {
   record("Display: styles, Shares, and each position and alignment clear of a block above the composer", pass, seen.join("\n"), shots);
 };
 
+// A question omp asks over its composer (a `/live` call and a tool approval sit there the same way): Tern hides the
+// context bar the line hangs on, so the line goes with its background and its room, and comes back after.
+scenarios.dialog = async () => {
+  const seen = [];
+  const shots = [];
+  let pass = true;
+  const note = (ok, text) => {
+    pass = pass && Boolean(ok);
+    seen.push(`${ok ? "ok" : "NOT OK"}: ${text}`);
+  };
+  const rect = (sel) => a.tree(sel)[0]?.rect ?? null;
+  const spots = () => ({ dialog: rect(".tn-pane.on [data-role='omp.dock.dialog']"), host: rect(HOST_SEL), editor: rect(EDITOR_SEL) });
+  // (Tern centers the opening screen's composer to the pixel, up or down by the way it came: 1px is no move)
+  const same = (one, two) => Boolean(one && two) && one.every((v, i) => Math.abs(v - two[i]) <= 1);
+  // (what ticks on the line, a countdown and the overlay's status, would change its width)
+  profile.writeKv({ "omp-usage.line-parts": { others: false, reset: false } });
+  await show(F.doc(Date.now()), (v) => v.line.includes("62% left") && !v.line.includes("beat"));
+  for (const place of ["above", "below", "stack"]) {
+    profile.writeKv({ "omp-usage.place": place });
+    await drawn((v) => v.css.includes("max-width: 100%;") === (place === "stack") && v.css.includes("padding-top: 28px;") === (place === "below"));
+    await sleep(1500);
+    const before = spots();
+    profile.setQuestion("Does the line make way for this?");
+    await waitFor(() => spots().dialog, 30_000, 500);
+    await sleep(1500);
+    const asked = spots();
+    const png = a.shot(`dialog-${place}`);
+    shots.push((asked.dialog && crop(png, [asked.dialog[0], asked.dialog[1] - 60, asked.dialog[2], asked.editor[1] + asked.editor[3] - asked.dialog[1] + 72])) ?? png);
+    profile.setQuestion("");
+    await waitFor(() => !spots().dialog, 30_000, 500);
+    await sleep(1500);
+    const after = spots();
+    note(before.host && asked.dialog && !asked.host, `${place}: the line shows, and nothing of it under the question (its target: ${JSON.stringify(asked.host)})`);
+    // (Tern's own folded composer in Reader, 8px under what it folds for)
+    note(asked.editor?.[3] === 36, `${place}: the folded composer is ${asked.editor?.[3]}px tall, Tern's own 36`);
+    note(asked.dialog && asked.editor[1] - asked.dialog[1] - asked.dialog[3] === 8, `${place}: right under the question (${asked.dialog && asked.editor[1] - asked.dialog[1] - asked.dialog[3]}px)`);
+    note(!after.dialog && same(after.host, before.host) && same(after.editor, before.editor), `${place}: answered, the line and the composer are where they were (${JSON.stringify(before)}, ${JSON.stringify(after)})`);
+  }
+  profile.writeKv({ "omp-usage.place": undefined, "omp-usage.line-parts": undefined });
+  await drawn((v) => !v.css.includes("max-width: 100%;") && !v.css.includes("padding-top: 28px;"));
+  profile.setStatus(DEFAULT_STATUS);
+  record("A question over the composer: the line goes with its background and room, and comes back", pass, seen.join("\n"), shots);
+};
+
+// omp's tab on the composer for a `!` or `$` command and a `?` question on the side (a side chat keeps one): Tern runs
+// its context line round it with the pseudo-elements the line is drawn by, so there the line is its target's copy, and
+// has to look as it does at rest, clear of the tab, and be back after. The drafts are typed, never sent.
+scenarios.tab = async () => {
+  const seen = [];
+  const shots = [];
+  let pass = true;
+  const note = (ok, text) => {
+    pass = pass && Boolean(ok);
+    seen.push(`${ok ? "ok" : "NOT OK"}: ${text}`);
+  };
+  const TAB = ".tn-pane.on [data-role='omp.composer.line'] > [data-role='omp.composer.mode']";
+  const rect = (sel) => a.tree(sel)[0]?.rect ?? null;
+  const clear = async () => {
+    a.ctl("key", "ctrl+a");
+    a.ctl("key", "Backspace");
+    await waitFor(() => !rect(TAB), 10_000, 250);
+    await sleep(600);
+  };
+  // (what is behind the capsule shows at its round ends)
+  const inside = ([x, y, w, h]) => [x + 8, y, w - 16, h];
+  // (what ticks on the line, a countdown and the overlay's status, would differ from one shot to the next)
+  profile.writeKv({ "omp-usage.line-parts": { others: false, reset: false } });
+  await show(F.doc(Date.now()), (v) => v.line.includes("62% left") && !v.line.includes("beat"));
+  a.ctl("click", ".tn-pane.on .sf-editor");
+  for (const chat of ["console", "reader"]) {
+    await a.chatStyle(chat);
+    note(a.tree(".tn-pane.on .sf-dock")[0]?.class.includes(`sf-chat-${chat}`), `Tern's ${chat} chat style`);
+    for (const place of ["below", "above", "stack"]) {
+      profile.writeKv({ "omp-usage.place": place, "omp-usage.style": "blocks", "omp-usage.backdrop": "solid" });
+      await drawn((v) => v.css.includes("max-width: 100%;") === (place === "stack") && v.css.includes("padding-top: 28px;") === (place === "below"));
+      a.ctl("move", 5, 5);
+      await sleep(1500);
+      const rest = a.shot(`tab-${chat}-${place}-rest`);
+      const at = rect(HOST_SEL);
+      for (const draft of ["!echo x", "$ 1+1", "?why"]) {
+        a.ctl("type", `"${draft}"`);
+        const tab = await waitFor(() => rect(TAB), 10_000, 250);
+        await sleep(900);
+        const png = a.shot(`tab-${chat}-${place}-${{ "!": "command", $: "python", "?": "question" }[draft[0]]}`);
+        const host = rect(HOST_SEL);
+        const differs = at && host && unlike(rest, inside(at), png, inside(host));
+        const clearOf = tab && host && (host[1] + host[3] <= tab[1] || host[1] >= tab[1] + tab[3]);
+        note(tab && differs !== null && differs <= 0.1, `${chat}, ${place}, ${draft}: the line as at rest (${differs === null ? "no Pillow to compare with" : `${differs?.toFixed(2)}% differs`})`);
+        note(clearOf, `${chat}, ${place}, ${draft}: clear of the tab (${JSON.stringify(tab)}, its target ${JSON.stringify(host)})`);
+        if (draft[0] === "!") shots.push((host && tab && crop(png, [tab[0] - 12, Math.min(host[1], tab[1]) - 12, 736, 110])) ?? png);
+        await clear();
+      }
+      // (once the opening screen's composer has glided back; Tern centers it to the pixel, up or down by the way it
+      // came: 1px is no move)
+      const back = await waitFor(() => rect(HOST_SEL)?.every((v, i) => Math.abs(v - at?.[i]) <= 1), 5_000, 250);
+      note(back, `${chat}, ${place}: the draft gone, the line is where it was (${JSON.stringify(at)}, ${JSON.stringify(rect(HOST_SEL))})`);
+    }
+  }
+  profile.writeKv({ "omp-usage.place": undefined, "omp-usage.style": undefined, "omp-usage.backdrop": undefined, "omp-usage.line-parts": undefined });
+  await drawn((v) => !v.css.includes("max-width: 100%;") && !v.css.includes("padding-top: 28px;"));
+  profile.setStatus(DEFAULT_STATUS);
+  record("A command's or question's tab on the composer: the line looks as at rest, clear of it", pass, seen.join("\n"), shots);
+};
+
+// Tern's quick terminal as a card (its Summon style): its compact composer has no place for the line, so nothing of it
+// shows there, whatever its position, and omp's own usage status does. (A window of its own: it stays that card.)
+scenarios.quick_card = async () => {
+  const seen = [];
+  const shots = [];
+  let pass = true;
+  const note = (ok, text) => {
+    pass = pass && Boolean(ok);
+    seen.push(`${ok ? "ok" : "NOT OK"}: ${text}`);
+  };
+  profile.setStatus(DEFAULT_STATUS);
+  await show(F.doc(Date.now()), (v) => v.line.includes("62% left"));
+  const c = new Serve(profile, Number(process.env.SMOKE_PORT_B ?? 47994), "c");
+  try {
+    await c.start();
+    await c.openAgent();
+    note(await waitFor(() => c.tree(HOST_SEL).length > 0, 30_000, 500), "the line shows in the window, before it is the card");
+    c.ctl("size", 760, 820);
+    c.ctl("quick", "summon");
+    note(await waitFor(() => /\bsf-compact\b/.test(c.tree(".tn-pane.on .sf-dock")[0]?.class ?? ""), 20_000, 300), "Tern draws the compact composer");
+    // (Tern leaves the statuses out of a bar too short for all of them, as this one is: shown for the check)
+    c.ctl("css", "probe:uncut", join(profile.root, "uncut.css"));
+    const composers = [];
+    for (const place of ["above", "below", "stack"]) {
+      profile.writeKv({ "omp-usage.place": place });
+      await sleep(4000);
+      composers.push(JSON.stringify(c.tree(EDITOR_SEL)[0]?.rect));
+      const host = c.tree(HOST_SEL)[0]?.rect;
+      const status = c.tree(".tn-pane.on [data-role='omp.composer.extras'] .sf-seg").some((n) => (n.text ?? "").includes("33% left"));
+      note(!host, `${place}: nothing of the line (its target: ${JSON.stringify(host)})`);
+      note(status, `${place}: omp's own usage status ${status ? "shows" : "is missing"}`);
+      shots.push(c.shot(`quick-card-${place}`));
+    }
+    note(new Set(composers).size === 1, `no room for the line: the composer stands the same in each position (${composers.join(", ")})`);
+  } finally {
+    await c.quit();
+    profile.writeKv({ "omp-usage.place": undefined });
+  }
+  await drawn((v) => !v.css.includes("max-width: 100%;") && !v.css.includes("padding-top: 28px;"));
+  record("The quick terminal's card: no line in its compact composer, omp's own status instead", pass, seen.join("\n"), shots);
+};
+
 // Credits: what an account can spend in the place of a used-up window or of all of them, in each position it's drawn
 // apart in, with its coins; its row in the card; the panel's control; and the file that has the omp extension read a
 // Codex balance, there only while the setting is on.
@@ -974,6 +1120,9 @@ const order = [
   "reduce_motion",
   "short_pane",
   "display",
+  "dialog",
+  "tab",
+  "quick_card",
   "credits",
   "model_switch",
   "unfocused",

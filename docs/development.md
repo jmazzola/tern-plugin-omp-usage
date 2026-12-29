@@ -63,11 +63,11 @@ session's own status there, while All and Selected providers read as before, min
 have (such as Codex Spark 5h), which they took from the model entries.
 
 A provider's entry also has `wallets`: what each of its accounts can spend once its plan runs out (credits left, or
-pay-per-use money spent and left of a cap), for those that can. omp's Codex report has no balance, so the extension reads
-it from Codex itself, but only while `~/.omp/cache/usage-remaining.credits` exists, which the plugin writes and removes
-with its Credits setting. It takes the login from `omp token`, uses it for that one request and keeps it nowhere. The
-sessions share each answer through the cache (`credits`, by a hash of the account), so together they ask about every 5
-minutes per account.
+pay-per-use money spent and left of a cap), for those that can. omp's Codex report has the balance from 19.8.16 on
+(`credits`). Where it has none, the extension reads it from Codex itself, but only while
+`~/.omp/cache/usage-remaining.credits` exists, which the plugin writes and removes with its Credits setting. It takes the
+login from `omp token`, uses it for that one request and keeps it nowhere. The sessions share each answer through the
+cache (`credits`, by a hash of the account), so together they ask about every 5 minutes per account.
 
 Two models that share a chip name but not their numbers (the same name under two providers) get `null` under the
 bare name and their entries under `<provider>/<chip name>`, so the plugin never draws one's numbers for the other. A
@@ -98,7 +98,7 @@ GitHub Actions runs the same tests on Node 22 on Ubuntu and Windows for every pu
 (`.github/workflows/ci.yml`). The Luau half's tests (below) need the Luau CLI, and the smoke matrix Tern itself, so CI
 doesn't run them yet.
 
-Tested with Tern 1.0.6 and omp 19.8.16 on Windows. Alerts toast at the `warning` level, which Tern's SDK gained on
+Tested with Tern 1.0.7 and omp 19.8.16 on Windows. Alerts toast at the `warning` level, which Tern's SDK gained on
 2026-12-12, the day after 0.9.53 shipped, so it needs 0.9.54 or later; older builds were not tried with it. The omp
 Usage widget's card needs 0.9.61, which gave widget cards headings, tabs and meters. The quota
 details with Keeper data were checked against a redacted Keeper quota-cache replay on Linux (Tern 0.9.18, omp 18.18.9),
@@ -153,13 +153,15 @@ string instead of raising it, so `run.mjs` checks for it.
 and fixture caches. It checks freshness (fresh, 10 minutes, 30 minutes, back), reset times across cache age, passed
 resets, Show pace, card height, a combined pool with a stale seat, Zai and Zai Coding Plan, a first-version and an
 oversize cache, the widget segment, the omp Usage widget (its text, its card's rows, its sheet parsing, All providers'
-tabs) and the panel's Widget tab (On and Off in the widget bar, a Compact card, its preview), light and dark, each Card
-background, Motion Reduced, a short pane, Display (each
-style, shares used, and each position and alignment with a block right above the composer: the sheet parses, the
-block ends clear of the line, and the line sits at the composer's left, middle or right), Credits (used up and Always,
-one provider and two, stacked, in the card, set from the panel, and the extension's file), a model switch, the usage
-status in unfocused panes and the line over an unfocused pane's folded composer, alerts with two windows open, and a
-pane on another host (`ctl remote loopback`).
+tabs) and the panel's Widget tab (On and Off in the widget bar, a Compact card, its preview), light and dark, each
+Card background, Motion Reduced, a short pane, Display (each style, shares used, and each position and alignment with
+a block right above the composer: the sheet parses, the block ends clear of the line, and the line sits at the
+composer's left, middle or right), a question omp asks over the composer (the line goes with its background and room,
+and comes back), the tab a `!` or `$` command and a `?` question put on the composer (in Reader and Console, the line
+beside it is compared pixel by pixel with the line at rest; the drafts are typed, never sent), the quick terminal's
+card (no line, omp's own status), Credits (used up and Always, one provider and two, stacked, in the card, set from
+the panel, and the extension's file), a model switch, the usage status in unfocused panes and the line over an
+unfocused pane's folded composer, alerts with two windows open, and a pane on another host (`ctl remote loopback`).
 `tests/smoke/updater.mjs` checks a linked clone's Download Update when Tern reloads the plugin during the
 fast-forward, and a pending update the clone already has. For an installed copy, it checks Download Update and that it
 drops the old `omp-usage/` folder, an update cut off before staging with three windows loading (also setting up the omp
@@ -172,7 +174,8 @@ node tests/smoke/updater.mjs [OUT_DIR] [--only clone,install,resume,staged]
 ```
 
 They need Windows, `tern.com` on PATH, Tern's own omp with an account signed in (the omp pane uses it, read only),
-Git, and, for cropped shots, Python with Pillow. The matrix takes about 13 minutes, the updater checks about 6.
+Git, and Python with Pillow (for cropped shots, and to compare pictures). The matrix takes about 15 minutes, the
+updater checks about 6.
 `OUT_DIR/results.md` (or `updater.md`) says PASS or FAIL per check, with what was seen, and the exit code is 0 only
 when every check passed; the shots are in `OUT_DIR/profile/shots/serve`. Light and dark, Motion Reduced (two shots
 frozen 250 ms into a change) and the short pane are judged by eye.

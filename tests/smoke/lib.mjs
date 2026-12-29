@@ -101,24 +101,7 @@ export class Profile {
     }
     mkdirSync(join(this.fx, "app", "tern", "goldens"), { recursive: true });
     mkdirSync(join(this.fx, "app", "tern-plugins", "fixtures"), { recursive: true });
-    mkdirSync(this.plugin, { recursive: true });
-    for (const name of readdirSync(PLUGIN_SRC)) {
-      if (name.endsWith(".luau") || name === "plugin.toml" || name === "bar.css") {
-        cpSync(join(PLUGIN_SRC, name), join(this.plugin, name));
-      }
-    }
-    cpSync(join(PLUGIN_SRC, "omp"), join(this.plugin, "omp"), { recursive: true });
-    mkdirSync(join(this.plugin, ".git"));
-    for (const [file, pairs] of Object.entries(SCAFFOLDS)) {
-      const path = join(this.plugin, file);
-      if (!existsSync(path)) continue;
-      let text = readFileSync(path, "utf8");
-      for (const [from, to] of pairs) {
-        if (!text.includes(from)) throw new Error(`scaffold anchor not found in ${file}: ${JSON.stringify(from)}`);
-        text = text.replace(from, to);
-      }
-      writeFileSync(path, text);
-    }
+    this.snapshot();
     writeFileSync(join(this.fx, "app", "tern-plugins", "fixtures", "omp-usage.path"), this.plugin);
     this.writeKv({ "omp-usage.update-every": "off", ...kv });
     writeFileSync(
@@ -158,6 +141,28 @@ export class Profile {
       ].join("\r\n")
     );
     return this;
+  }
+
+  // The plugin as it is in PLUGIN_SRC now, with the scaffold: a new profile's, or a running one's again (`ctl plugins
+  // fixtures` then loads it).
+  snapshot() {
+    mkdirSync(join(this.plugin, ".git"), { recursive: true });
+    for (const name of readdirSync(PLUGIN_SRC)) {
+      if (name.endsWith(".luau") || name === "plugin.toml" || name === "bar.css") {
+        cpSync(join(PLUGIN_SRC, name), join(this.plugin, name));
+      }
+    }
+    cpSync(join(PLUGIN_SRC, "omp"), join(this.plugin, "omp"), { recursive: true });
+    for (const [file, pairs] of Object.entries(SCAFFOLDS)) {
+      const path = join(this.plugin, file);
+      if (!existsSync(path)) continue;
+      let text = readFileSync(path, "utf8");
+      for (const [from, to] of pairs) {
+        if (!text.includes(from)) throw new Error(`scaffold anchor not found in ${file}: ${JSON.stringify(from)}`);
+        text = text.replace(from, to);
+      }
+      writeFileSync(path, text);
+    }
   }
 
   // Ends a profile once every serve on it has quit: deletes all of it but the PNG shots (what a QA report points to)
@@ -224,6 +229,12 @@ export class Profile {
     writeAtomic(join(this.root, "widget.txt"), text);
   }
 
+  // A yes/no question demo-status.js has omp ask over the composer, which folds under it as it does under a `/live`
+  // call or a tool approval (it reads this every 2 s). Empty: withdrawn.
+  setQuestion(text) {
+    writeAtomic(join(this.root, "question.txt"), text);
+  }
+
   // The plugin's last installed sheet (`usage`, `usage-facts`, `usage-unfocused` or `widget`), as the scaffold wrote
   // it; null before any.
   sheet(name = "usage") {
@@ -261,6 +272,8 @@ export default function demoStatus(pi) {
   pi.on("session_start", async (_event, ctx) => {
     let last = usage();
     let widget = "";
+    let question = "";
+    let asked;
     ctx.ui.setStatus("qa-usage", last);
     ctx.ui.setStatus("qa-other", "demo: other extension");
     setInterval(() => {
@@ -268,6 +281,13 @@ export default function demoStatus(pi) {
       if (now !== last) { last = now; ctx.ui.setStatus("qa-usage", now); }
       const block = read("widget.txt");
       if (block !== widget) { widget = block; ctx.ui.setWidget("qa-widget", block ? block.split("\\n") : undefined); }
+      const ask = read("question.txt");
+      if (ask !== question) {
+        question = ask;
+        asked?.abort();
+        asked = ask ? new AbortController() : undefined;
+        if (ask) ctx.ui.confirm("QA question", ask, { signal: asked.signal }).catch(() => {});
+      }
     }, 2000);${
   beatMs > 0 ? `\n    let beat = 0;\n    setInterval(() => { beat += 1; ctx.ui.setStatus("qa-beat", "beat " + beat); }, ${beatMs});` : ""
 }
@@ -350,6 +370,15 @@ export class Serve {
     throw new Error("no omp composer appeared");
   }
 
+  // Tern's chat style, picked from the palette: a headless serve takes it neither from settings.json nor from a reload.
+  async chatStyle(name) {
+    this.ctl("palette", `chat style: ${name}`);
+    await sleep(900);
+    const found = (this.tree(".tn-pl-item.sel")[0]?.text ?? "").toLowerCase() === `chat style: ${name}`;
+    this.ctl("key", found ? "Enter" : "Escape");
+    await sleep(1500);
+  }
+
   // A screenshot, kept only if the computer's name shows nowhere in it.
   shot(name) {
     this.ctl("css", "probe:hidehost", this.profile.probe);
@@ -430,6 +459,24 @@ export function crop(png, box, margin = 12) {
   try {
     execFileSync("python", ["-c", script, png, out, x, y, w, h, margin], { stdio: "ignore", timeout: 30_000 });
     return out;
+  } catch {
+    return null;
+  }
+}
+
+// How much of a CSS-px box, in percent of its pixels, looks different (by over 24 of 255) in another 2x shot, where the
+// box may lie elsewhere; null without Python's PIL.
+export function unlike(png, [x, y, w, h], other, [ox, oy]) {
+  const script = [
+    "import sys",
+    "from PIL import Image, ImageChops",
+    "n = [round(float(v) * 2) for v in sys.argv[3:9]]",
+    "def cut(path, x, y): return Image.open(path).convert('RGB').crop((x, y, x + n[4], y + n[5]))",
+    "seen = ImageChops.difference(cut(sys.argv[1], n[0], n[1]), cut(sys.argv[2], n[2], n[3])).convert('L').histogram()",
+    "print(100 * sum(seen[25:]) / sum(seen))",
+  ].join("\n");
+  try {
+    return Number(execFileSync("python", ["-c", script, png, other, x, y, ox, oy, w, h], { encoding: "utf8", timeout: 30_000 }));
   } catch {
     return null;
   }

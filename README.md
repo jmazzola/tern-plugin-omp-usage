@@ -74,8 +74,8 @@ looking while you work: above the composer, every time you glance down, without 
 ## How it checks your usage
 
 omp Usage is an unofficial plugin. It has omp check your limits every few minutes, with the logins you already use in
-omp. Hiding a provider takes it off the line, but its checks go on. With [Credits](docs/display.md#credits) on, omp
-Usage also reads your Codex balance itself, under its own name.
+omp. Hiding a provider takes it off the line, but its checks go on. With [Credits](docs/display.md#credits) on and an
+omp before 19.8.16, omp Usage also reads your Codex balance itself, under its own name.
 
 Neither Anthropic nor OpenAI clearly allows automated checks like these, so there may be some risk to your account.
 Claude is the stricter one: its [terms](https://www.anthropic.com/legal/consumer-terms) limit automated access and

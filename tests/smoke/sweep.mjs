@@ -3,11 +3,13 @@
 // sweep script can set a state, measure it and shoot it. Reuses lib.mjs's Profile and Serve (temp profile, plugin
 // snapshot with the sheet-writing scaffold, omp through a wrapper with its own home).
 //   node tests/smoke/sweep.mjs start PORT [reader|spine|console] [W] [H] ['{"agents_tray":false}']   (stays up)
+//     (QA_PLUGIN=off in its environment: Tern and omp alone, what the plugin's own layout is held against)
 //   node tests/smoke/sweep.mjs kv PORT key=json ...        plugin settings (tern.kv), as another window writes them
 //   node tests/smoke/sweep.mjs ctl2 PORT key=json ...      the overlay extension's controls (see DEMO)
 //   node tests/smoke/sweep.mjs cache PORT KIND [ageMin]    a cache the real extension writes (sweep-caches.mjs)
 //   node tests/smoke/sweep.mjs cachefile PORT FILE         a cache file as is
 //   node tests/smoke/sweep.mjs view PORT | geo PORT | shot PORT NAME [rest|hover|full] [above] [below]
+//   node tests/smoke/sweep.mjs reload PORT                 the plugin as it is now, into the running window
 //   node tests/smoke/sweep.mjs ctl PORT ARGS...            one raw `tern ctl`
 //   node tests/smoke/sweep.mjs quit PORT                   ends the serve and deletes its profile but the shots
 // Profiles live in QA_SWEEP_DIR (default %TEMP%\qa-sweep) as prof-PORT. However a serve ends (`quit`, a raw `ctl
@@ -36,16 +38,29 @@ export const EDITOR_SEL = ".tn-pane.on .sf-col[data-role^='omp.editor']";
 // (`notify`: [text, type], sent when it changes), never-finishing background jobs for the rows under omp's working
 // row (`job`: their label, `jobs`: how many; `ctx.startAsyncJob`, omp 19.4.9+, each reporting `jobOut` as its output,
 // cancelled after `jobDone` ms when set), a never-finishing external subagent for Tern's agents tray and its chat
-// (`agent`: its name; `ctx.startAgent`), and a beat (`beat`: ms; also as a widget with `beatWidget`, for when omp's
-// extension statuses are off) that keeps the headless window's plugin timers
-// running. Nothing they start ever delivers a result to the agent, which would start a real model turn: a job only
-// ends by `ctx.cancelAsyncJob` (`jobDone`), and omp delivers nothing for a cancelled job; `quit` ends the rest with
-// the session.
-const DEMO = `import { readFileSync } from "node:fs";
+// (`agent`: its name; `ctx.startAgent`), a panel over the composer, which omp folds under it (`dialog`: `call` for one
+// built like a `/live` call's, no call behind it, or a yes/no question's text; gone when unset), and a beat (`beat`:
+// ms; also as a widget with `beatWidget`, for when omp's extension statuses are off) that keeps the headless window's
+// plugin timers running. Nothing they start ever delivers a result to the agent, which would start a real model turn:
+// a job only ends by `ctx.cancelAsyncJob` (`jobDone`), and omp delivers nothing for a cancelled job; `quit` ends the
+// rest with the session.
+const DEMO = `import { jsx } from "@oh-my-pi/pi-tui/jsx-runtime";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (name) => { try { return readFileSync(join(here, name), "utf8").trim(); } catch { return ""; } };
+const el = (kind, props, ...children) => jsx(kind, { ...props, children });
+const say = (role, t) => el("text", { role, spans: [{ s: "success", t }] });
+const call = () =>
+  el("card", { role: "omp.app.live", tone: "success", onKey: () => false },
+    el("meter", { role: "omp.app.live.wave", value: 0.55, style: "wave", size: "lg", tone: "success" }),
+    el("row", { role: "omp.actions", gap: "sm", align: "center" },
+      el("row", { role: "omp.app.live.phase", gap: "xs", align: "center" }, say("omp.app.live.dot", "\\u25cf"), say(undefined, "listening")),
+      el("spacer", { grow: 1 }),
+      el("row", { role: "omp.app.live.controls", gap: "sm", align: "center" },
+        el("button", { role: "omp.btn", text: "Mute", actions: { click: "mute" } }),
+        el("button", { role: "omp.btn", text: "End call", tone: "error", actions: { click: "end" } }))));
 export default function demoStatus(pi) {
   pi.on("session_start", async (_event, ctx) => {
     let last = {};
@@ -62,6 +77,16 @@ export default function demoStatus(pi) {
       if (widget !== last.widget) { last.widget = widget; ctx.ui.setWidget("qa-widget", want.widget ?? undefined); }
       const working = want.working ?? "";
       if (working !== last.working) { last.working = working; try { ctx.ui.setWorkingMessage(working || undefined); } catch {} }
+      const dialog = want.dialog ?? "";
+      if (dialog !== last.dialog) {
+        last.dialog = dialog;
+        last.over?.abort();
+        last.over = dialog ? new AbortController() : undefined;
+        const over = last.over;
+        const gone = (err) => { if (!over.signal.aborted) ctx.ui.setStatus("qa-dialog", "\\u25eb panel failed: " + err); };
+        if (dialog === "call") ctx.ui.custom(call, { signal: over.signal }).catch(gone);
+        else if (dialog) ctx.ui.confirm("QA question", String(dialog), { signal: over.signal }).catch(gone);
+      }
       if (want.job && !last.job) {
         const ids = [];
         try {
@@ -170,7 +195,7 @@ if (cmd === "start") {
   const up = () => serve.child?.exitCode === null && serve.child.signalCode === null;
   try {
     await serve.start();
-    await serve.openAgent({ width: Number(w), height: Number(h) });
+    await serve.openAgent({ width: Number(w), height: Number(h), plugins: process.env.QA_PLUGIN !== "off" });
     // the first omp session after an omp update opens on its "What's New" card, not the opening screen; a second
     // session doesn't (omp has noted the version by then)
     if (!/\bsf-fresh\b/.test(serve.tree(".tn-pane.on .sf-dock")[0]?.class ?? "")) {
@@ -180,14 +205,7 @@ if (cmd === "start") {
       await serve.waitForChip();
     }
     serve.ctl("appearance", "dark");
-    if (chat !== "reader" && chat !== "default") {
-      serve.ctl("palette", `chat style: ${chat}`);
-      await sleep(900);
-      const row = serve.tree(".tn-pl-item.sel")[0]?.text ?? "";
-      if (row.toLowerCase() === `chat style: ${chat}`) serve.ctl("key", "Enter");
-      else serve.ctl("key", "Escape");
-      await sleep(1500);
-    }
+    if (chat !== "reader" && chat !== "default") await serve.chatStyle(chat);
     const chip = serve.tree(".tn-pane.on [data-role='omp.composer.model']")[0]?.text;
     const dock = serve.tree(".tn-pane.on .sf-dock")[0];
     console.log("READY " + JSON.stringify({ chip, dockClass: dock?.class, root }));
@@ -247,6 +265,9 @@ if (cmd === "start") {
     out = crop(png, box, 0) ?? png;
   }
   console.log(JSON.stringify({ png: out, editor: editor?.rect }));
+} else if (cmd === "reload") {
+  profile.snapshot();
+  console.log(JSON.stringify(serve.ctl("plugins", "fixtures")));
 } else if (cmd === "ctl") {
   console.log(JSON.stringify(serve.ctl(...rest)));
 } else if (cmd === "bang") {

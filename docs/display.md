@@ -49,9 +49,12 @@ row, an extension's widget, the agents tray's `1 agent in the background` in a s
 the block, so only the chat itself scrolls under it. On Reader's opening screen, in a pane too short to hold the
 line over the composer, the composer comes down under it instead, whole, as far as its pane's foot, so the line
 stays in the pane (with omp's job rows or the agents tray's row above the composer, the block lies over those and
-then folds, see below). In a window too short for omp's own opening composer (about 215px and under), the composer
+then folds, see below). In a pane too short for omp's own opening composer (about 170px and under), the composer
 is squeezed as it is without the plugin, and the line's top edge is at the pane's top. In a pane narrower than its
 longest row, the rows are cut off at the right (see [Troubleshooting](troubleshooting.md)).
+
+While you type a `!` or `$` command or a `?` question, or talk to a side question's note, omp shows a small tab on the
+composer's top edge. A line over that edge (Above the bar, Stacked) moves up a little to stay clear of it.
 
 The composer always wins the room. In a pane too short for the block, those rows and the composer together (around
 300px tall and under), the block gives its room back and lies over the rows above it, and omp's input and bottom
@@ -68,30 +71,23 @@ the pane about 20px sooner than it does without the plugin.
 
 In a pane too short for the composer and the whole block, the block folds: it shows as many rows as fit, its
 first ones and a last row that sums up the rest (`+2 more · lowest 7D 99%`), down to that row alone, which then
-counts every row (`4 rows · lowest FABLE 7D 32%`). Hovering still opens the card with all of them. In Tern's Tiles
-layout, four rows start to fold in windows under about 200px tall in Console and Spine, 230px in Reader and 260px
-on Reader's opening screen (50px more with attachments in Spine's or Reader's draft), a row for every 15px less.
-What Tern keeps of the window around the pane counts too: the block folds 30px sooner under a pane header and 26px
-sooner while the widget bar shows, 20px sooner in the Dock layout, whose bar under the panes takes more than Tiles'
-tab bar does, and 46px later in Rail, which has no bar over its panes. In a pane too short even for the last row,
-45px under that, it runs past the pane's top.
+counts every row (`4 rows · lowest FABLE 7D 32%`). Hovering still opens the card with all of them. Four rows start
+to fold in panes under about 150px tall in Console and Spine, 180px in Reader and 215px on Reader's opening screen
+(50px more with attachments in Spine's or Reader's draft), a row for every 15px less. Each pane goes by its own
+height, so in a split the block folds in a short pane and stays whole in a tall one. In a pane too short even for the
+last row, 45px under that, it runs past the pane's top.
 
 While omp's job rows or the agents tray's row show above the composer, the block lies over them before it folds,
 and it never folds further than they leave it room for, however short the pane: over two job rows it keeps at
 least three of its rows, all four in Spine and in Reader's conversations. The plugin can tell those rows; it can't
 tell how tall anything else above the composer is (an extension's widget, a progress row, omp's working status on
 its own) or, in Console, a draft's attachments. With one of those, in a pane too short even for omp's own composer
-(where omp's bottom bar is out of the pane without the plugin too), the block goes on folding by the window's
-height and can show fewer rows than would fit, down to its last row alone. In Console with an attachment in the
-draft, two job rows, the agents tray's row and the widget bar, four rows fit: a window 220px tall shows three of
-them, one 200px tall two, and one 185px tall only the last. It is never cut off for it.
+(where omp's bottom bar is out of the pane without the plugin too), the block goes on folding by the pane's height
+and can show fewer rows than would fit, down to its last row alone. In Console with an attachment in the draft, two
+job rows and the agents tray's row, four rows fit: a pane 140px tall shows three of them, one 125px tall two, and
+one 115px tall only the last. It is never cut off for it.
 
 <img src="images/display-stacked-folded.png" alt="Stacked in a Console window 190px tall: the block folded to three rows right under the tab bar, Claude's weekly window, its Fable weekly window with Claude repeated faintly before it, and +2 more · lowest 7D 99% where its last two rows would be" width="760">
-
-Tern tells a plugin how tall the window is, not a pane, so the block folds by the window's height, less what
-Tern's layout takes of it. That is right for an omp pane as tall as its window lets it be (alone in its tab, or
-beside other panes, with or without pane headers). In the upper or lower of two panes, one above the other, the
-block keeps its rows, and its first ones can run past the pane's top.
 
 Above and Under the bar keep to one line. In a pane too narrow for it, the windows that don't fit are left out
 whole, and three dots after the last one that fits say there are more (the card has them all). Another extension's
@@ -195,9 +191,10 @@ What counts:
 - The [omp Usage widget](widget-bar-and-alerts.md#the-omp-usage-widget) goes on naming its window's share. Its card adds
   the amount as the hover card does.
 
-omp's own report leaves the Codex balance out. While Credits is on, omp Usage's extension asks Codex for it with the
-login omp already has (`omp token`), read-only, about every 5 minutes for all your omp sessions together. The login is
-never saved or sent anywhere else. With Credits off, it doesn't ask.
+From omp 19.8.16 on, the Codex balance comes with omp's own report, as everything else does. An older omp leaves it
+out: there, while Credits is on, omp Usage's extension asks Codex for it with the login omp already has (`omp token`),
+read-only, about every 5 minutes for all your omp sessions together. The login is never saved or sent anywhere else,
+and with Credits off, it doesn't ask.
 
 ## Motion
 

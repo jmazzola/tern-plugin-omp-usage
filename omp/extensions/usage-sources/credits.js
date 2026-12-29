@@ -28,6 +28,15 @@ export function codexWallet(credits, spendControl) {
   return left > 0 ? { left, general: true } : undefined;
 }
 
+// The same from omp's own Codex report, which says it from 19.8.16 on, in words of its own.
+function reportedWallet({ provider, credits }) {
+  if (provider !== "openai-codex" || !isRecord(credits)) return undefined;
+  return codexWallet(
+    { balance: credits.balance, has_credits: credits.hasCredits, unlimited: credits.unlimited, overage_limit_reached: credits.overageLimitReached },
+    { reached: credits.spendCapReached },
+  );
+}
+
 // A balance in `currency`, or in credits without one.
 export function balanceWallet(value, currency) {
   return value > 0 ? { left: value, ...(currency ? { currency } : {}) } : undefined;
@@ -84,11 +93,11 @@ function spendWallet(report, provider) {
   return undefined;
 }
 
-// The wallet a report states: its source's own (a balance), else its extra credits', else what it has bought ahead, else
-// its pay-per-use limit's. Old numbers have none.
+// The wallet a report states: its source's own or its Codex account's (a balance), else its extra credits', else what it
+// has bought ahead, else its pay-per-use limit's. Old numbers have none.
 export function walletOf(report) {
   if (!report || report.stale) return undefined;
-  return report.wallet ?? grantWallet(report) ?? prepaidWallet(report)
+  return report.wallet ?? reportedWallet(report) ?? grantWallet(report) ?? prepaidWallet(report)
     ?? spendWallet(report, report.metadata?.baseProvider ?? String(report.provider ?? "").toLowerCase());
 }
 
@@ -102,7 +111,8 @@ function codexAccount(token) {
   }
 }
 
-// The balance of the Codex account `token` signs in, with who that is: omp's report leaves the balance out. Read-only.
+// The balance of the Codex account `token` signs in, with who that is, for an omp that leaves it out of its report.
+// Read-only.
 export async function fetchCodexWallet(fetchImpl, token) {
   const account = codexAccount(token);
   const response = await request(fetchImpl, CODEX_BASE, "wham/usage", {

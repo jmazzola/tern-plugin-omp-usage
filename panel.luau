@@ -1386,7 +1386,7 @@ build.samples = {
 build.samples_css = (function(): string
 	local color = "var(--t2)"
 	local function drawn(id: string, bars: { any }, arcs: { any }): string
-		local layers = tips({ text = "", glyphs = 0, paints = {}, bars = bars, pills = {}, arcs = arcs } :: any, 55)
+		local layers = tips({ text = "", glyphs = 0, paints = {}, bars = bars, pills = {}, arcs = arcs } :: any)
 		return string.format(
 			"%s .oup-opt-%s {\n\tbackground-image: %s;\n\tbackground-position: %s;\n\tbackground-size: %s;\n\tbackground-repeat: no-repeat;%s\n}",
 			PANEL, id, table.concat(layers.images, ", "), table.concat(layers.positions, ", "), table.concat(layers.sizes, ", "), render.mask_css(layers)
@@ -1664,7 +1664,7 @@ function build.preview_stage(settings: Settings, preview: Model, rules: { string
 		)
 	)
 	table.insert(rules, render.backdrop_css(settings, PANEL .. " .oup-host", false))
-	local rest = tips(line, 55)
+	local rest = tips(line)
 	table.insert(
 		rules,
 		string.format(
@@ -1875,7 +1875,7 @@ function build.display(settings: Settings): Node
 		"display-credits",
 		if settings.credits == "off"
 			then nil
-			else "The card keeps every window and adds the amount under them. While this is on, your Codex balance is read every 5 minutes with omp's login."
+			else "The card keeps every window and adds the amount under them."
 	))
 	table.insert(body, build.pills("Motion", "Whether the line moves when its numbers change", data.MOTIONS, settings.motion, "display-motion"))
 	return section("display", "Display", "how the line looks and where it sits", body)
