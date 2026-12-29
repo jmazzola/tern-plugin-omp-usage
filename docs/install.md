@@ -25,8 +25,8 @@ usage` should list them) or an [external quota source](quota-sources.md).
    enable omp-usage` turns it back on. omp Usage leaves the link however you set it. If you `omp plugin uninstall
    omp-usage` and want it back, run **omp Usage: Set up omp extension** from Tern's palette.
 
-2. **Restart your omp sessions.** Click into an omp pane and the line shows up above `1% ──── 1M` (under it in
-   Spine) within a few seconds.
+2. **Restart your omp sessions**, or on omp 19.8.15 or later, type `/reload keep` in them. Click into an omp pane and
+   the line shows up above `1% ──── 1M` (under it in Spine) within a few seconds.
 
 ## From a clone
 
@@ -39,7 +39,7 @@ cd tern-plugin-omp-usage
 tern plugin link .
 ```
 
-Then have omp load the extension from the clone, and restart your omp sessions:
+Then have omp load the extension from the clone, and restart your omp sessions (or `/reload keep`, as above):
 
 ```sh
 omp plugin link ./omp

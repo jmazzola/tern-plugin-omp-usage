@@ -49,9 +49,25 @@ local BAR_GLYPHS = 8
 local COMPACT_BAR_GLYPHS = 6 -- with two providers on the line
 local CROWDED_BAR_GLYPHS = 4 -- with three or more providers on the line
 local BAR_Y = 7.25 -- px: the bar glyphs' center in the line's 13px box
+-- A bar's lit tip; on a line of three or more providers, whose bars are 24px, half as wide, so the stretch a
+-- forecast draws paler before it shows beside it (84% to 64% is 5px there).
 local TIP_W, TIP_H = 10, 6
--- Blocks' filled and empty blocks, and Ring's dials, a quarter apart (all 0.6em wide in the line's font, too).
-local BLOCK_ON, BLOCK_OFF = "▰", "▱"
+local TIP_CROWDED_W = 5
+-- A forecast on a bar or a meter (see details.luau's Going): what goes by the reset is the bar's color at PALE
+-- percent of its strength over the track, or for a window that runs out first the warning color at PALE_AHEAD (paler
+-- amber reads as tan). Less than 42 is hard to tell from the track in some providers' colors, more from what stays.
+-- Before a paler stretch the fill starts at SOLID percent instead of 40, so that all of what stays is stronger than
+-- what goes and the bar doesn't seem to end twice.
+local PALE, PALE_AHEAD, SOLID = 42, 68, 65
+-- Blocks: a block a glyph, BLOCK_W px by BLOCK_H with a px between, leaning BLOCK_LEAN px sideways for each px down
+-- (1 in 2 puts every step of an edge on a whole px, and is the lean of the `▰` glyphs they were) unless they stand
+-- upright. A bar with anything in it is filled BLOCK_MIN px at least: 2px of its first block.
+local BLOCK_W, BLOCK_H, BLOCK_LEAN, BLOCK_MIN = 5, 6, 0.5, 2.5
+-- Ring (its id is `arc`: see data.luau's STYLES): a ring ARC_PX across over ARC_GLYPHS blank glyphs, its band from
+-- ARC_IN to ARC_OUT px out from its middle. With anything in it it shows at least ARC_MIN of a turn, and its light is
+-- a dot ARC_DOT px across on the band, where it stands.
+local ARC_GLYPHS, ARC_PX, ARC_IN, ARC_OUT, ARC_MIN, ARC_DOT = 2, 11, 3, 5.2, 0.06, 3.4
+-- Dial's glyphs (its id is `ring`), a quarter apart (all 0.6em wide in the line's font, too).
 local DIALS = { "○", "◔", "◑", "◕", "●" }
 -- A stacked line (Display's Stacked): at most this many rows, 15px apart (its font's line height).
 local STACK_ROWS = 4
@@ -154,6 +170,12 @@ end
 
 local function faded(color: string, percent: number): string
 	return string.format("rgb(from %s r g b / %d%%)", color, percent)
+end
+
+-- What goes by a window's reset, on the line: `color` at `percent` over the track, as the card's meters draw it, whose
+-- track lies under it. Without the track a silver bar's (z.ai) looked like the track itself.
+local function pale_of(color: string, percent: number): string
+	return string.format("rgb(from color-mix(in srgb, %s %d%%, var(--ou-track)) r g b)", color, percent)
 end
 
 -- A glyph offset on the line as a length: its 10px var(--mono) is Berkeley Mono, whose glyphs (letters, digits,
@@ -515,13 +537,53 @@ local function window_colors(tone: string, group: number): (string, string)
 	return color, color
 end
 
+-- A window's forecast on a bar or meter `length` long that is filled up to `fill` (see details.luau's Going, whose
+-- lengths are in those units), with where it will stand at its reset rounded to the px (`px`: how many a unit draws
+-- as). `b`: the color its fill ends in, which what goes takes, paler; a window that runs out first takes the
+-- warning color (but a nearly empty one stays red). Nil for a window without a forecast (data.luau's `timed`: its
+-- pace isn't shown, Pace on bars is off, it is used up), or where the two spots are the same. `dim`: drawn faint, for
+-- old numbers. There a paler stretch can't be told from the track, and the bar would seem to end where what stays
+-- does, so only a window that runs out first keeps its forecast.
+local function going_on(model: Model, window: Window, length: number, fill: number, px: number, b: string, dim: boolean?): detail_view.Going?
+	local forecast = window.forecast
+	if forecast == nil then
+		return nil
+	end
+	local share = if model.used then math.min(1, forecast :: number) else math.max(0, 1 - (forecast :: number))
+	local at = math.floor(share * length * px + 0.5) / px
+	local from, to = at, fill
+	if model.used then
+		from, to = fill, at
+	end
+	if to <= from then
+		return nil
+	end
+	local _, ahead = pace_text(window.pace, window.remaining)
+	if dim and not ahead then
+		return nil
+	end
+	return {
+		from = from,
+		to = to,
+		over = if model.used then true else nil,
+		ink = if ahead and b ~= "var(--bad)" then "var(--warn)" else b,
+		pale = if ahead then PALE_AHEAD else PALE,
+	}
+end
+
 -- `dim`: a provider's numbers that are old (see data.luau's FRESH_MS), drawn faint.
 type Paint = { from: number, to: number, color: string, dim: boolean? }
--- A window's bar: its first glyph, its length and how many glyphs it fills (a fraction; whole blocks in Blocks),
--- the glyph its window ends at (0 on a stacked line, which doesn't wrap), the window's key (provider and label),
--- its colors and its row (0 but on a stacked line). `boxed`: drawn as boxes in the tips' layer under blank glyphs
--- (a stacked line's Instrument bars: its rows take a color each, so its text can't fill a bar).
-type Bar = { at: number, glyphs: number, fill: number, ends: number, key: string, a: string, b: string, row: number, boxed: boolean, dim: boolean? }
+-- A window's bar: its first glyph, its length and how many glyphs it fills (a fraction), the glyph its window ends
+-- at (0 on a stacked line, which doesn't wrap), the window's key (provider and label), its colors and its row (0
+-- but on a stacked line). `boxed`: drawn as boxes in the tips' layer under blank glyphs (a stacked line's
+-- Instrument bars: its rows take a color each, so its text can't fill a bar). `blocks`: Blocks' bar, drawn in the
+-- tips' layer under blank glyphs on every line (see `blocks_on`); `upright`: its blocks don't lean (Display's
+-- Blocks on Vertical), `image`: what draws them, once worked out. `going`: its window's forecast, in glyphs from the
+-- bar's start.
+type Bar = { at: number, glyphs: number, fill: number, ends: number, key: string, a: string, b: string, row: number, boxed: boolean, blocks: boolean?, upright: boolean?, image: string?, dim: boolean?, going: detail_view.Going? }
+-- Ring's ring before a window, over ARC_GLYPHS blank glyphs, as a logo is placed: `now`, the share it is drawn to
+-- (0–1), its window's forecast as shares of the turn, and the color its arc ends in.
+type Arc = { at: number, ends: number, row: number, now: number, b: string, dim: boolean?, going: detail_view.Going? }
 -- A plan's pill around its glyphs (a no-break space of padding either side), as a bar is placed.
 type Pill = { at: number, glyphs: number, ends: number, row: number, dim: boolean? }
 -- A provider's logo over LOGO_GLYPHS blank glyphs, as a pill is placed: which one, in what color, how strong; `px`:
@@ -548,6 +610,7 @@ export type Line = {
 	bars: { Bar },
 	pills: { Pill },
 	logos: { Logo }?,
+	arcs: { Arc }?,
 	rows: { StackRow }?,
 	ghosts: { string }?,
 	hovered: { string }?,
@@ -559,23 +622,31 @@ export type Line = {
 	folds: Line?,
 }
 
--- A window's bar in `style`, `n` glyphs long for a share of `share`%: its text and how many glyphs it fills.
--- Blocks fill whole blocks, at least one while anything is there (`some`: a share that reads `<1%` is something).
-local function bar_text(style: string, n: number, share: number, some: boolean): (string, number)
+-- How many of the `n` glyphs of a window's bar in `style` a share of `share`% fills (a fraction). Blocks keep their
+-- least while anything is there (`some`: a share that reads `<1%` is something).
+local function bar_fill(style: string, n: number, share: number, some: boolean): number
 	local fill = math.clamp(share, 0, 100) / 100 * n
-	if style == "blocks" then
-		local on = math.round(fill)
-		if some then
-			on = math.max(on, 1)
-		end
-		return string.rep(BLOCK_ON, on) .. string.rep(BLOCK_OFF, n - on), on
-	end
-	return string.rep(BAR, n), fill
+	return if style == "blocks" and some then math.max(fill, BLOCK_MIN / GLYPH) else fill
 end
 
--- Ring's dial for a share: empty, a quarter, half, three quarters or full, whichever is nearest.
-local function dial(share: number): string
+-- Dial's glyph for a share: empty, a quarter, half, three quarters or full, whichever is nearest.
+local function dial_glyph(share: number): string
 	return DIALS[math.round(math.clamp(share, 0, 100) / 25) + 1]
+end
+
+-- Ring's ring for a window, to go over the ARC_GLYPHS blank glyphs at `at` on `row`: filled to its share (`<1%` is
+-- something, as for `bar_fill`), with its forecast to the degree.
+local function arc_of(model: Model, window: Window, at: number, row: number, b: string, dim: boolean?): Arc
+	local share = share_of(model, window.pct)
+	local now = math.clamp(share, 0, 100) / 100
+	if share > 0 or window.under == true then
+		now = math.max(now, ARC_MIN)
+	end
+	-- (and at least that much of the track with anything missing: at 97% the dot hid the gap, and the ring read as full)
+	if share < 100 then
+		now = math.min(now, 1 - ARC_MIN)
+	end
+	return { at = at, ends = 0, row = row, now = now, b = b, dim = dim, going = going_on(model, window, 1, now, 360, b, dim) }
 end
 
 -- A saved reset's count as the line has it: `+2`, `+2F` for Claude's Fable resets.
@@ -627,11 +698,12 @@ local function coins(at: number, row: number, dim: boolean?): Logo
 	return { at = at, ends = 0, row = row, logo = credits.ICON, color = credits.TINT, opacity = if dim then 0.45 else 1, px = 10 }
 end
 
--- A stacked line: a row per window, its columns lined up (what's before the window, its plan, Ring's dial, label,
--- bar, share, countdown and saved resets), then the other statuses a row each. Past STACK_ROWS rows the last one
--- sums up the rest: `+3 more · lowest 7D 5%`. A row takes one color (its window's tone, faint while its provider's
--- numbers are old), so the provider's colors go to its bar: Instrument's are boxes laid under blank glyphs (see
--- `statics`), Blocks' keep their glyphs. A window whose reset has passed reads `5H reset` there too.
+-- A stacked line: a row per window, its columns lined up (what's before the window, its plan, Dial's glyph or
+-- Ring's ring, label, bar, share, countdown and saved resets), then the other statuses a row each. Past STACK_ROWS
+-- rows the last one sums up the rest: `+3 more · lowest 7D 5%`. A row takes one color (its window's tone, faint
+-- while its provider's numbers are old), so the provider's colors go to its bar, which the tips' layer draws under
+-- blank glyphs (see `statics`): Instrument's as boxes, Blocks' as on any line. A window whose reset has passed
+-- reads `5H reset` there too.
 -- With the Credits setting, what an account can spend takes the bar's and the share's columns (`Group.line`), its row
 -- in the credits' color.
 -- A provider (and an account) is named in its row's color on its first row, and repeated, faint, on its other rows
@@ -643,7 +715,7 @@ end
 local function stack_of(model: Model, settings: Settings): Line
 	local on = line_parts(settings)
 	local style = settings.style
-	local ring = on.bar and style == "ring"
+	local circle = on.bar and (style == "ring" or style == "arc")
 	local barred = on.bar and (style == "instrument" or style == "blocks")
 	-- Compact drops the word after a share, but not `used`: a bare `38%` reads as what's left
 	local word = if style == "compact" and not model.used then "" else " " .. share_word(model)
@@ -845,11 +917,20 @@ local function stack_of(model: Model, settings: Settings): Line
 				table.insert(logos, { at = 0, ends = 0, row = at_row, logo = logo.logo, color = logo.color, opacity = strength })
 			end
 		end
-		if ring then
-			cell(if window.passed or entry.credit then "" else dial(share_of(model, window.pct)), 1, 2)
+		if circle and style == "arc" then
+			cell(string.rep(NBSP, ARC_GLYPHS), ARC_GLYPHS, 2)
+			if not (window.passed or entry.credit) then
+				line.arcs = line.arcs or {}
+				local ring = arc_of(model, window, at - ARC_GLYPHS, at_row, entry.b, entry.dim)
+				-- (whole or not at all where a narrow pane cuts its row: the dots say something is missing)
+				ring.ends = at
+				table.insert(line.arcs :: { Arc }, ring)
+			end
+		elseif circle then
+			cell(if window.passed or entry.credit then "" else dial_glyph(share_of(model, window.pct)), 1, 2)
 		end
 		if label_w > 0 then
-			cell(entry.label, label_w, if ring then 1 else 2)
+			cell(entry.label, label_w, if circle then 1 else 2)
 		end
 		if entry.credit then
 			cell("", across + wider, 1)
@@ -878,8 +959,7 @@ local function stack_of(model: Model, settings: Settings): Line
 				end
 				first = false
 				reach()
-				local text, filled = bar_text(style, BAR_GLYPHS, share, share > 0 or window.under == true)
-				local boxed = style == "instrument"
+				local filled = bar_fill(style, BAR_GLYPHS, share, share > 0 or window.under == true)
 				table.insert(line.bars, {
 					-- (where the row's text has it, to the px)
 					at = ends,
@@ -890,14 +970,15 @@ local function stack_of(model: Model, settings: Settings): Line
 					a = entry.a,
 					b = entry.b,
 					row = at_row,
-					boxed = boxed,
+					boxed = style == "instrument",
+					blocks = if style == "blocks" then true else nil,
+					upright = if style == "blocks" and settings.blocks == "vertical" then true else nil,
 					dim = entry.dim,
+					going = going_on(model, window, BAR_GLYPHS, filled, GLYPH, entry.b, entry.dim),
 				})
-				-- (boxed: over blanks, which what follows it brings)
-				if not boxed then
-					row ..= text
-					ends += BAR_GLYPHS
-				end
+				-- (drawn over blanks, no-break ones: a row can end in its bar, and is as wide as it then)
+				row ..= string.rep(NBSP, BAR_GLYPHS)
+				ends += BAR_GLYPHS
 				at += BAR_GLYPHS
 			end
 			if on.share then
@@ -947,6 +1028,7 @@ local function stack_of(model: Model, settings: Settings): Line
 			bars = table.clone(line.bars),
 			pills = table.clone(line.pills),
 			logos = table.clone(logos),
+			arcs = if line.arcs then table.clone(line.arcs :: { Arc }) else nil,
 			rows = table.clone(rows),
 		}
 		local fold_rows = folds.rows :: { StackRow }
@@ -966,6 +1048,7 @@ local function stack_of(model: Model, settings: Settings): Line
 			again(line.bars, folds.bars)
 			again(line.pills, folds.pills)
 			again(logos, folds.logos :: { Logo })
+			again(line.arcs or {}, folds.arcs or {})
 			for r = 1, keep do
 				table.insert(fold_rows, rows[r])
 				table.insert(fold_ghosts, ghosts[r])
@@ -998,17 +1081,20 @@ end
 -- A provider with several accounts names each once, in its color, before its first window, which a `·` sets
 -- apart from the account before: `Claude alice  7D ━━━━━━━━ 68% left … · bob  5H ━━━━━━━━ 40% left …`.
 -- A window whose reset has passed reads `5H reset`, without a bar, until new numbers come; a provider whose
--- numbers are old is drawn faint (the card says how old). Pace stays in the card: the line has no room for it.
+-- numbers are old is drawn faint (the card says how old). Pace is said in the card (the line has no room for it);
+-- with Pace on bars a bar or Ring's ring draws its forecast (see details.luau's Going). Blocks' bars and Ring's
+-- rings are drawn by the tips' layer, over blank glyphs.
 -- Each window's parts are joined by no-break spaces (a provider's label with its first window) so it wraps
 -- whole; with them, what colors each part. Display's settings pick the parts (a plan rides after its provider or
--- account as a gold pill), the style (Blocks: `▰▰▰▱`, Ring: a dial before the window, Compact: no bar and no
--- `left`) and whether a share is what's left or what's used (`used` always says so, wherever `left` goes).
+-- account as a gold pill), the style (Blocks: slanted blocks for the bar, Dial: a dial glyph before the window, Ring:
+-- a drawn ring there, Compact: no bar and no `left`) and whether a share is what's left or what's used (`used`
+-- always says so, wherever `left` goes).
 -- With the Credits setting, what an account can spend shows in the place of a window's bar and share (`Group.line`):
 -- two coins and the amount in a color of their own, `7D ⛁ 48,200 credits  3d 19h  +1`.
 -- `short`: the line's narrow copy instead, for a pane too narrow for the line's first window: the shares alone, as
 -- short as they go (`5H 62% · 7D 41% +1 · bob  5H 20%`), so a share is the last thing a narrow pane loses. No bars,
--- dials, countdowns, plans or `left`, and its first window isn't named (its window and share stay together); what
--- follows wraps away whole, as on the line.
+-- dials, rings, countdowns, plans or `left`, and its first window isn't named (its window and share stay together);
+-- what follows wraps away whole, as on the line.
 local function single_line(model: Model, settings: Settings, short: boolean): Line
 	local on = line_parts(settings)
 	local style = settings.style
@@ -1102,6 +1188,7 @@ local function single_line(model: Model, settings: Settings, short: boolean): Li
 				pill = { at = at, glyphs = line.glyphs - at, ends = 0, row = 0, dim = if dim then true else nil }
 			end
 			local bar: Bar? = nil
+			local ring: Arc? = nil
 			local coin: Logo? = nil
 			local label = unbroken(string.upper(window.bare or window.label))
 			if window.credit then
@@ -1133,8 +1220,11 @@ local function single_line(model: Model, settings: Settings, short: boolean): Li
 					line.need = line.glyphs
 				end
 			else
-				if on.bar and style == "ring" and not short then
-					put(dial(share), b)
+				if on.bar and style == "arc" and not short then
+					ring = arc_of(model, window, put(string.rep(NBSP, ARC_GLYPHS)), 0, b, if dim then true else nil)
+					own = true
+				elseif on.bar and style == "ring" and not short then
+					put(dial_glyph(share), b)
 					own = true
 				end
 				if on.window then
@@ -1142,8 +1232,8 @@ local function single_line(model: Model, settings: Settings, short: boolean): Li
 					own = true
 				end
 				if on.bar and not short and (style == "instrument" or style == "blocks") then
-					local text, filled = bar_text(style, bar_glyphs, share, share > 0 or window.under == true)
-					local at = put(text)
+					local filled = bar_fill(style, bar_glyphs, share, share > 0 or window.under == true)
+					local at = put(string.rep(if style == "blocks" then NBSP else BAR, bar_glyphs))
 					own = true
 					bar = {
 						at = at,
@@ -1155,7 +1245,10 @@ local function single_line(model: Model, settings: Settings, short: boolean): Li
 						b = b,
 						row = 0,
 						boxed = false,
+						blocks = if style == "blocks" then true else nil,
+						upright = if style == "blocks" and settings.blocks == "vertical" then true else nil,
 						dim = if dim then true else nil,
+						going = going_on(model, window, bar_glyphs, filled, GLYPH, b, dim),
 					}
 				end
 				if on.share then
@@ -1196,6 +1289,11 @@ local function single_line(model: Model, settings: Settings, short: boolean): Li
 			if bar then
 				bar.ends = if lead then bar.at + bar.glyphs else line.glyphs
 				table.insert(line.bars, bar :: Bar)
+			end
+			if ring then
+				ring.ends = if lead then ring.at + ARC_GLYPHS else line.glyphs
+				line.arcs = line.arcs or {}
+				table.insert(line.arcs :: { Arc }, ring :: Arc)
 			end
 		end
 	end
@@ -1268,6 +1366,9 @@ end
 -- A single line's paint as gradient stops: each part's color over its glyphs; each bar from its first color, faint,
 -- to its second up to its share, then the track. Hard stops sit between glyphs, so nothing bleeds. `shift`: how
 -- many glyphs further along the image they go.
+-- A bar with a forecast (see details.luau's Going) is strong only up to what stays at the reset, and paler from
+-- there to its tip; with shares used it is paler over the track after the tip, up to where it will stand.
+-- Blocks' bars are no text: the tips' layer draws them.
 local function paint_stops(line: Line, shift: number): { string }
 	local items: { { at: number, stops: string } } = {}
 	for _, paint in line.paints do
@@ -1277,15 +1378,29 @@ local function paint_stops(line: Line, shift: number): { string }
 		})
 	end
 	for _, bar in line.bars do
-		local tip = bar.at + bar.fill + shift
-		local stops: { string } = {}
-		if bar.fill > 0 then
-			table.insert(stops, string.format("%s %s", faded(bar.a, if bar.dim then 20 else 40), em(bar.at + shift)))
-			table.insert(stops, string.format("%s %s", if bar.dim then faded(bar.b, 45) else solid(bar.b), em(tip)))
+		if bar.blocks then
+			continue
 		end
-		if bar.fill < bar.glyphs then
+		local start = bar.at + shift
+		local tip = start + bar.fill
+		local stops: { string } = {}
+		local going = bar.going
+		-- where the strong part ends, and where the track starts
+		local kept, reach = tip, tip
+		if going then
+			kept, reach = math.min(tip, start + going.from), math.max(tip, start + going.to)
+		end
+		if kept > start then
+			local first = if going then SOLID else 40
+			table.insert(stops, string.format("%s %s", faded(bar.a, if bar.dim then first // 2 else first), em(start)))
+			table.insert(stops, string.format("%s %s", if bar.dim then faded(bar.b, 45) else solid(bar.b), em(kept)))
+		end
+		if going then
+			table.insert(stops, string.format("%s %s %s", pale_of(going.ink, if bar.dim then going.pale * 45 // 100 else going.pale), em(start + going.from), em(start + going.to)))
+		end
+		if reach < start + bar.glyphs then
 			-- the track is already faint, and its color carries its own alpha: a dim bar keeps it as it is
-			table.insert(stops, string.format("%s %s %s", solid("var(--ou-track)"), em(tip), em(bar.at + bar.glyphs + shift)))
+			table.insert(stops, string.format("%s %s %s", solid("var(--ou-track)"), em(reach), em(start + bar.glyphs)))
 		end
 		table.insert(items, { at = bar.at, stops = table.concat(stops, ", ") })
 	end
@@ -1309,7 +1424,8 @@ local function line_paint(line: Line): string
 		end
 		return if #stops > 0 then "linear-gradient(180deg, " .. table.concat(stops, ", ") .. ")" else "none"
 	end
-	return "linear-gradient(90deg, " .. table.concat(paint_stops(line, 0), ", ") .. ")"
+	local stops = paint_stops(line, 0)
+	return if #stops > 0 then "linear-gradient(90deg, " .. table.concat(stops, ", ") .. ")" else "none"
 end
 
 -- What a single line shows depends on how wide its box is, and a sheet can only say that in lengths: in a
@@ -1359,11 +1475,13 @@ local function fits(line: Line, ends: number, size: number): string
 	return within(from, line.to, size)
 end
 
--- Where a bar's lit tip centers: where its window stands, but no further than TIP_GAP in from the bar's end, so a
--- full bar's glow stays clear of the share after it (at the end itself it ran into the share's first digit).
-local TIP_GAP = 4
-local function tip_x(bar: Bar): number
-	return math.min((bar.at + bar.fill) * GLYPH, (bar.at + bar.glyphs) * GLYPH - TIP_GAP)
+-- Where a bar's lit tip centers, and how wide it is (see TIP_W): where its window stands, but no further than a px
+-- short of half its width in from the bar's end, so a full bar's glow stays clear of the share after it (at the end
+-- itself it ran into the share's first digit). Blocks have no tip (0 wide): their light is in the block the fill
+-- ends in, which is where a change's comet lands.
+local function tip_x(bar: Bar): (number, number)
+	local w = if bar.glyphs <= CROWDED_BAR_GLYPHS then TIP_CROWDED_W else TIP_W
+	return math.min((bar.at + bar.fill) * GLYPH, (bar.at + bar.glyphs) * GLYPH - (w / 2 - 1)), if bar.blocks then 0 else w
 end
 
 local function tip_image(color: string, strength: number): string
@@ -1380,7 +1498,8 @@ local function trail_image(color: string): string
 	return string.format("linear-gradient(90deg, rgb(from %s r g b / 0%%), rgb(from %s r g b / 80%%))", color, color)
 end
 
-type Layers = { images: { string }, positions: { string }, sizes: { string } }
+-- `holes`: what is cut out of the layers, as mask images placed like them (Ring's rings: see `arc_on`, `mask_css`).
+type Layers = { images: { string }, positions: { string }, sizes: { string }, holes: Layers? }
 
 local function layer(layers: Layers, image: string, x: number, y: number, w: string, h: number)
 	table.insert(layers.images, image)
@@ -1388,9 +1507,172 @@ local function layer(layers: Layers, image: string, x: number, y: number, w: str
 	table.insert(layers.sizes, string.format("%s %spx", w, num(h)))
 end
 
--- What the tips' layer draws that doesn't move: each plan's pill (a gold ring, faintly filled, around its text)
--- and a stacked line's boxed bars (the share in the bar's colors over the track). The comets keep them. Old
--- numbers' are faint, as their text is. `dy`: how far down the box the line's row is; `into`: layers to add to.
+-- The mask that cuts a box's `holes` out of all it draws, as declarations ("" without holes): the whole box, less
+-- the holes. Its lengths are the background's: both start at the box's left and top, and neither box has a border.
+local function mask_css(layers: Layers): string
+	local holes = layers.holes
+	if holes == nil then
+		return ""
+	end
+	return string.format(
+		"\n\tmask-image: linear-gradient(#000, #000), %s;\n\tmask-position: 0 0, %s;\n\tmask-size: 100%% 100%%, %s;\n\tmask-repeat: no-repeat;\n\tmask-composite: subtract%s;",
+		table.concat(holes.images, ", "),
+		table.concat(holes.positions, ", "),
+		table.concat(holes.sizes, ", "),
+		string.rep(", add", #holes.images)
+	)
+end
+
+-- The light a fill ends in: on a dark face the color half way to white; on a light one, where that would fade
+-- away, the color itself at full strength (never a shade toward black, which reads as a shadow).
+local function light_of(color: string): string
+	return string.format("rgb(from light-dark(%s, color-mix(in srgb, %s 40%%, white)) r g b)", color, color)
+end
+
+-- Blocks' bar, over its blank glyphs: one gradient across the blocks' lean, whose hard stops are their edges, so
+-- where the fill or what stays ends inside a block, the cut leans as the block does. Filled to the half px: strong
+-- up to what stays at the reset, paler up to where it stands (with shares used: paler after it, up to where it
+-- will stand; see details.luau's Going), the rest in the track's color. Its light is the block the fill ends in:
+-- the filled part of that block runs up to a lighter color, over a weak halo that stays inside the bar's own
+-- glyphs (2px to spare), so nothing touches the label before it or the share after it, and an empty bar has none.
+local function blocks_on(layers: Layers, line: Line, bar: Bar, dy: number)
+	local soft = 0.25
+	-- the blocks' lean, how far into its glyph each starts, and the px a fill goes by: upright ones keep to whole px,
+	-- where all their edges are sharp
+	local lean, edge, step = BLOCK_LEAN, (GLYPH - BLOCK_W) / 2, 0.5
+	if bar.upright then
+		lean, edge, step = 0, 0, 1
+	end
+	-- the gradient's line: `along` px of it for a px along the bar, `across` for a px down
+	local along = 1 / math.sqrt(1 + lean * lean)
+	local across = lean * along
+	-- how far a block's top is to the right of its middle
+	local lead = lean * BLOCK_H / 2
+	local x0, total = bar.at * GLYPH, bar.glyphs * GLYPH
+	local y = bar.row * LINE_ROW + math.floor(BAR_Y - BLOCK_H / 2 + 0.5) + dy
+	local function spot(glyphs: number): number
+		return math.floor(glyphs * GLYPH / step + 0.5) * step
+	end
+	local now = spot(bar.fill)
+	-- A fill never ends under 2px into a block, where the light it carries would be a speck: under a px in, it ends
+	-- with the block before; from there, 2px in.
+	local into = (now - edge) % GLYPH
+	if now > GLYPH and into < 1 then
+		now -= into + GLYPH - BLOCK_W
+	elseif now > GLYPH and into < 2 then
+		now += 2 - into
+	end
+	local going = bar.going
+	local keep, reach = now, now
+	if going then
+		keep, reach = math.min(now, spot(going.from)), math.max(now, spot(going.to))
+		-- With shares used what stays is the fill, which the rule above may have moved; and a paler stretch under 2px
+		-- before the fill's end would leave its light a speck or none, so it stays with the fill.
+		if going.over or now - keep < 2 then
+			keep = now
+		end
+	end
+	local strong = if bar.dim then 45 else 100
+	local ink = if going then going.ink else bar.b
+	local stays = faded(bar.b, strong)
+	local goes = if going then pale_of(ink, going.pale * strong // 100) else stays
+	local track, clear = solid("var(--ou-track)"), faded(bar.b, 0)
+	local light = if bar.dim then faded(ink, strong) else light_of(ink)
+	-- a length along the gradient for `x` px along the bar's middle
+	local function at(x: number): string
+		return num((x + lead) * along + BLOCK_H * across / 2, 3) .. "px"
+	end
+	-- the block the fill ends in
+	local current = if now > 0 then math.clamp(math.ceil((now - edge) / GLYPH) - 1, 0, bar.glyphs - 1) else -1
+	local stops: { string } = {}
+	-- (once a bar: the line at rest, its hover copy and a change's comets all draw the same one)
+	for i = 0, if bar.image then -1 else bar.glyphs - 1 do
+		local a, b = i * GLYPH + edge, i * GLYPH + edge + BLOCK_W
+		local cuts = { a }
+		-- (a cut within a px of a block's edge, or of the cut before it, is that edge)
+		for _, cut in { keep, now, reach } do
+			if cut > cuts[#cuts] + 0.9 and cut < b - 0.9 then
+				table.insert(cuts, cut)
+			end
+		end
+		table.insert(cuts, b)
+		table.insert(stops, clear .. " " .. at(math.max(0, a - soft)))
+		for k = 1, #cuts - 1 do
+			local from, to = cuts[k], cuts[k + 1]
+			local mid = (from + to) / 2
+			local color = if mid < keep then stays elseif mid < reach then goes else track
+			-- (the last filled part of that block: up to the fill's end, or the block's)
+			local lit = i == current and mid < now and (k == #cuts - 1 or cuts[k + 1] >= now - 0.01)
+			table.insert(stops, color .. " " .. at(from + soft))
+			table.insert(stops, (if lit then light else color) .. " " .. at(to - soft))
+		end
+		table.insert(stops, clear .. " " .. at(b + soft))
+	end
+	local image = bar.image or string.format("linear-gradient(%sdeg, %s)", num(90 + math.deg(math.atan(lean)), 3), table.concat(stops, ", "))
+	bar.image = image
+	layer(layers, image, x0 - lead, y, fits(line, bar.ends, total + 2 * lead), BLOCK_H)
+	if current >= 0 and not bar.dim then
+		local left = math.max(-2, current * GLYPH + edge - 3)
+		local right = math.min(total + 2, math.min(now, current * GLYPH + edge + BLOCK_W) + 3)
+		layer(layers, string.format("radial-gradient(closest-side, %s, %s)", faded(ink, 42), faded(ink, 0)), x0 + left, y - 3, fits(line, bar.ends, right - left), BLOCK_H + 6)
+	end
+end
+
+-- Ring's ring: an arc from the top, clockwise, to the share, as a bar is filled: strong up to what stays at the
+-- reset, paler up to where it stands (with shares used: paler after it, up to where it will stand), the rest in
+-- the track's color, and a lit dot where it stands. A conic gradient, so every color is the theme's own; the tips'
+-- layer's mask cuts its square down to the ring's band (`holes`: its middle, and what lies outside it).
+local function arc_on(layers: Layers, line: Line, ring: Arc, dy: number)
+	local now, going = ring.now, ring.going
+	local keep, reach = now, now
+	if going then
+		keep, reach = math.min(now, going.from), math.max(now, going.to)
+	end
+	local strong = if ring.dim then 45 else 100
+	local ink = if going then going.ink else ring.b
+	local stops: { string } = {}
+	local function arc(color: string, from: number, to: number)
+		if to > from then
+			table.insert(stops, string.format("%s %sdeg %sdeg", color, num(from * 360, 1), num(to * 360, 1)))
+		end
+	end
+	arc(faded(ring.b, strong), 0, keep)
+	if going then
+		arc(pale_of(ink, going.pale * strong // 100), keep, reach)
+	end
+	arc(solid("var(--ou-track)"), reach, 1)
+	local x, y = ring.at * GLYPH, ring.row * LINE_ROW + 2 + dy
+	if now > 0 and (going or not ring.dim) then
+		local turn, out = now * 2 * math.pi, (ARC_IN + ARC_OUT) / 2
+		local from = (ARC_PX - ARC_DOT) / 2
+		layer(
+			layers,
+			string.format("radial-gradient(closest-side, %s 65%%, %s)", if ring.dim then faded(ink, strong) else light_of(ink), faded(ink, 0)),
+			x + from + out * math.sin(turn), y + from - out * math.cos(turn), fits(line, ring.ends, ARC_DOT), ARC_DOT
+		)
+	end
+	local w = fits(line, ring.ends, ARC_PX)
+	layer(layers, "conic-gradient(" .. table.concat(stops, ", ") .. ")", x, y, w, ARC_PX)
+	local holes: Layers = layers.holes or { images = {}, positions = {}, sizes = {} }
+	layers.holes = holes
+	layer(
+		holes,
+		string.format(
+			"radial-gradient(closest-side, #000 %spx, transparent %spx, transparent %spx, #000 %spx)",
+			num(ARC_IN - 0.5),
+			num(ARC_IN + 0.5),
+			num(ARC_OUT - 0.5),
+			num(ARC_OUT + 0.5)
+		),
+		-- (a px past the ring's square all around: at 125% scaling its edges showed through a hole of the same size)
+		x - 1, y - 1, fits(line, ring.ends, ARC_PX + 2), ARC_PX + 2
+	)
+end
+
+-- What the tips' layer draws that doesn't move: each plan's pill (a gold ring, faintly filled, around its text),
+-- a stacked line's boxed bars (the share in the bar's colors over the track, and its forecast as a single line's
+-- bar paints it: see `paint_stops`), Blocks' bars and Ring's rings. The comets keep them. Old numbers' are faint,
+-- as their text is. `dy`: how far down the box the line's row is; `into`: layers to add to.
 local function statics(line: Line, dy: number, into: Layers?): Layers
 	local layers: Layers = into or { images = {}, positions = {}, sizes = {} }
 	-- Where a single line may wrap: three dots after what still fits, while what follows doesn't and has wrapped
@@ -1439,15 +1721,27 @@ local function statics(line: Line, dy: number, into: Layers?): Layers
 		end
 		layer(layers, string.format("linear-gradient(90deg, %s, %s)", faded(PLAN_A, body), faded(PLAN_B, body)), x + r, y, fits(line, pill.ends, w - 2 * r), h)
 	end
+	for _, ring in (line.arcs or {}) :: { Arc } do
+		arc_on(layers, line, ring, dy)
+	end
 	for _, bar in line.bars do
-		if bar.boxed then
+		if bar.blocks then
+			blocks_on(layers, line, bar, dy)
+		elseif bar.boxed then
 			local x, y = bar.at * GLYPH, bar.row * LINE_ROW + BAR_Y - 1 + dy
-			if bar.fill > 0 then
+			local going = bar.going
+			local kept = if going then math.min(bar.fill, going.from) else bar.fill
+			if kept > 0 then
+				local first = if going then SOLID else 40
 				layer(
 					layers,
-					string.format("linear-gradient(90deg, %s, %s)", faded(bar.a, if bar.dim then 20 else 40), if bar.dim then faded(bar.b, 45) else solid(bar.b)),
-					x, y, num(bar.fill * GLYPH) .. "px", 2
+					string.format("linear-gradient(90deg, %s, %s)", faded(bar.a, if bar.dim then first // 2 else first), if bar.dim then faded(bar.b, 45) else solid(bar.b)),
+					x, y, num(kept * GLYPH) .. "px", 2
 				)
+			end
+			if going then
+				local color = pale_of(going.ink, if bar.dim then going.pale * 45 // 100 else going.pale)
+				layer(layers, string.format("linear-gradient(%s, %s)", color, color), x + going.from * GLYPH, y, num((going.to - going.from) * GLYPH) .. "px", 2)
 			end
 			layer(layers, string.format("linear-gradient(%s, %s)", solid("var(--ou-track)"), solid("var(--ou-track)")), x, y, num(bar.glyphs * GLYPH) .. "px", 2)
 		end
@@ -1484,12 +1778,14 @@ local function decor(line: Line, strength: number?, dy: number, text: boolean): 
 	statics(line, dy, layers)
 	if strength then
 		for _, bar in line.bars do
-			local x = tip_x(bar)
-			layer(
-				layers,
-				tip_image(bar.b, if bar.dim then math.floor((strength :: number) / 2) else strength :: number),
-				x - TIP_W / 2, bar.row * LINE_ROW + BAR_Y - TIP_H / 2 + dy, fits(line, bar.ends, TIP_W), TIP_H
-			)
+			local x, w = tip_x(bar)
+			if w > 0 then
+				layer(
+					layers,
+					tip_image(bar.b, if bar.dim then math.floor((strength :: number) / 2) else strength :: number),
+					x - w / 2, bar.row * LINE_ROW + BAR_Y - TIP_H / 2 + dy, fits(line, bar.ends, w), TIP_H
+				)
+			end
 		end
 	end
 	return layers
@@ -1845,12 +2141,13 @@ $HOST::before {
 	background-clip: text$HOVER_CLIPS;
 	opacity: 0;
 	transition: opacity 0.2s var(--ease);
-	--ou-lbl: var(--t2);
-	--ou-sep: var(--t3);
-	--ou-num-ok: var(--t1);
-	--ou-dim: var(--t3);
-	--ou-soft: var(--t2);
-	--ou-track: color-mix(in srgb, var(--t1) 20%, transparent);
+	/* (over the capsule, which takes a custom card's color: that card's text tones, see `card_ink`) */
+	--ou-lbl: var(--ou-t2, var(--t2));
+	--ou-sep: var(--ou-t3, var(--t3));
+	--ou-num-ok: var(--ou-t1, var(--t1));
+	--ou-dim: var(--ou-t3, var(--t3));
+	--ou-soft: var(--ou-t2, var(--t2));
+	--ou-track: color-mix(in srgb, var(--ou-t1, var(--t1)) 13%, transparent);
 }
 $HOST:hover::before {
 	opacity: 1;
@@ -2002,6 +2299,7 @@ $METER::after {
 	background-position: $POSITIONS;
 	background-size: $SIZES;
 	background-repeat: no-repeat;$SHORT
+	letter-spacing: 0;
 	-stencil-vibrancy: none;
 	pointer-events: none;
 	--ou-track: color-mix(in srgb, var(--t1) 13%, transparent);
@@ -2856,7 +3154,8 @@ end
 -- the target, the one box it can measure (it can't see the pane), so a target shorter than the card would hide from
 -- it that the pane is too narrow for the card: in such a pane the target widens to `avail` instead. The card caps
 -- itself there (`card_css`) and uncappedly allows the one discrete width `hug_width` can produce in a wide pane;
--- 2px come off when `avail` itself falls within 0.75px of that width while narrow, so the two never collide.
+-- 2px go on when `avail` itself falls within 0.75px of that width while narrow, so the two never collide (on, not
+-- off: the hover copy wraps by the target's width, and 2px less would cost it the part the line still shows).
 local function host_width(line: Line, avail: string, card: number?): string
 	local host = line.glyphs * GLYPH + 12
 	local steps = visible_steps(line)
@@ -2874,12 +3173,12 @@ local function host_width(line: Line, avail: string, card: number?): string
 	local hp = num(hug :: number) .. "px"
 	if not wraps then
 		return string.format(
-			"calc(%s - clamp(0px, calc((1px - max(%s - %s, %s - %s)) * 1000), 2px))",
+			"calc(%s + clamp(0px, calc((1px - max(%s - %s, %s - %s)) * 1000), 2px))",
 			base, avail, hp, hp, avail
 		)
 	end
 	return string.format(
-		"calc(%s - min(clamp(0px, calc((0.75px - max(%s - %s, %s - %s)) * 1000), 2px), clamp(0px, calc((%s - %s) * 100000), 2px)))",
+		"calc(%s + min(clamp(0px, calc((0.75px - max(%s - %s, %s - %s)) * 1000), 2px), clamp(0px, calc((%s - %s) * 100000), 2px)))",
 		base, avail, hp, hp, avail, room, avail
 	)
 end
@@ -2997,7 +3296,9 @@ end
 -- column's top), across the row, whose edges are the target's (the meter's, 6px further out). Over the tray the
 -- target is placed across the tray's sides from the composer (HOST_TRAY), so the row stays out of it there: the
 -- meter is lifted above the tray's cards as without attachments, and the target goes up with it. `below`: Under the
--- bar, where the target stays in the input's box under the row, over the tray or not. The line's room above the meter
+-- bar, where the target stays in the input's box under the row, over the tray or not. Over the tray the meter is lifted
+-- by the attachments too, which nothing on it can take back: the line there is the target's copy, at rest as well, not
+-- the meter's, which lay over the attachments. The line's room above the meter
 -- is the row's own last line (`room_css`), which a pane too short for its dock takes back: the row's foot stays Tern's
 -- 20px over the meter, the target with it, and the line then lies over the attachments, which come before it: there
 -- the meter (the line on it) and the target under it go over them, as they do over Console's input box Under the bar.
@@ -3017,6 +3318,11 @@ local function console_attached_css(align: string, top: string, width: string, b
 		css ..= "\n" .. meter(live .. ATTACHED) .. " {\n\tz-index: 2;\n}\n"
 			.. over .. " {\n\tz-index: 1;\n}\n"
 			.. over .. ":hover {\n\tz-index: 5;\n}"
+	else
+		local lifted = ".sf-dock.sf-chat-console.sf-tray-ctx:not(.sf-folded)"
+		local on = meter(lifted .. ATTACHED)
+		css ..= "\n" .. on .. "::before,\n" .. on .. "::after {\n\tdisplay: none;\n}\n"
+			.. line_pane .. " " .. lifted .. " " .. CHIPS .. SHOWN .. slot .. "::before {\n\topacity: 1;\n}"
 	end
 	-- (a folded composer's row keeps nothing under it, see `room_css`: the target is where it is without attachments)
 	return css
@@ -3157,17 +3463,18 @@ local function geometry_css(line: Line, settings: Settings, card: number?): stri
 		-- over the target's capsule, as everywhere else.
 		local spine_tray = ".sf-chat-spine.sf-tray-ctx"
 		-- Console's line in the box, as far in from the box's sides as the capsule's pad (6px in from the meter's ends,
-		-- `l` and `r`: at the ends the capsule lay on the box's border and round corners), and CONSOLE_INSET down
-		local function console_line(region: string, l: string, r: string): string
+		-- `l` and `r`: at the ends the capsule lay on the box's border and round corners), and CONSOLE_INSET down,
+		-- `drop` more
+		local function console_line(region: string, l: string, r: string, drop: number): string
 			local box = "calc(100% - " .. l .. " - " .. r .. ")"
 			return meter(region) .. "::before,\n" .. meter(region) .. "::after {\n\t"
 				.. (if align == "left"
 					then "left: " .. l .. ";\n\tright: " .. r .. ";"
 					else "--ou-w: " .. visible_width(line, box) .. ";\n\t" .. aligned(align, l, r, "var(--ou-w)") .. "\n\twidth: var(--ou-w);\n\tbox-sizing: border-box;")
-				.. "\n\tmargin-top: " .. num(CONSOLE_INSET) .. "px;\n}\n"
+				.. "\n\tmargin-top: " .. num(CONSOLE_INSET + drop) .. "px;\n}\n"
 		end
 		-- Over the tray the meter runs between the tray's sides, not the box's: the same place in the box from there
-		-- (the composer's width is the meter's and the tray's sides)
+		-- (the composer's width is the meter's and the tray's sides), and as far under where Tern lifts it from
 		local box_side = "max(0px, (100% + " .. TRAY_L .. " + " .. TRAY_R .. " - 1040px) / 2)"
 		vars.UNDER_STYLES = if below
 			then meter(spine_tray) .. "::before,\n" .. meter(spine_tray)
@@ -3176,11 +3483,12 @@ local function geometry_css(line: Line, settings: Settings, card: number?): stri
 				.. "::after {\n\ttop: calc(100% + " .. num(SPINE_UNDER - TRAY_SHIFT) .. "px + " .. TRAY_LIFT .. ");\n}\n"
 				.. host(spine_tray) .. " {\n\ttop: " .. vars.SPINE_TOP .. ";\n}\n"
 				.. meter(".sf-chat-console") .. " {\n\tz-index: 2;\n}\n"
-				.. console_line(".sf-dock.sf-chat-console:not(.sf-tray-ctx)", "6px", "6px")
+				.. console_line(".sf-dock.sf-chat-console:not(.sf-tray-ctx)", "6px", "6px", 0)
 				.. console_line(
 					".sf-dock.sf-chat-console.sf-tray-ctx",
 					"calc(" .. box_side .. " + var(--cn-gut) - " .. TRAY_L .. ")",
-					"calc(" .. box_side .. " + 12px - " .. TRAY_R .. ")"
+					"calc(" .. box_side .. " + 12px - " .. TRAY_R .. ")",
+					-TRAY_SHIFT
 				)
 				.. host(".sf-chat-console") .. " {\n\tz-index: 1;\n}\n"
 				-- the target in the box, placed from the composer whether Tern lifted the meter or not
@@ -3263,6 +3571,8 @@ local function line_css(line: Line, model: Model, settings: Settings, card: numb
 	if line.rows == nil then
 		hover_box ..= "\n\tpadding-right: " .. reserve(line, "calc(100% - 12px)", if wraps then DOTS_PX - 2 else DOTS_PX) .. ";"
 	end
+	-- (Ring's rings are cut out of the copy's layers as out of the tips')
+	hover_box ..= mask_css(lit)
 	if short then
 		-- The copy is one box, and has the narrow copy too: a row above the line, each cut off as the box is one
 		-- row tall at its foot. In a pane too narrow for the line's first window the rows move down one (a padding:
@@ -3325,10 +3635,10 @@ local function line_css(line: Line, model: Model, settings: Settings, card: numb
 				WRAP = if short then "pre-wrap" else "pre",
 				-- (its text takes the first layer's paint: the narrow copy's, or the repeats')
 				COLOR = if short or line.ghosts then "transparent" else "var(--t4)",
-				SHORT = if short
+				SHORT = (if short
 					then fill(SHORT_TIPS, { DOTS = num(if settings.align ~= "left" and wraps then DOTS_PX - 2 else DOTS_PX) .. "px", CLIPS = text_layer_clips(#rest.images) })
 					elseif line.ghosts then "\n\tbackground-clip: " .. text_layer_clips(#rest.images) .. ";"
-					else "",
+					else "") .. mask_css(rest),
 				IMAGES = if #rest.images > 0 then table.concat(rest.images, ", ") else "none",
 				POSITIONS = if #rest.images > 0 then table.concat(rest.positions, ", ") else "0 0",
 				SIZES = if #rest.images > 0 then table.concat(rest.sizes, ", ") else "auto",
@@ -3727,12 +4037,19 @@ local function card(model: Model, hint: string, limit: number, fixed: string?): 
 						end
 						wallet = nil
 						for r, row in credits.rows(found :: credits.Wallet, model.used, icons.image(credits.ICON, credits.TINT, 1)) do
+							if window and row.share then
+								row.going = going_on(model, window, 1, row.share, 250, row.b)
+							end
 							if r == 1 or not compact then
 								table.insert(new, row)
 							end
 						end
 						if window and window.reset and not compact then
 							table.insert(new, { text = CARD_INDENT .. (if window.ends then "expires in " else "resets in ") .. window.reset, color = "var(--oc-mute)" })
+						end
+						local pace, ahead = pace_text(window and window.pace, window and window.remaining, model.used)
+						if pace and not compact then
+							table.insert(new, { text = CARD_INDENT .. (pace :: string), color = if ahead then "var(--oc-warn)" else "var(--oc-mute)", kind = "pace" })
 						end
 					end
 					for _, window in run.windows do
@@ -3746,15 +4063,18 @@ local function card(model: Model, hint: string, limit: number, fixed: string?): 
 						if compact and window.reset and not window.passed then
 							right ..= " · " .. (window.reset :: string)
 						end
+						-- none once its reset has passed: no numbers yet, so no meter, as on the line
+						local share = if window.passed then nil else math.clamp(share_of(model, window.pct), 0, 100) / 100
 						table.insert(new, {
 							text = window_name(window.bare or window.label) .. " window",
 							right = right,
 							color = "var(--oc-win-" .. tone .. ")",
-							-- none once its reset has passed: no numbers yet, so no meter, as on the line
-							share = if window.passed then nil else math.clamp(share_of(model, window.pct), 0, 100) / 100,
+							share = share,
 							a = a,
 							b = b,
 							lit = accent,
+							-- its forecast on the meter, as shares of it (the card's is about 250px wide)
+							going = if share then going_on(model, window, 1, share :: number, 250, b) else nil,
 						})
 						-- what goes under the window (compact: nowhere)
 						local under = if compact then {} else new
@@ -3779,7 +4099,7 @@ local function card(model: Model, hint: string, limit: number, fixed: string?): 
 							end
 							table.insert(under, { text = CARD_INDENT .. row, color = "var(--oc-mute)" })
 						end
-						local pace, ahead = pace_text(window.pace, window.remaining)
+						local pace, ahead = pace_text(window.pace, window.remaining, model.used)
 						if pace then
 							table.insert(under, { text = CARD_INDENT .. (pace :: string), color = if ahead then "var(--oc-warn)" else "var(--oc-mute)", kind = "pace" })
 						end
@@ -4173,6 +4493,10 @@ local function card_css(rows: { Row }, target: string?, side: string?, host_px: 
 			local b = row.b or a
 			local share = row.share :: number
 			local meter = y + CARD_ROW - 1
+			-- its forecast (see details.luau's Going), as the line's bars draw it: with shares left the fill is
+			-- strong only up to what stays at the reset
+			local going = row.going
+			local kept = if going and not going.over then going.from else share
 			-- a background-position percentage places the layer's own share of the slack: this centers the tip on it
 			layer(
 				tip_image(b, 70),
@@ -4186,10 +4510,23 @@ local function card_css(rows: { Row }, target: string?, side: string?, host_px: 
 				string.format("%spx %spx", num(TIP_W), num(TIP_H)),
 				"content-box"
 			)
+			-- What goes by the reset, paler, over the track. (A layer as wide as that share of the meter: the
+			-- percentage places its own share of the rest.)
+			if going then
+				local wide = going.to - going.from
+				local size = string.format("calc(100%% * %s) 2px", num(wide, 4))
+				layer(
+					string.format("linear-gradient(%s, %s)", faded(going.ink, going.pale), faded(going.ink, going.pale)),
+					string.format("%s%% %spx", num(if wide < 1 then going.from / (1 - wide) * 100 else 0, 3), num(meter)),
+					size,
+					if going.from > 0 then size else "0px 2px",
+					"content-box"
+				)
+			end
 			layer(
-				string.format("linear-gradient(90deg, %s, %s)", faded(a, 40), solid(b)),
+				string.format("linear-gradient(90deg, %s, %s)", faded(a, if going then SOLID else 40), solid(b)),
 				string.format("0 %spx", num(meter)),
-				string.format("calc(100%% * %s) 2px", num(share, 4)),
+				string.format("calc(100%% * %s) 2px", num(kept, 4)),
 				"0px 2px",
 				"content-box"
 			)
@@ -4227,17 +4564,20 @@ local function card_css(rows: { Row }, target: string?, side: string?, host_px: 
 		-- cells (the text's last cell ends at the right edge)
 		if row.badge then
 			local cells = glyph_count(row.badge :: string) + 2
-			local w = cells * GLYPH_W
 			local r = 7
+			-- (a whole number of pixels between its round ends, so that the pieces land on the same ones: a fraction left
+			-- a gap in the ring. The right end stays where the text ends)
+			local inner = math.ceil(cells * GLYPH_W - 2 * r)
+			local shift = (cells * GLYPH_W - inner) / 2 - r
 			local top = y + 2
 			local function at(part: number, dx: number, down: number): string
-				return across(width - cells / 2, part, dx) .. " " .. num(top + down) .. "px"
+				return across(width - cells / 2, part, dx + shift) .. " " .. num(top + down) .. "px"
 			end
 			local edge = string.format("linear-gradient(90deg, %s, %s)", faded(PLAN_A, 80), faded(PLAN_B, 80))
-			local rim = string.format("%spx 1px", num(w - 2 * r))
-			layer(edge, at(w - 2 * r, 0, 0), rim, rim, "content-box")
-			layer(edge, at(w - 2 * r, 0, 2 * r - 1), rim, rim, "content-box")
-			for _, cap in { { color = PLAN_A, side = "100%", dx = (r - w) / 2 }, { color = PLAN_B, side = "0%", dx = (w - r) / 2 } } do
+			local rim = string.format("%spx 1px", num(inner))
+			layer(edge, at(inner, 0, 0), rim, rim, "content-box")
+			layer(edge, at(inner, 0, 2 * r - 1), rim, rim, "content-box")
+			for _, cap in { { color = PLAN_A, side = "100%", dx = -(inner + r) / 2 }, { color = PLAN_B, side = "0%", dx = (inner + r) / 2 } } do
 				local half = string.format("%spx %spx", num(r), num(2 * r))
 				layer(
 					string.format(
@@ -4248,10 +4588,11 @@ local function card_css(rows: { Row }, target: string?, side: string?, host_px: 
 					at(r, cap.dx, 0), half, half, "content-box"
 				)
 			end
-			local body = string.format("%spx %spx", num(w - 2 * r), num(2 * r))
-			layer(string.format("linear-gradient(90deg, %s, %s)", faded(PLAN_A, 30), faded(PLAN_B, 30)), at(w - 2 * r, 0, 0), body, body, "content-box")
-			local glow = string.format("%spx %spx", num(w + 16), num(2 * r + 14))
-			layer(string.format("radial-gradient(closest-side, %s, %s)", faded(PLAN_A, 22), faded(PLAN_A, 0)), at(w + 16, 0, -7), glow, glow, "content-box")
+			local body = string.format("%spx %spx", num(inner), num(2 * r))
+			layer(string.format("linear-gradient(90deg, %s, %s)", faded(PLAN_A, 30), faded(PLAN_B, 30)), at(inner, 0, 0), body, body, "content-box")
+			local lit = inner + 2 * r + 16
+			local glow = string.format("%spx %spx", num(lit), num(2 * r + 14))
+			layer(string.format("radial-gradient(closest-side, %s, %s)", faded(PLAN_A, 22), faded(PLAN_A, 0)), at(lit, 0, -7), glow, glow, "content-box")
 		end
 		-- an estimate's icon: a tinted disc ringed in its color over the icon's middle cell; the tokens icon
 		-- draws its lines in the text's color (the cost icon's `$` is a glyph of the row)
@@ -4374,7 +4715,7 @@ $METER_STILL::after {
 }
 ]==]
 
--- A line without bars (Ring, Compact, the bar switched off) prints again and has no comets to run.
+-- A line without bars (Dial, Ring, Compact, the bar switched off) prints again and has no comets to run.
 local PULSE_CSS = [==[
 /* the change: the line prints again, left to right, while a comet runs each changed bar to its new level,
    flares and settles into its tip */
@@ -4407,11 +4748,14 @@ end
 -- The comets, as keyframes over the tips' layers (a head and a trail per bar; a bar that didn't move keeps its
 -- tip; what doesn't move stays under them): the head appears at the bar's start, runs to the share, flares and
 -- shrinks into the tip, the trail behind it; in the bar's color when quota went down, `--ok` when it came back.
+-- Blocks have no tip: the head shrinks to nothing where the fill ends, into the light that block has at rest.
 local function pulse_css(top: Line, p: Pulse): string
 	-- (a block that folds is drawn with the blocks it folds to, whose bars run too: see `line_css`)
 	local line = top.folds or top
 	local frames: { string } = {}
 	local still = rest_layers(line)
+	-- (Blocks' bars are among what doesn't move: the comets go over them, after the layer's text)
+	local over = if line.bars[1] and line.bars[1].blocks then (if line.short or line.ghosts then 2 else 1) else nil
 	for _, at in RUN_STOPS do
 		local images: { string } = table.clone(still.images)
 		local positions: { string } = table.clone(still.positions)
@@ -4419,12 +4763,16 @@ local function pulse_css(top: Line, p: Pulse): string
 		for _, bar in line.bars do
 			local y = bar.row * LINE_ROW + BAR_Y
 			local from = bar.at * GLYPH
-			local to = tip_x(bar)
-			local x, w, h, trail, ink, strength = to, TIP_W, TIP_H, 0, bar.b, 55
+			local to, tip_w = tip_x(bar)
+			local tip_h = if tip_w > 0 then TIP_H else 0
+			-- (old numbers' tips stay as faint as they rest)
+			local x, w, h, trail, ink, strength = to, tip_w, tip_h, 0, bar.b, if bar.dim then 27 else 55
 			local way = p.moved[bar.key]
 			if way then
 				local u = if at <= RUN_SET then 0 elseif at >= RUN_ARRIVE then 1 else (at - RUN_SET) / (RUN_ARRIVE - RUN_SET)
-				x = from + (to - from) * eased(u)
+				-- (the head is wide: it lands 4px inside a full bar, clear of the share after it, and settles onto the tip)
+				local land = math.min(to, (bar.at + bar.glyphs) * GLYPH - 4)
+				x = from + (land - from) * eased(u)
 				if at <= RUN_SET then
 					w, h = HEAD_W * at / RUN_SET, HEAD_H * at / RUN_SET
 				elseif at <= RUN_ARRIVE then
@@ -4434,8 +4782,9 @@ local function pulse_css(top: Line, p: Pulse): string
 					w, h = HEAD_W * k, HEAD_H * k
 				else
 					local k = (at - RUN_FLARE) / (1 - RUN_FLARE)
-					w = HEAD_W * 1.3 + (TIP_W - HEAD_W * 1.3) * k
-					h = HEAD_H * 1.3 + (TIP_H - HEAD_H * 1.3) * k
+					x = land + (to - land) * k
+					w = HEAD_W * 1.3 + (tip_w - HEAD_W * 1.3) * k
+					h = HEAD_H * 1.3 + (tip_h - HEAD_H * 1.3) * k
 				end
 				trail = math.min(TRAIL_W, x - from)
 				if at > RUN_ARRIVE then
@@ -4444,12 +4793,13 @@ local function pulse_css(top: Line, p: Pulse): string
 				ink = if at < 0.9 and way == "up" then PULSE_UP else bar.b
 				strength = 80
 			end
-			table.insert(images, tip_image(ink, strength))
-			table.insert(images, trail_image(ink))
-			table.insert(positions, string.format("%spx %spx", num(x - w / 2), num(y - h / 2)))
-			table.insert(positions, string.format("%spx %spx", num(x - trail), num(y - TRAIL_H / 2)))
-			table.insert(sizes, string.format("%s %spx", fits(line, bar.ends, w), num(h)))
-			table.insert(sizes, string.format("%s %spx", fits(line, bar.ends, trail), num(TRAIL_H)))
+			local k = over or #images + 1
+			table.insert(images, k, tip_image(ink, strength))
+			table.insert(images, k + 1, trail_image(ink))
+			table.insert(positions, k, string.format("%spx %spx", num(x - w / 2), num(y - h / 2)))
+			table.insert(positions, k + 1, string.format("%spx %spx", num(x - trail), num(y - TRAIL_H / 2)))
+			table.insert(sizes, k, string.format("%s %spx", fits(line, bar.ends, w), num(h)))
+			table.insert(sizes, k + 1, string.format("%s %spx", fits(line, bar.ends, trail), num(TRAIL_H)))
 		end
 		table.insert(
 			frames,
@@ -4686,6 +5036,7 @@ return {
 	line_height = line_height,
 	ghost_content = ghost_content,
 	tips = tips,
+	mask_css = mask_css,
 	FOCUSED_PANE = FOCUSED_PANE,
 	line_pane = current_line_pane,
 	set_line_pane = set_line_pane,

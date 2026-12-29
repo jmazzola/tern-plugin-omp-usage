@@ -361,6 +361,12 @@ $P .oup-opt {
 		background-color 0.16s var(--ease),
 		box-shadow 0.16s var(--ease);
 }
+/* the five styles: in one row while they fit it (124px each), else three and two (four at 26% never fit one), and in
+   a pane too narrow for three, two a row with the last one no wider than they are */
+$P .oup-five .oup-opt {
+	flex-basis: clamp(100px, (652px - 100%) * 999, 26%);
+	max-width: calc(50% - 4px);
+}
 $P .oup-opt:hover {
 	background-color: var(--l1);
 	box-shadow: 0 0 0 1px var(--l3);
@@ -388,9 +394,11 @@ $P .oup-opt-d {
 	font: 400 11.5px/15px var(--sans);
 	color: var(--t3);
 }
-/* a style's sample, in the line's font */
+/* a style's sample, in the line's font and its 13px box (see `build.samples_css`) */
 $P .oup-opt-s {
-	font: 500 10px/15px var(--mono);
+	--ou-track: color-mix(in srgb, var(--t1) 13%, transparent);
+	margin: 1px 0;
+	font: 500 10px/13px var(--mono);
 	font-variant-numeric: tabular-nums;
 	white-space: pre;
 	color: var(--t2);
@@ -1077,6 +1085,7 @@ $P .oup-wc-sec + .oup-wc-sec {
 	box-shadow: inset 0 1px 0 var(--l1);
 }
 $P .oup-wc-row {
+	--wgc-fill: linear-gradient(90deg, rgb(from var(--t2) r g b), rgb(from var(--t2) r g b));
 	display: flex;
 	flex-wrap: wrap;
 	align-items: baseline;
@@ -1124,6 +1133,7 @@ $P .oup-wc-meta {
 	color: var(--t3);
 }
 $P .oup-wc-meter {
+	position: relative;
 	flex: 0 0 100%;
 	height: 4px;
 	margin: 4px 0 6px;
@@ -1134,16 +1144,13 @@ $P .oup-wc-meter {
 $P .oup-wc-fill {
 	height: 100%;
 	border-radius: 2px;
-	background-color: var(--t2);
-	background-image: var(--wgc-fill, none);
+	background-image: var(--wgc-fill);
 }
-$P .oup-wc-row[data-wtone='warn'] .oup-wc-fill {
-	background-color: var(--warn);
-	background-image: none;
+$P .oup-wc-row[data-wtone='warn'] {
+	--wgc-fill: linear-gradient(90deg, rgb(from var(--warn) r g b), rgb(from var(--warn) r g b));
 }
-$P .oup-wc-row[data-wtone='error'] .oup-wc-fill {
-	background-color: var(--bad);
-	background-image: none;
+$P .oup-wc-row[data-wtone='error'] {
+	--wgc-fill: linear-gradient(90deg, rgb(from var(--bad) r g b), rgb(from var(--bad) r g b));
 }
 $P .oup-wc-acts {
 	display: flex;
@@ -1367,6 +1374,30 @@ local build = {}
 -- `build.most_rows`' last result and what it was for
 build.most_for = ""
 build.most = 0
+-- The styles whose sample no glyph shows (a bar filled to its percent, Ring's ring): its text with blanks there, which
+-- the line's own code draws them over, at the sample's 54%.
+build.samples = {
+	instrument = "7D" .. string.rep("\194\160", 8) .. "54%",
+	blocks = "7D" .. string.rep("\194\160", 8) .. "54%",
+	arc = "\194\160\194\160 7D 54%",
+}
+build.samples_css = (function(): string
+	local color = "var(--t2)"
+	local function drawn(id: string, bars: { any }, arcs: { any }): string
+		local layers = tips({ text = "", glyphs = 0, paints = {}, bars = bars, pills = {}, arcs = arcs } :: any, 55)
+		return string.format(
+			"%s .oup-opt-%s {\n\tbackground-image: %s;\n\tbackground-position: %s;\n\tbackground-size: %s;\n\tbackground-repeat: no-repeat;%s\n}",
+			PANEL, id, table.concat(layers.images, ", "), table.concat(layers.positions, ", "), table.concat(layers.sizes, ", "), render.mask_css(layers)
+		)
+	end
+	local function bar(blocks: boolean?, upright: boolean?): { any }
+		return { { at = 3, glyphs = 6, fill = 0.54 * 6, ends = 0, key = "", a = color, b = color, row = 0, boxed = not blocks, blocks = blocks, upright = upright } }
+	end
+	return drawn("instrument", bar(), {})
+		.. "\n" .. drawn("blocks", bar(true), {})
+		.. "\n" .. drawn("blocks-vertical", bar(true, true), {})
+		.. "\n" .. drawn("arc", {}, { { at = 0, ends = 0, row = 0, now = 0.54, b = color } })
+end)()
 
 -- The most rows the card can get with the usage last fetched, whatever is clicked in the panel. The card's
 -- height doesn't only grow with what it shows (hiding a window can make room for another account in full), so
@@ -1374,7 +1405,8 @@ build.most = 0
 -- limit, or as it is with everything summed up and folded, if that still outgrows it: picked accounts stay in
 -- full, so the most is with each provider's account picked that takes the most rows, all at once. That for the
 -- focused agent's provider and for every provider, with no account picked, each picked alone, and those picks
--- together (combined accounts only ever take fewer rows). The order of providers and accounts changes neither.
+-- together (combined accounts only ever take fewer rows), and with every window's pace said, as Show pace on Always
+-- does. The order of providers and accounts changes neither.
 -- It is worked out again only when the limit or the shape of the cards with no account picked changes (their
 -- providers, accounts, windows and the rows under them; not what is left, which the extension rewrites every
 -- minute), and the card's memo is put back after, so the composer's and the preview's rows stay the same rows
@@ -1383,7 +1415,7 @@ function build.most_rows(settings: Settings, providers: { Provider }, cache: Cac
 	local limit = settings.card_rows
 	local function model_for(mode: string, picks: { [string]: string }): Model
 		local trial = table.clone(settings)
-		trial.mode, trial.hidden, trial.account_hidden, trial.account = mode, {}, {}, picks
+		trial.mode, trial.hidden, trial.account_hidden, trial.account, trial.pace = mode, {}, {}, picks, "always"
 		return build_model(trial, last_dock() or NO_DOCK, cache)
 	end
 	local bases: { [string]: Model } = { current = model_for("current", {}), all = model_for("all", {}) }
@@ -1398,7 +1430,7 @@ function build.most_rows(settings: Settings, providers: { Provider }, cache: Cac
 			for _, window in group.windows do
 				table.insert(
 					shape,
-					string.format("%s|%s|%s|%s", window.label, tostring(window.saved), tostring(window.expires ~= nil), tostring(window.reset ~= nil))
+					string.format("%s|%s|%s|%s|%s", window.label, tostring(window.saved), tostring(window.expires ~= nil), tostring(window.reset ~= nil), tostring((data.pace_text(window.pace, window.remaining)) ~= nil))
 				)
 			end
 		end
@@ -1487,7 +1519,8 @@ function build.preview(settings: Settings, preview: Model, rules: { string }, hi
 	return build.preview_stage(settings, preview, rules, hint, line, stacked, line_box, below)
 end
 
--- The Line tab's rows under the preview: the card's height limit, the line's and the card's backgrounds, and pace.
+-- The Line tab's rows under the preview: the card's height limit, the line's and the card's backgrounds, pace, and
+-- whether the bars draw it.
 function build.preview_controls(settings: Settings): { Node }
 	local limit = settings.card_rows
 	local pills: { Node } = {}
@@ -1570,7 +1603,7 @@ function build.preview_controls(settings: Settings): { Node }
 	for _, choice in PACES do
 		local on = choice.id == settings.pace
 		if on then
-			pace_note = choice.label .. ": " .. choice.detail .. "." .. (if choice.id == "off" then "" else " In the card and the quota details, never on the line.")
+			pace_note = choice.label .. ": " .. choice.detail .. "." .. (if choice.id == "off" then "" else " In the card, the quota details and, with Pace on bars, on the bars.")
 		end
 		table.insert(pace_pills, ui.el("button", {
 			class = "oup-pill",
@@ -1584,7 +1617,30 @@ function build.preview_controls(settings: Settings): { Node }
 		ui.el("div", { class = "oup-pills", attrs = { role = "group", ["aria-label"] = "Which windows say their pace" } }, pace_pills),
 		ui.el("span", { class = "oup-note", text = pace_note }),
 	})
-	return { height, backdrop, fill, pace }
+	-- whether the bars and meters of those windows draw their forecast too (data.luau's KV_PACE_BARS)
+	local bars_pills: { Node } = {}
+	for _, choice in { { id = "on", label = "On" }, { id = "off", label = "Off" } } do
+		local on = (choice.id == "on") == settings.pace_bars
+		table.insert(bars_pills, ui.el("button", {
+			class = "oup-pill",
+			text = choice.label,
+			actions = { click = "pace-bars=" .. choice.id },
+			attrs = { ["data-on"] = if on then true else nil, ["aria-pressed"] = if on then "true" else "false" },
+		}))
+	end
+	local bars = ui.el("div", { class = "oup-urow oup-limit" }, {
+		ui.el("span", { class = "oup-ulabel", text = "Pace on bars" }),
+		ui.el("div", { class = "oup-pills", attrs = { role = "group", ["aria-label"] = "Whether bars and meters draw pace" } }, bars_pills),
+		ui.el("span", {
+			class = "oup-note",
+			-- (Dial's glyphs and Compact's text can't draw it; the card's, the details' and the widget's meters always do.
+			-- The same length in every style: the styles are right under it, and would move under the pointer)
+			text = if settings.pace == "off" then "Show pace is off, so there is no pace to draw."
+				elseif not settings.pace_bars then "Off: bars and meters look as they do without pace. The card still says it."
+				else string.format("On: %s. %s On the line, Instrument, Blocks and Ring draw it.", data.pace_bars_says(settings)),
+		}),
+	})
+	return { height, backdrop, fill, pace, bars }
 end
 
 -- The preview's stage, drawn from `line` (`line_box` px tall, `stacked` or not), the card over it, then a warning
@@ -1654,8 +1710,8 @@ function build.preview_stage(settings: Settings, preview: Model, rules: { string
 				if some then table.concat(rest.images, ", ") else "none",
 				if some then table.concat(rest.positions, ", ") else "0 0",
 				if some then table.concat(rest.sizes, ", ") else "auto",
-				-- (the repeats take the first layer's paint, see render.luau's `tips`)
-				if line.ghosts then "\n\tbackground-clip: text" .. string.rep(", border-box", #rest.images - 1) .. ";" else ""
+				-- (the repeats take the first layer's paint, see render.luau's `tips`; Ring's rings are cut out of it)
+				(if line.ghosts then "\n\tbackground-clip: text" .. string.rep(", border-box", #rest.images - 1) .. ";" else "") .. render.mask_css(rest)
 			)
 		)
 	end
@@ -1741,9 +1797,9 @@ function build.pills(label: string, aria: string, list: { { id: string, label: s
 end
 
 -- How the line looks (see data.luau's PARTS, STYLES, PLACES, ALIGNS, MOTIONS): its style and its place as options
--- with a sample, where it sits across the composer, which parts show, whether shares are what's left or what's
--- used, and whether it moves. A part the style has none of (Compact's bar) can't be switched, nor the last of a
--- window's bar and share.
+-- with a sample (under the styles, while Blocks is picked, how its blocks stand), where it sits across the composer,
+-- which parts show, whether shares are what's left or what's used, and whether it moves. A part the style has none
+-- of (Compact's bar) can't be switched, nor the last of a window's bar and share.
 function build.display(settings: Settings): Node
 	local function options(list: { any }, current: string, act: string): Node
 		local nodes: { Node } = {}
@@ -1755,7 +1811,9 @@ function build.display(settings: Settings): Node
 			end
 			local body: { Node } = { ui.el("span", { class = "oup-opt-head" }, head) }
 			if choice.sample then
-				table.insert(body, ui.el("span", { class = "oup-opt-s", text = choice.sample }))
+				local drawn = (build.samples :: any)[choice.id]
+				local look = if choice.id == "blocks" and settings.blocks == "vertical" then "blocks-vertical" else choice.id
+				table.insert(body, ui.el("span", { class = "oup-opt-s" .. (if drawn then " oup-opt-" .. look else ""), text = drawn or choice.sample }))
 			end
 			table.insert(body, ui.el("span", { class = "oup-opt-d", text = choice.detail }))
 			table.insert(nodes, ui.el("button", {
@@ -1765,7 +1823,7 @@ function build.display(settings: Settings): Node
 				attrs = { ["data-on"] = if on then true else nil, ["aria-pressed"] = if on then "true" else "false" },
 			}, body))
 		end
-		return ui.el("div", { class = "oup-modes" }, nodes)
+		return ui.el("div", { class = if #list > 4 then "oup-modes oup-five" else "oup-modes" }, nodes)
 	end
 	local shown = line_parts(settings)
 	local parts: { Node } = {}
@@ -1775,7 +1833,7 @@ function build.display(settings: Settings): Node
 		-- Compact has no bar; and the last of a window's bar and share stays
 		local locked = (part.id == "bar" and settings.style == "compact")
 			or (on and (part.id == "bar" or part.id == "share") and not (shown.bar and shown.share))
-		if locked and on then
+		if locked and on and settings.style ~= "compact" then
 			locked_note = "A window keeps its bar or its share: switch the other on to take this one off."
 		end
 		table.insert(parts, ui.el("button", {
@@ -1793,9 +1851,12 @@ function build.display(settings: Settings): Node
 	local body: { Node } = {
 		ui.el("span", { class = "oup-ulabel oup-sub", text = "Style" }),
 		options(STYLES, settings.style, "display-style"),
-		ui.el("span", { class = "oup-ulabel oup-sub", text = "Position" }),
-		options(PLACES, settings.place, "display-place"),
 	}
+	if settings.style == "blocks" then
+		table.insert(body, build.pills("Blocks", "Whether the blocks lean or stand upright", data.BLOCKS.CHOICES, settings.blocks, "display-blocks"))
+	end
+	table.insert(body, ui.el("span", { class = "oup-ulabel oup-sub", text = "Position" }))
+	table.insert(body, options(PLACES, settings.place, "display-place"))
 	table.insert(body, build.pills("Align", "Where the line sits across the composer", ALIGNS, settings.align, "display-align"))
 	table.insert(body, ui.el("div", { class = "oup-urow" }, {
 		ui.el("span", { class = "oup-ulabel", text = "On the line" }),
@@ -2349,7 +2410,9 @@ function build.widget_preview(view: WidgetView, style: string, placed: boolean, 
 			end
 			if row.meter then
 				table.insert(parts, ui.el("div", { class = "oup-wc-meter" }, { ui.el("div", { class = "oup-wc-fill" }) }))
-				table.insert(rules, string.format("%s .wgc-plugin-row[data-row='%s'] .oup-wc-fill {\n\twidth: %.1f%%;\n}", card, id, math.clamp(row.meter :: number, 0, 1) * 100))
+				-- (its paint as wide as the meter, as Tern draws it: widget.luau's percentages are the meter's)
+				local share = math.clamp(row.meter :: number, 0, 1)
+				table.insert(rules, string.format("%s .wgc-plugin-row[data-row='%s'] .oup-wc-fill {\n\twidth: %.1f%%;\n\tbackground-size: %.2f%% 100%%;\n}", card, id, share * 100, 100 / math.max(share, 0.01)))
 			end
 			table.insert(rows, ui.el("div", { class = "wgc-plugin-row oup-wc-row", attrs = attrs }, parts))
 		end
@@ -2577,6 +2640,7 @@ local function panel_state(cx: WindowCx, settings: Settings, cache: Cache?): Pan
 		settings.backdrop,
 		settings.usage_opens,
 		settings.pace,
+		tostring(settings.pace_bars),
 		tostring(alerts.enabled()),
 		settings.metric,
 		display_key(settings),
@@ -2632,7 +2696,7 @@ end
 
 -- The panel's view, its bottom bar and its sheet.
 local function panel_parts(state: PanelState): (Node, Node, string)
-	local rules: { string } = { PANEL_CSS, NAMED_CSS }
+	local rules: { string } = { PANEL_CSS, NAMED_CSS, build.samples_css }
 	-- Motion Reduced: switches and rings change at once here too
 	if state.settings.motion == "reduced" then
 		table.insert(rules, PANEL .. " *,\n" .. PANEL_DOCK .. " * {\n\ttransition: none !important;\n}")
@@ -2901,10 +2965,11 @@ tern.on("canvas_action", function(ev: CanvasAction, cx: WindowCx): boolean
 		if not pickers.toggle_part(value) then
 			return false
 		end
-	elseif act == "display-style" or act == "display-metric" or act == "display-credits" or act == "display-place" or act == "display-align" or act == "display-motion" then
+	elseif act == "display-style" or act == "display-blocks" or act == "display-metric" or act == "display-credits" or act == "display-place" or act == "display-align" or act == "display-motion" then
 		-- not `place`: that one drops a provider or account picked up to move
 		local lists: { [string]: { list: { any }, key: string } } = {
 			["display-style"] = { list = STYLES, key = KV_STYLE },
+			["display-blocks"] = { list = data.BLOCKS.CHOICES, key = data.BLOCKS.KV },
 			["display-metric"] = { list = METRICS, key = KV_METRIC },
 			["display-credits"] = { list = data.credits.CHOICES, key = data.credits.KV },
 			["display-place"] = { list = PLACES, key = KV_PLACE },
@@ -2975,6 +3040,11 @@ tern.on("canvas_action", function(ev: CanvasAction, cx: WindowCx): boolean
 			return false
 		end
 		store.set(KV_PACE, value)
+	elseif act == "pace-bars" then
+		if value ~= "on" and value ~= "off" then
+			return false
+		end
+		store.set(data.KV_PACE_BARS, value == "on")
 	elseif act == "alerts" then
 		if value ~= "on" and value ~= "off" then
 			return false

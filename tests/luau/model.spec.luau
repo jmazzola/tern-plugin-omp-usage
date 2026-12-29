@@ -220,7 +220,7 @@ describe("build_model, Current model", function()
 		w.kv.set(data.KV_PACE, "always")
 		local always, always_signature = shown()
 		eq(always["5h"], { "1.3× pace · empty ~45m", true }, "always: ahead still warns")
-		eq(always["7d"], { "0.4× pace · lasts past reset", false }, "always: a window that lasts says so")
+		eq(always["7d"], { "0.4× pace · ~60% left at reset", false }, "always: a window that lasts says so")
 		eq(data.furthest_ahead(model_of(data, F.dock("Opus 5.5", nil))).label, "5h", "always: only a window running ahead")
 
 		w.kv.set(data.KV_PACE, "off")

@@ -442,14 +442,17 @@ describe("pace", function()
 		eq(data.pace(zero, now), nil, "zero length")
 	end)
 
-	it("warns from 1.1× on, and says of a slower pace that it lasts past the reset", function()
+	it("warns from 1.1× on, and says of a slower pace what is left at the reset", function()
 		local function at(remaining: number): any
 			return data.pace({ key = "5h", label = "5h", remaining = remaining, window_ms = H5, resets_at = now + 2.5 * F.H, observed_at = now }, now)
 		end
 		eq({ data.pace_text(at(0.45), 0.45) }, { "1.1× pace · empty ~2h", true }, "1.1×: ahead")
-		eq({ data.pace_text(at(0.5), 0.5) }, { "1.0× pace · lasts past reset", false }, "on pace")
-		eq({ data.pace_text(at(0.6), 0.6) }, { "0.8× pace · lasts past reset", false }, "slower")
-		eq({ data.pace_text(at(1), 1) }, { "0.0× pace · lasts past reset", false }, "nothing used")
+		eq({ data.pace_text(at(0.5), 0.5) }, { "1.0× pace · empty at reset", false }, "on pace")
+		eq({ data.pace_text(at(0.6), 0.6) }, { "0.8× pace · ~20% left at reset", false }, "slower")
+		eq({ data.pace_text(at(0.6), 0.6, true) }, { "0.8× pace · ~80% used at reset", false }, "slower, shares used")
+		eq({ data.pace_text(at(0.97), 0.97) }, { "0.1× pace · ~94% left at reset", false }, "rounds to 0.1×")
+		eq({ data.pace_text(at(0.98), 0.98) }, { "<0.1× pace · ~96% left at reset", false }, "would round to 0.0×")
+		eq({ data.pace_text(at(1), 1) }, { "<0.1× pace · ~100% left at reset", false }, "nothing used")
 		-- 1.04×: out a little before the reset, so it says when, without the warning
 		eq({ data.pace_text(at(0.48), 0.48) }, { "1.0× pace · empty ~2h", false }, "just over 1×")
 	end)

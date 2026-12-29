@@ -100,6 +100,19 @@ describe("a clone's Download Update", function()
 		eq(w.kv.get(KV_PENDING) ~= nil, true, "still pending")
 	end)
 
+	it("names the files with changes of your own that stopped a fast-forward", function()
+		local function said(files: { string }): string
+			local w = clone_window({ [KV_PENDING] = PENDING, [KV_MERGING] = merging() }, 1)
+			w:advance(3000)
+			local lines = "error: Your local changes to the following files would be overwritten by merge:\n\t" .. table.concat(files, "\n\t") .. "\nPlease commit your changes or stash them before you merge.\nAborting\n"
+			process_exit(w, exit_event(1, lines))
+			return w.toasts[1] and w.toasts[1].sub
+		end
+		local message = "Your local changes to the following files would be overwritten by merge: "
+		eq(said({ "render.luau", "my data.luau" }), message .. "render.luau, my data.luau")
+		eq(said({ "a", "b", "c", "d", "e" }), message .. "a, b, c and 2 more", "no more than three")
+	end)
+
 	it("ignores the end of another process", function()
 		local w = clone_window({ [KV_PENDING] = PENDING, [KV_MERGING] = merging() }, 1)
 		w:advance(3000)
@@ -200,6 +213,12 @@ describe("the update card's notes", function()
 			ok(utf8.len(notes) ~= nil, "valid UTF-8 after " .. character)
 			ok(string.find(notes, body, 1, true) ~= nil, "the whole message after " .. character)
 		end
+	end)
+
+	it("say what a message's picture shows, and never load it", function()
+		local notes = card_notes({ { subject = "New look", body = "Before ![the old bar](https://example.com/a.png) and after." } })
+		eq(string.find(notes, "![", 1, true), nil, "no picture")
+		ok(string.find(notes, "the old bar", 1, true) ~= nil, "its text")
 	end)
 
 	it("list every new commit, past a hundred of them", function()

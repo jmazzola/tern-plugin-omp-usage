@@ -31,7 +31,8 @@ it started with, so what the update changed in the extension isn't there until y
 the numbers coming until an updated one takes over; sessions started on 1.0.1 or earlier stop writing them at the
 update, so the line fades and then falls back to omp's own status. When only those are open, a toast says
 **Restart your omp sessions** every 15 minutes until you do; one restarted session is enough. A restart means the omp
-process ends: close the pane and resume the session, or quit omp and start it again.
+process ends: close the pane and resume the session, or quit omp and start it again. From omp 19.8.15 on, typing
+`/reload keep` in the session does it too: omp loads the new extension and the session goes on.
 
 Open settings panels step aside while the update lands, so nothing flashes half-drawn:
 

@@ -185,7 +185,7 @@ scenarios.pace = async () => {
   const shots = [await snap("pace-ahead", true)];
   // the on/off setting from before the three choices still counts while no choice is stored
   const before = await step({ "omp-usage.show-pace": false }, none);
-  const always = await step({ "omp-usage.pace": "always" }, (v) => rows(v).length === 3 && v.card.includes("0.4× pace · lasts past reset"));
+  const always = await step({ "omp-usage.pace": "always" }, (v) => rows(v).length === 3 && v.card.includes("0.4× pace · ~60% left at reset"));
   shots.push(await snap("pace-always", true));
   const off = await step({ "omp-usage.pace": "off", "omp-usage.show-pace": undefined }, none);
   shots.push(await snap("pace-off", true));
@@ -794,7 +794,8 @@ scenarios.display = async () => {
     pass = pass && Boolean(ok);
     seen.push(`${ok ? "ok" : "NOT OK"}: ${text}`);
   };
-  for (const [style, part] of [["blocks", "5H ▰▰▰▰▰▱▱▱ 62% left"], ["ring", "◑ 5H 62% left"], ["compact", "5H 62%  "], ["instrument", "5H ━━━━━━━━ 62% left"]]) {
+  // (Blocks' bars and Ring's rings, `arc`, are drawn over blank glyphs, eight and two)
+  for (const [style, part] of [["blocks", `5H ${" ".repeat(8)} 62% left`], ["ring", "◑ 5H 62% left"], ["arc", `Claude  ${" ".repeat(2)} 5H 62% left`], ["compact", "5H 62%  "], ["instrument", "5H ━━━━━━━━ 62% left"]]) {
     profile.writeKv({ "omp-usage.style": style });
     const view = await drawn((v) => v.line.includes(part));
     note(view, `${style}: ${view?.line ?? "not drawn"}`);

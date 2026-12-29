@@ -1,5 +1,8 @@
 # Troubleshooting
 
+Where it says to restart your omp sessions after installing or updating omp Usage, you can type `/reload keep` in them
+instead, on omp 19.8.15 or later. The session goes on where it was. (After updating omp itself, do restart them.)
+
 | Symptom | Check |
 | --- | --- |
 | `tern plugin list` isn't `ready` | It prints the error. Tern's log is at `%LOCALAPPDATA%\Tern\Logs\tern.log` |
@@ -7,7 +10,7 @@
 | No line over an omp pane you aren't typing in | The other omp panes in the tab show the line only while they'd all show the same one: Tern gives plugins no way to tell two panes apart. With **Current model** and panes on different models, click into one, or show **All providers** or **Selected providers** |
 | **Credits** is on, but no credits show | On **When used up** they wait for a window to reach 0% left. Restart omp sessions started before you updated omp Usage: older ones don't read them. The account may have nothing to spend (no credits left, extra usage switched off or its cap reached), or its provider may not report any (see [Credits](display.md#credits)). Accounts shown combined, and an account's numbers from Keeper, never show them. After you turn it on, the Codex balance takes a few seconds to come in |
 | The line still moves with Tern's Reduce Motion on | Tern 0.9.40 no longer tells plugins about it. Set **Motion** (Display) to Reduced |
-| The line faded and says `as of 25m ago`, or went back to omp's own status | omp hasn't fetched new numbers: run `omp usage` to see why (offline, an expired login). After an update, restart your omp sessions so the omp process ends (close the pane and resume): sessions started on 1.0.1 or earlier stop writing the numbers at the update |
+| The line faded and says `as of 25m ago`, or went back to omp's own status | omp hasn't fetched new numbers: run `omp usage` to see why (offline, an expired login). On macOS and Linux, Tern puts idle omp panes to sleep, and a sleeping omp fetches nothing: type in one to wake it. After an update, restart your omp sessions so the omp process ends (close the pane and resume): sessions started on 1.0.1 or earlier stop writing the numbers at the update |
 | `omp Usage couldn't set up its omp extension` | Tern couldn't run `omp plugin`: omp has to be on the `PATH` Tern started with, or be the omp Tern manages. Tern's log has omp's reason and the `omp plugin link …` command to run yourself |
 | All/Selected only show the current model, or panes show different numbers | No omp session has written the numbers for 30 minutes. Start or restart an omp session |
 | An omp pane over SSH or in WSL shows different numbers, or no line | That's on purpose: the numbers omp Usage reads are this computer's, so those panes show their own omp's status instead. Set the extension up in the omp there (`omp plugin link ./omp` in a clone) and keep omp's extension statuses on (`statusLine.showHookStatus`, on by default) |
@@ -50,6 +53,9 @@
 | A provider's card says "Usage unavailable: the provider refused omp's sign-in" or "Turned off in omp" | omp can't read that account's usage, or turned the account off. Log in to it again with `/login` in omp; `omp usage` says the same |
 | omp's own usage segment left omp's bar | omp Usage hides it while the line shows numbers, since the line says the same. It's back whenever the line has none |
 | No pace in the card | With **Show pace** on **When ahead**, a window under 1.1× has nothing to say: pick **Always** to see every window's pace. Either way there's none in the first tenth of a window, once it's used up, or when omp gives no length or reset time for it. Or **Show pace** is **Off** |
+| A bar is amber though its window has plenty left | You're using it up faster than its time runs out, so at this rate nothing will be left at its reset (see [Pace on the bars](the-line.md#pace-on-the-bars)). For bars that turn amber only at 25% left, set **Pace on bars** to **Off** |
+| Part of a bar is paler than the rest | That's what will be gone by its reset at this rate; the strong part is what will be left. With **Shares** on Used, the strong part is what's used now, and the paler stretch after it reaches what will be used by then (see [Pace on the bars](the-line.md#pace-on-the-bars)) |
+| I had picked Ring, and now it says Dial | 1.3.0 renamed it: **Dial** is the Ring you had, and looks the same. The new **Ring** is a drawn ring, filled to the exact share (see [Style](display.md#style)) |
 | No alert toasts | Alerts are off by default (**Alerts**, on the panel's **Alerts & updates** tab). They toast only crossings, not what was already low when you turned them on (a saved reset within 3 days of expiring is still said), and only numbers less than 30 minutes old |
 | With dozens of accounts the line is a few seconds late, or Tern pauses the plugin | Drawing every account of a very large pool at once (several dozen seats in **All accounts**) can take longer than Tern gives a plugin, and Tern then pauses it for a few seconds. Pick one account, or **Combine** them, to draw less |
 | Clicking the line does nothing | That's expected: Tern doesn't give plugins clicks on omp's composer. Use the shortcuts, or the omp Usage widget or the gauge in the widget bar |

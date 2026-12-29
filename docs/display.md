@@ -2,23 +2,29 @@
 
 **Display**, on the panel's **Line** tab, changes how the line looks and where it sits (from the palette: **Line
 style…**, **Line position…**, **Line alignment…**, **What the line shows…**, **Shares…**, **Credits…** and **Motion…**
-under **omp Usage: Settings…**). Until you pick something there, the line is drawn as it always was.
+under **omp Usage: Settings…**). Until you pick something there, you get the line as
+[The line and its card](the-line.md) shows it.
 
 ## Style
 
-How each window is drawn. Top to bottom, Instrument, Blocks, Ring and Compact:
+How each window is drawn. Top to bottom, Instrument, Blocks (Slanted, then Vertical), Dial, Ring and Compact:
 
-<img src="images/display-styles.png" alt="The same usage line in the four styles, one under the other, each above the composer's context bar: Instrument with slim bars and lit tips, Blocks with rows of filled and empty blocks, Ring with a small dial before each window, and Compact with text only" width="748">
+<img src="images/display-styles.png" alt="The same usage line in the five styles, one under the other, Blocks twice, each above the composer's context bar: Instrument with slim bars and lit tips, Blocks with a row of slanted blocks whose last filled one is lit, Blocks on Vertical with the same blocks upright, Dial with a small half-filled circle before each window, Ring with a ring before each window filled to the exact share, a light at its end, and Compact with text only" width="748">
 
 | Style | A window reads |
 | --- | --- |
 | **Instrument** (default) | `7D ━━━━━━━━ 40% left`: a slim bar filled to the share, with a lit tip |
-| **Blocks** | `7D ▰▰▰▱▱▱▱▱ 40% left`: eight blocks (six with two providers on the line, four with three or more), filled one by one. One stays filled while anything is left |
-| **Ring** | `◑ 7D 40% left`: a dial before the window, in quarter steps (`○ ◔ ◑ ◕ ●`), whichever is nearest |
+| **Blocks** | `7D ▰▰▰▱▱▱▱▱ 40% left`: eight blocks (six with two providers on the line, four with three or more), slanted or upright, filled to the share. The block it ends in fills part way, and lights up there |
+| **Dial** | `◑ 7D 40% left`: a small dial before the window, in quarter steps (`○ ◔ ◑ ◕ ●`), whichever is nearest |
+| **Ring** | `7D 40% left` behind a ring that fills clockwise to the exact share, with a light where it stands |
 | **Compact** | `7D 40%`: text only, without the bar or the word `left`. With Shares on Used it keeps the word (`7D 60% used`), so a bare share always means what's left |
 
-Colors, warnings (amber at 25% left, red at 10%) and fading work the same in every style. When a share changes, the
-comets run on Instrument's and Blocks' bars; Ring and Compact print the line again without them.
+While the style is Blocks, a **Blocks** row under the styles (or **omp Usage: Settings… › Blocks…**) picks how its
+blocks stand: **Slanted** (default), or **Vertical**, upright like a battery's charge.
+
+Colors, warnings (amber at 25% left, red at 10%) and fading work the same in every style. Instrument, Blocks and Ring
+also draw where a window is heading (see [Pace on the bars](the-line.md#pace-on-the-bars)). When a share changes, the
+comets run on Instrument's and Blocks' bars; Dial, Ring and Compact print the line again without them.
 
 ## Position
 
@@ -137,8 +143,8 @@ provider's logo before its name too; the quota details always do.
 ## Shares
 
 **Left** (default) says what's left of each window (`40% left`), **Used** what's gone (`60% used`): on the line, in
-the card and in the quota details, and bars and dials fill to match. Used is always 100 minus what Left would show,
-so the two add up: `>99% used` where Left reads `<1%`, and `100% used` at `0% left`. Where the line drops the word
+the card and in the quota details, and bars, dials and rings fill to match. Used is always 100 minus what Left would
+show, so the two add up: `>99% used` where Left reads `<1%`, and `100% used` at `0% left`. Where the line drops the word
 `left` (Compact, several providers, a narrow pane), it keeps `used`, so a bare share always means what's left.
 A window you've gone past the limit of says how far with either setting: `107% used`, in red.
 Warning colors, alerts and the widget bar still go by what's left.

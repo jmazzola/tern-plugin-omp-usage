@@ -112,7 +112,11 @@ export function createCPASource(config, { fetch: fetchImpl = globalThis.fetch, e
   return {
     async poll() {
       const key = typeof env?.[settings.keyEnv] === "string" ? env[settings.keyEnv].trim() : "";
-      if (!key) throw new QuotaError(`CPA management key is not set; export ${settings.keyEnv}`);
+      if (!key) {
+        // Echo only what looks like a variable's name: a key pasted there instead must not reach an error line.
+        const name = /^[A-Z_][A-Z0-9_]*$/.test(settings.keyEnv) ? settings.keyEnv : "the variable managementKeyEnv names";
+        throw new QuotaError(`CPA management key is not set; export ${name}`);
+      }
       const cpa = { fetch: fetchImpl, baseUrl: settings.baseUrl, key };
       const credentials = selectCredentials(await listCredentials(cpa), settings.providers);
       return mapConcurrent(credentials, (credential) => credentialReport(cpa, settings, credential));

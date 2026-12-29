@@ -236,7 +236,7 @@ local PARTS: { { id: string, label: string, detail: string, default: boolean } }
 	{ id = "logo", label = "Provider logo", detail = "its logo, where there's one", default = false },
 	{ id = "provider", label = "Provider", detail = "its name; accounts always keep theirs", default = true },
 	{ id = "window", label = "Window", detail = "5H, 7D, Fable 7D", default = true },
-	{ id = "bar", label = "Bar", detail = "the bar, blocks or dial the style draws", default = true },
+	{ id = "bar", label = "Bar", detail = "the bar, blocks, dial or ring the style draws", default = true },
 	{ id = "share", label = "Share", detail = "54%", default = true },
 	{ id = "reset", label = "Countdown", detail = "to the window's reset, with one provider on the line", default = true },
 	{ id = "saved", label = "Saved resets", detail = "+1, +2F", default = true },
@@ -251,9 +251,19 @@ local METRICS: { { id: string, label: string, detail: string } } = {
 local KV_STYLE = "omp-usage.style"
 local STYLES: { { id: string, label: string, detail: string, sample: string } } = {
 	{ id = "instrument", label = "Instrument", detail = "a slim bar with a lit tip", sample = "7D ━━━━━━ 54%" },
-	{ id = "blocks", label = "Blocks", detail = "whole blocks, filled one by one", sample = "7D ▰▰▰▱▱▱ 54%" },
-	{ id = "ring", label = "Ring", detail = "a dial in quarter steps before each window", sample = "◑ 7D 54%" },
+	{ id = "blocks", label = "Blocks", detail = "slanted or vertical blocks, filled to the percent", sample = "7D ▰▰▰▱▱▱ 54%" },
+	-- (Dial keeps the id it had as Ring, its name until 1.3.0: saved settings hold the id)
+	{ id = "ring", label = "Dial", detail = "a dial before each window, in quarter steps", sample = "◑ 7D 54%" },
+	{ id = "arc", label = "Ring", detail = "a ring before each window, filled to the percent", sample = "7D 54%" },
 	{ id = "compact", label = "Compact", detail = "text only", sample = "5H 64% · 7D 54%" },
+}
+-- How Blocks' blocks stand (Display's Blocks, there while that is the style). Slanted unless set.
+local BLOCKS = {
+	KV = "omp-usage.blocks",
+	CHOICES = {
+		{ id = "slanted", label = "Slanted", detail = "leaning blocks" },
+		{ id = "vertical", label = "Vertical", detail = "upright blocks, like a battery's charge" },
+	},
 }
 local KV_PLACE = "omp-usage.place"
 local PLACES: { { id: string, label: string, detail: string } } = {
@@ -297,6 +307,9 @@ local PACES: { { id: string, label: string, detail: string } } = {
 }
 local PACE_DEFAULT = "ahead"
 local PACE_AHEAD = 1.1
+-- Pace on bars: whether the bars and meters of the windows Show pace covers also draw their forecast (see Window's
+-- `forecast`). On unless switched off; the pace rows and the widget bar's warning are Show pace's either way.
+local KV_PACE_BARS = "omp-usage.pace-bars"
 -- Show pace as it was kept before it had three choices: on unless false. Read only while KV_PACE is unset.
 local KV_SHOW_PACE_BEFORE = "omp-usage.show-pace"
 -- Whether low quota and expiring saved resets raise alerts (window.luau): off unless set on.
@@ -318,7 +331,10 @@ export type Pace = { ratio: number, empty_in_ms: number? }
 -- `under`: below 1% left (the share reads `<1%`). `passed`: its reset time has gone by, so the share shown is
 -- the old window's; it reads `reset` (and `pct` is 100). `resets_at`: when it resets (epoch ms; `exact` to the
 -- minute or not), from the cache's own time, never from when it was read. `remaining`: the share left as a
--- fraction, unrounded when the cache says it. `pace`: see Pace, while the settings show it. `past`: a window used
+-- fraction, unrounded when the cache says it. `pace`: see Pace, while the settings show it. `forecast`: the share
+-- used by its reset if that pace holds, which is the pace's ratio, to the percent (0.4× ends with 40% used; 1 or
+-- more runs out first), while Pace on bars has the bars and meters draw it: strong for what stays, paler for what
+-- goes between now and then. Nil for a window that says no pace or is used up. `past`: a window used
 -- past its limit (Stencil's plan goes on a while), its share used in percent (`107`); `pct` is 0. `ends`: at
 -- `resets_at` its credits go for good instead of coming back (Kiro's trial and add-on credits).
 export type Window = {
@@ -338,6 +354,7 @@ export type Window = {
 	exact: boolean?,
 	remaining: number?,
 	pace: Pace?,
+	forecast: number?,
 	past: number?,
 	ends: boolean?,
 	-- on the line, what the account can spend, in the place of this window's bar and share (see credits.luau's
@@ -450,11 +467,13 @@ export type Settings = {
 	card_opacity: number,
 	usage_opens: string,
 	pace: string,
+	pace_bars: boolean,
 	alerts: boolean,
 	parts: { [string]: boolean },
 	metric: string,
 	credits: string,
 	style: string,
+	blocks: string,
 	place: string,
 	align: string,
 	motion: string,
@@ -767,16 +786,24 @@ end
 
 -- A pace as its row in the card says it, and whether it runs ahead (PACE_AHEAD or more: the row warns):
 -- `1.4× pace · empty ~9h` when at that rate it runs out before the reset, `1.4× pace` alone when it would have run
--- out by now, `0.4× pace · lasts past reset` when it wouldn't run out at all; nil when unknown or already empty.
-local function pace_text(p: Pace?, remaining: number?): (string?, boolean)
+-- out by now, and when it wouldn't run out at all what is left at the reset if the pace holds, as the bars
+-- forecast it: `0.4× pace · ~60% left at reset` (`empty at reset` right on pace), with shares used (`used`)
+-- `~40% used at reset`. Nil when unknown or already empty.
+local function pace_text(p: Pace?, remaining: number?, used: boolean?): (string?, boolean)
 	if p == nil or (remaining ~= nil and remaining <= 0) then
 		return nil, false
 	end
-	local text = string.format("%.1f× pace", p.ratio)
+	-- (`1.1×` is the warning's: a quiet pace never reads as one; one that would round to `0.0×` reads `<0.1×`)
+	local text = if p.ratio < 0.05 then "<0.1× pace"
+		else string.format("%.1f× pace", if p.ratio < PACE_AHEAD then math.min(p.ratio, 1) else p.ratio)
 	if p.empty_in_ms then
 		text ..= " · empty ~" .. rough(p.empty_in_ms :: number)
 	elseif p.ratio <= 1 then
-		text ..= " · lasts past reset"
+		-- (never less than is used now, which reads rounded up)
+		local spent = math.max(math.floor(p.ratio * 100 + 0.5), if remaining then 100 - math.floor(remaining * 100 + 1e-9) else 0)
+		text ..= if used then string.format(" · ~%d%% used at reset", spent)
+			elseif spent >= 100 then " · empty at reset"
+			else string.format(" · ~%d%% left at reset", 100 - spent)
 	end
 	return text, p.ratio >= PACE_AHEAD
 end
@@ -1052,7 +1079,7 @@ local function exact_of(value: any, provider: string?, observed_at: number?): { 
 				resets_at = number_or_nil(item.resetsAt),
 				ends = if item.expires == true then true else nil,
 				window_ms = number_or_nil(item.windowMs),
-				observed_at = observed_at,
+				observed_at = number_or_nil(item.observedAt) or observed_at,
 			})
 		end
 	end
@@ -1560,11 +1587,13 @@ local function load_settings(): Settings
 		card_opacity = 100,
 		usage_opens = usage_opens(),
 		pace = PACE_DEFAULT,
+		pace_bars = store.get(KV_PACE_BARS) ~= false,
 		alerts = store.get(KV_ALERTS) == true,
 		parts = {},
 		metric = choice_in(METRICS, store.get(KV_METRIC)),
 		credits = choice_in(credits.CHOICES, store.get(credits.KV)),
 		style = choice_in(STYLES :: any, store.get(KV_STYLE)),
+		blocks = choice_in(BLOCKS.CHOICES, store.get(BLOCKS.KV)),
 		place = choice_in(PLACES, store.get(KV_PLACE)),
 		align = "left",
 		motion = choice_in(MOTIONS, store.get(KV_MOTION)),
@@ -1906,10 +1935,13 @@ local function combined(
 			local total, share, count, saved, passed = 0, 0, 0, 0, 0
 			local reset, expires = window.reset, window.expires
 			local resets_at: number?, exact: boolean? = nil, nil
+			-- the one account that has the window, whose pace it then keeps (an average of several has none)
+			local only: Window? = nil
 			for _, list in plan.lists do
 				for _, other in list do
 					if string.lower(other.bare or other.label) == bare then
 						count += 1
+						only = if count == 1 then other else nil
 						saved += other.saved or 0
 						-- a window that has reset since it was measured has no numbers yet: its share is unknown, not full
 						if other.passed then
@@ -1957,6 +1989,9 @@ local function combined(
 				resets_at = resets_at,
 				exact = exact,
 				ends = window.ends,
+				remaining = if only then only.remaining else nil,
+				pace = if only then only.pace else nil,
+				forecast = if only then only.forecast else nil,
 			})
 		end
 	end
@@ -2034,8 +2069,10 @@ end
 
 -- The accounts of provider `id` in the cache (empty with one, or without a cache).
 local function accounts_of(cache: Cache?, id: string?): { string }
-	if cache and cache.providers and id then
-		for _, provider in cache.providers :: { Provider } do
+	-- (the last ones known while the cache is too old to use: an account switched off stays off)
+	local list = if cache then cache.providers elseif providers_seen then providers_seen.list else nil
+	if list and id then
+		for _, provider in list :: { Provider } do
 			if provider.id == id then
 				return provider.accounts
 			end
@@ -2202,6 +2239,10 @@ local function window_signature(window: Window): string
 		pace_row or "",
 		if ahead then "!" else ""
 	)
+	-- (what its bars and meters draw of it: a pace row rounds to a tenth)
+	if window.forecast then
+		s ..= string.format("|%d", math.floor((window.forecast :: number) * 100 + 0.5))
+	end
 	if window.account then
 		s ..= "@" .. (window.account :: string) .. (if window.lead then "^" else "")
 	end
@@ -2353,9 +2394,11 @@ end
 
 -- `windows`, parsed from a line written at `base` (epoch ms), with what the cache states about each (`exact`, its
 -- windows by label: share, reset time, length) and the time now: when each resets (the cache's time, else its
--- countdown from `base`), its countdown again from now, its pace when Show pace (`shown`, a PACES id) shows it, and
--- whether its reset has passed (then it reads `reset`). Changes the windows in place, and returns them.
-local function timed(windows: { Window }, exact: { CacheWindow }?, base: number, now: number, shown: string): { Window }
+-- countdown from `base`), its countdown again from now, its pace when Show pace (`shown`, a PACES id) shows it, with
+-- Pace on bars (`bars`) what that forecasts for its reset (the one place that decides whether a bar or a meter
+-- draws its pace), and whether its reset has passed (then it reads `reset`). Changes the windows in place, and
+-- returns them.
+local function timed(windows: { Window }, exact: { CacheWindow }?, base: number, now: number, shown: string, bars: boolean): { Window }
 	local find = stated_by(exact)
 	for _, window in windows do
 		local stated = find(window.label)
@@ -2369,6 +2412,11 @@ local function timed(windows: { Window }, exact: { CacheWindow }?, base: number,
 			if shown ~= "off" and not window.passed then
 				local found = pace(stated, now)
 				window.pace = if found and (shown == "always" or found.ratio >= PACE_AHEAD) then found else nil
+				-- (to the percent: what is drawn of it is in the window's signature, and a redraw for less would
+				-- restyle the window on every poll)
+				if bars and window.pace and stated.remaining > 0 then
+					window.forecast = math.floor((window.pace :: Pace).ratio * 100 + 0.5) / 100
+				end
 			end
 		elseif window.reset == "soon" then
 			window.resets_at, window.exact = base, true
@@ -2381,6 +2429,7 @@ local function timed(windows: { Window }, exact: { CacheWindow }?, base: number,
 		end
 		if window.passed or (window.resets_at and (window.resets_at :: number) <= now) then
 			window.passed, window.pct, window.under, window.reset, window.remaining, window.pace, window.past = true, 100, nil, nil, nil, nil, nil
+			window.forecast = nil
 		elseif window.resets_at and window.exact then
 			window.reset = span_to(window.resets_at :: number, now)
 		end
@@ -2585,12 +2634,24 @@ local function build_model(settings: Settings, dock: Dock, cache: Cache?): Model
 		for _, provider in (providers or {}) :: { Provider } do
 			known = known or provider.id == id
 		end
-		if entry and known and entry.provider and entry.provider ~= id then
+		-- (while a subagent is viewed the chip names its model, and the status is still the main session's)
+		if entry and known and entry.provider and entry.provider ~= id and not dock.viewing then
 			entry = nil
 		end
 		if entry then
 			local _, entry_windows = parse_line(entry.line)
 			if #entry_windows > 0 and freshness(entry, now) == "fallback" then
+				-- The status that stands in says the same numbers while omp has no newer ones: then they keep their age.
+				local same = false
+				for i, window in windows do
+					local was = entry_windows[i]
+					if was == nil or was.label ~= window.label or not (was.passed or window.passed or was.pct == window.pct) then
+						same = false
+						break
+					end
+					same = true
+				end
+				old = if same then entry else nil
 				entry = nil
 			end
 		end
@@ -2612,7 +2673,7 @@ local function build_model(settings: Settings, dock: Dock, cache: Cache?): Model
 				if fate == "fallback" and #provider_windows > 0 then
 					continue
 				end
-				timed(provider_windows, provider.exact, (cache :: Cache).at, now, settings.pace)
+				timed(provider_windows, provider.exact, (cache :: Cache).at, now, settings.pace, settings.pace_bars)
 				saved_now(provider_windows, provider.resets, (cache :: Cache).at, now)
 				listed = listed or #provider_windows > 0 or has_facts(provider.details)
 				local dim = fate == "dim" and #provider_windows > 0
@@ -2650,12 +2711,13 @@ local function build_model(settings: Settings, dock: Dock, cache: Cache?): Model
 		if entry then
 			label, windows = parse_line(entry.line)
 			source = "model:" .. (dock.chip :: string)
-			timed(windows, entry.exact, (cache :: Cache).at, now, settings.pace)
+			timed(windows, entry.exact, (cache :: Cache).at, now, settings.pace, settings.pace_bars)
 			saved_now(windows, entry.resets, (cache :: Cache).at, now)
 			dim = #windows > 0 and freshness(entry, now) == "dim"
 		else
 			source = "status"
-			timed(windows, nil, now, now, "off")
+			timed(windows, nil, now, now, "off", false)
+			dim = old ~= nil and #windows > 0
 		end
 		local id = if entry and entry.provider then entry.provider else if label then provider_id(label, cache) else nil
 		if label == nil and id and providers then
@@ -2694,8 +2756,8 @@ local function build_model(settings: Settings, dock: Dock, cache: Cache?): Model
 				resets = if entry then entry.resets else nil,
 				rest = rest,
 				details = details,
-				as_of = if dim then as_of(age_ms(entry, now) :: number) else nil,
-				age = if dim then age_ms(entry, now) else nil,
+				as_of = if dim then as_of(age_ms(entry or old, now) :: number) else nil,
+				age = if dim then age_ms(entry or old, now) else nil,
 			}
 			-- (only with numbers from the cache: the status, or another computer's, isn't about these accounts)
 			if entry then
@@ -2841,7 +2903,7 @@ local function alert_candidates(now: number): { AlertCandidate }
 		for _, window in provider.windows do
 			table.insert(windows, table.clone(window))
 		end
-		timed(windows, provider.exact, cache.at, now, "off")
+		timed(windows, provider.exact, cache.at, now, "off", false)
 		local find = stated_by(provider.exact)
 		for _, window in windows do
 			if not window.passed then
@@ -2944,6 +3006,7 @@ local function display_key(settings: Settings): string
 	local parts: { string } = {
 		settings.credits,
 		settings.style,
+		settings.blocks,
 		settings.place,
 		settings.align,
 		settings.motion,
@@ -3083,6 +3146,7 @@ return {
 	METRICS = METRICS,
 	KV_STYLE = KV_STYLE,
 	STYLES = STYLES,
+	BLOCKS = BLOCKS,
 	KV_PLACE = KV_PLACE,
 	PLACES = PLACES,
 	KV_ALIGN = KV_ALIGN,
@@ -3094,6 +3158,20 @@ return {
 	share_label = share_label,
 	share_word = share_word,
 	share_said = share_said,
+	-- What Pace on bars draws with these settings, for the panel's note and the palette: with When ahead only the
+	-- windows running ahead are marked, and with shares used what goes comes after the fill. (A bar is amber at 25%
+	-- left or less too, whatever its pace.)
+	pace_bars_says = function(settings: Settings): (string, string)
+		if settings.pace == "ahead" then
+			return "a window you're using up too fast gets an amber bar, even with plenty left",
+				"With Show pace on Always, every bar shows how much will be left at its reset."
+		elseif settings.metric == "used" then
+			return "the paler part after what's used is what you'll have used by its reset if you go on like this",
+				"If only that part is amber, the window runs out first."
+		end
+		return "a bar's strong part is what's left at its reset if you go on like this, and the paler part is gone by then",
+			"An amber bar with more than 25% left runs out first."
+	end,
 	-- Whether the cache last read, however old, is from an omp session started before 1.0.2 (see `Cache`).
 	old_writer = function(): boolean
 		return cache_parsed ~= nil and (cache_parsed :: Cache).writer == nil
@@ -3103,6 +3181,7 @@ return {
 	COMBINED = COMBINED,
 	COMBINED_PLANS = COMBINED_PLANS,
 	KV_PACE = KV_PACE,
+	KV_PACE_BARS = KV_PACE_BARS,
 	PACES = PACES,
 	KV_ALERTS = KV_ALERTS,
 	FRESH_MS = FRESH_MS,

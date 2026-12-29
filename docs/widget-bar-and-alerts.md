@@ -16,8 +16,9 @@ accounts, the window's account comes first: `Claude alice 5H 55%`. Its share is 
 least left instead, and say less (see [Setting it up](#setting-it-up)).
 
 Rest the pointer on it, or click it, for its card: the hover card's rows, drawn by Tern. Each provider or account
-gets a heading with its logo and plan, each window its share over a bar in its provider's colors, and under it, as in
-the hover card, when it resets, its pace and its saved resets. While the line shows two to five providers whose names
+gets a heading with its logo and plan, each window its share over a bar in its provider's colors (with where it's
+[heading](the-line.md#pace-on-the-bars)), and under it, as in the hover card, when it resets, its pace and its saved
+resets. While the line shows two to five providers whose names
 fit across the card, tabs show one at a time. The last row says what it shows, and **Details** and **Settings** open
 the quota details and the settings panel.
 

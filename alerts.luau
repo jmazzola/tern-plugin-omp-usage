@@ -291,6 +291,9 @@ local function check(cx: WindowCx)
 		store.set(KV_SEEN, seen)
 	end
 	if store.get(KV_SEED) then
+		if #candidates == 0 then
+			return -- no numbers fresh enough to mark yet: the next ones are what was already low
+		end
 		store.set(KV_SEED, nil)
 		local low: { Due } = {}
 		for _, item in due(candidates, now, seen) do

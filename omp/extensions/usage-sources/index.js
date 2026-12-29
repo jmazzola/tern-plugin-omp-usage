@@ -70,7 +70,8 @@ export function createUsageSources(config = {}, { fetch = globalThis.fetch, env 
 
   async function pollSource(record) {
     if (record.pending) return record.pending;
-    if (now() - record.checkedAt < record.settings.intervalSeconds * 1000) return;
+    const since = now() - record.checkedAt; // below 0: the clock was set back
+    if (since >= 0 && since < record.settings.intervalSeconds * 1000) return;
     record.checkedAt = now();
     record.pending = (async () => {
       try {

@@ -8,6 +8,15 @@ local DOCK_ROLE = "omp-usage.details-dock"
 local SELECTOR = "[data-role='" .. ROLE .. "']"
 local SHEET = "quota-details"
 
+-- What a window's bar or meter draws of its forecast (data.luau's Window, with Pace on bars), in the bar's or the
+-- meter's own units: `from` to `to`, the stretch between where it stands now and where it will stand at its reset
+-- if its pace holds, which is what goes by then. With shares left that is the end of the fill, which is drawn
+-- strong up to `from` (what stays) and paler from there to the tip (all of it for a window that runs out first);
+-- with shares used (`over`) it is the track after the fill, paler up to `to`. `ink` and `pale`: the stretch's
+-- color and how strong it is, in percent: the bar's own, or the warning color, less pale, for a window that runs
+-- out before its reset (as its pace row warns).
+export type Going = { from: number, to: number, over: boolean?, ink: string, pale: number }
+
 export type Row = {
 	text: string,
 	color: string,
@@ -32,6 +41,8 @@ export type Row = {
 	bar: number?,
 	-- a provider summed up on one row (render.luau's `card`): its place among the card's providers
 	sum: number?,
+	-- a window's forecast on its meter, as shares of it (0–1)
+	going: Going?,
 }
 
 type Amounts = { tokens: string?, cost: string? }
@@ -203,9 +214,18 @@ local CSS = [==[
 /* the meter, drawn as the line draws its bars: from the provider's first color, faint, to its second, with a lit
    tip where the window stands */
 [data-role='omp-usage.details'] .oud-track {
+	position: relative;
 	height: 6px;
 	border-radius: 3px;
 	background-color: color-mix(in srgb, var(--t1) 10%, transparent);
+}
+/* a window's forecast, with shares used: what goes by its reset, paler, over the track after the fill (with
+   shares left it is the end of the fill itself: see `view`) */
+[data-role='omp-usage.details'] .oud-reach {
+	position: absolute;
+	top: 0;
+	height: 6px;
+	border-radius: 0 3px 3px 0;
 }
 [data-role='omp-usage.details'] .oud-fill {
 	width: var(--oud-share);
@@ -500,9 +520,33 @@ local function view(rows: { Row }, logos: { [number]: boolean }?): (Node, string
 			if row.share then
 				-- (past its limit it says `107% used`, whatever its meter shows)
 				local past = (tonumber(string.match(share or "", "^(%d+)%%$")) or 0) > 100
-				table.insert(content, ui.el("div", { class = "oud-track", attrs = { role = "meter", ["aria-label"] = row.text .. (if unit == "used" then " used" else " remaining"), ["aria-valuenow"] = if past then "100" else tostring((row.share :: number) * 100), ["aria-valuemin"] = "0", ["aria-valuemax"] = "100" } }, {
-					ui.el("div", { class = "oud-fill" }),
-				}))
+				local meter: { Node } = { ui.el("div", { class = "oud-fill" }) }
+				-- Its forecast (see Going), as the line's bars draw it: the fill strong up to what stays at the reset
+				-- (from 65% of its first color's strength, render.luau's SOLID) and paler from there to its end; with
+				-- shares used, paler over the track after the fill.
+				local going = row.going
+				if going then
+					local pale = string.format("rgb(from %s r g b / %d%%)", going.ink, going.pale)
+					if going.over then
+						table.insert(rules, string.format(
+							"%s [data-window='%s'] .oud-reach { left: %.2f%%; width: %.2f%%; background-color: %s; }",
+							SELECTOR, id, going.from * 100, (going.to - going.from) * 100, pale
+						))
+						table.insert(rules, string.format(
+							"%s [data-window='%s'] .oud-fill { background-image: linear-gradient(90deg, rgb(from %s r g b / 65%%), rgb(from %s r g b)); }",
+							SELECTOR, id, row.a or "var(--accent)", row.b or row.a or "var(--accent)"
+						))
+						table.insert(meter, ui.el("div", { class = "oud-reach" }))
+					else
+						-- (its last 3px in full color: the light where the window stands now)
+						local kept, tip = going.from / (row.share :: number) * 100, row.b or row.a or "var(--accent)"
+						table.insert(rules, string.format(
+							"%s [data-window='%s'] .oud-fill { background-image: linear-gradient(90deg, rgb(from %s r g b / 65%%), rgb(from %s r g b) %.2f%%, %s %.2f%%, %s calc(100%% - 3px), rgb(from %s r g b) calc(100%% - 3px)); }",
+							SELECTOR, id, row.a or "var(--accent)", tip, kept, pale, kept, pale, tip
+						))
+					end
+				end
+				table.insert(content, ui.el("div", { class = "oud-track", attrs = { role = "meter", ["aria-label"] = row.text .. (if unit == "used" then " used" else " remaining"), ["aria-valuenow"] = if past then "100" else tostring((row.share :: number) * 100), ["aria-valuemin"] = "0", ["aria-valuemax"] = "100" } }, meter))
 			end
 			if #window.notes > 0 then
 				local notes: { Node } = {}

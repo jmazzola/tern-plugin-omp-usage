@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // QA sweep only: prints a plan for sweep-run.mjs.  node tests/smoke/sweep-plans.mjs KIND LABEL [JSON opts]
-// display: every Style × Position and alignment × Shares (64 cells).  layout: each row above × chips × the eight positions and alignments, styles
+// display: every Style × Position and alignment × Shares (80 cells).  layout: each row above × chips × the eight positions and alignments, styles
 // and shares rotating so every pair of them meets across the plan.
-const STYLES = ["instrument", "blocks", "ring", "compact"];
+const STYLES = ["instrument", "blocks", "ring", "arc", "compact"];
 const POSITIONS = [["above", "left"], ["above", "center"], ["above", "right"], ["below", "left"], ["below", "right"], ["stack", "right"], ["stack", "left"], ["stack", "center"]];
 const METRICS = ["left", "used"];
 const kvOf = (style, [place, align], metric) => ({ "omp-usage.style": style, "omp-usage.place": place, "omp-usage.line-align": align, "omp-usage.metric": metric });
@@ -26,7 +26,7 @@ export function layout(rows, chips, opts = {}) {
   for (const row of rows) {
     for (const chip of chips) {
       for (const pos of POSITIONS) {
-        const style = STYLES[(n + Math.floor(n / 4)) % 4];
+        const style = STYLES[n % STYLES.length];
         const metric = METRICS[Math.floor(n / 2) % 2];
         cells.push({ name: `${row}-chips${chip}-${posName(pos)}-${style}-${metric}`, kv: kvOf(style, pos, metric), row, chips: chip, hover: Boolean(opts.hover) && n % 4 === 0, idle: opts.idle && n % 8 === 0 ? 6000 : 0, above: 180 });
         n += 1;

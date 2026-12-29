@@ -115,7 +115,7 @@ describe("the widget bar's segment", function()
 		w:write_cache(F.doc(w.epoch_ms, { claude = F.claude(w.epoch_ms, { r5 = 0.9, r7 = 0.8, in7 = 3.5 * F.D }) }))
 		w:advance(2000)
 		local sheet = string.gsub(w.sheets.usage or "", "\194\160", " ")
-		ok(string.find(sheet, "lasts past reset", 1, true) ~= nil, "Always: the card's row")
+		ok(string.find(sheet, "left at reset", 1, true) ~= nil, "Always: the card's row")
 		eq({ widget(w).text, widget(w).tone }, { "", nil }, "Always, nothing ahead")
 	end)
 
@@ -810,6 +810,33 @@ describe("the settings panel's tabs", function()
 		eq(w.kv.raw("omp-usage.panel-tab"), '"widget"', "kept as the last tab")
 	end)
 
+	it("offer Slanted and Vertical while the style is Blocks, in the panel and the palette", function()
+		local w = panel_window()
+		local function in_palette(): boolean
+			w.commands.settings.run(w.cx)
+			local menu = w.picks[#w.picks]
+			local found = false
+			for _, item in menu.spec.items do
+				found = found or item.label == "Blocks…"
+			end
+			menu.answer(nil)
+			return found
+		end
+		w.commands.panel.run(w.cx)
+		local _, buttons = drawn(w)
+		eq({ buttons["display-blocks=vertical"] == nil, in_palette() }, { true, false }, "Instrument has no blocks")
+		ok(act(w, "display-style", "blocks"), "Blocks")
+		_, buttons = drawn(w)
+		eq({ buttons["display-blocks=slanted"].attrs["data-on"], buttons["display-blocks=vertical"].attrs["data-on"], in_palette() }, { true, nil, true }, "Slanted until one is picked")
+		ok(act(w, "display-blocks", "vertical"), "Vertical")
+		_, buttons = drawn(w)
+		eq({ buttons["display-blocks=vertical"].attrs["data-on"], w.kv.raw("omp-usage.blocks") }, { true, '"vertical"' }, "picked and kept")
+		eq(act(w, "display-blocks", "round"), false, "not a choice")
+		ok(act(w, "display-style", "ring"), "Dial")
+		_, buttons = drawn(w)
+		eq({ buttons["display-blocks=vertical"] == nil, w.kv.raw("omp-usage.blocks") }, { true, '"vertical"' }, "gone with the style, kept for its return")
+	end)
+
 	it("mark Alerts & updates while an update waits", function()
 		local w = panel_window({ kv = { ["omp-usage.update-pending"] = { sha = string.rep("c2", 20), short = "c2c2c2c", version = "9.1.0", latest = string.rep("c2", 20) } } })
 		w.commands.panel.run(w.cx)
@@ -887,14 +914,14 @@ describe("the line", function()
 			return string.find(sheet, text, 1, true) ~= nil
 		end
 		ok(has("1.3× pace · empty ~45m"), "When ahead: the window running ahead")
-		ok(not has("lasts past reset"), "When ahead: no other")
+		ok(not has("left at reset"), "When ahead: no other")
 		w.kv.set("omp-usage.pace", "always")
-		ok(has("0.4× pace · lasts past reset"), "Always: the window that lasts too")
+		ok(has("0.4× pace · ~60% left at reset"), "Always: the window that lasts too")
 		ok(has("1.3× pace"), "Always: the window running ahead still")
 		w.kv.set("omp-usage.pace", "off")
 		ok(not has("× pace"), "Off: none")
 		w.kv.set("omp-usage.pace", "ahead")
-		ok(has("1.3× pace") and not has("lasts past reset"), "When ahead again")
+		ok(has("1.3× pace") and not has("left at reset"), "When ahead again")
 	end)
 
 	it("says which accounts a combined view lacks on a note of its own, not as the provider's", function()
@@ -944,7 +971,7 @@ describe("status facts in omp's bar", function()
 		T.matches(line_text(w), "5H ━━━━━━━━ 62%% left", "Instrument")
 		w.kv.set("omp-usage.style", "ring")
 		w:advance(1000)
-		T.matches(line_text(w), "◑ 5H 62%% left", "Ring")
+		T.matches(line_text(w), "◑ 5H 62%% left", "Dial")
 		w.kv.set("omp-usage.metric", "used")
 		w:advance(1000)
 		T.matches(line_text(w), "5H 38%% used", "used")
@@ -1131,6 +1158,23 @@ describe("omp panes beside the focused one", function()
 		surfaces[3] = dock_tree("Unknown 1", { USAGE })
 		w:advance(5000)
 		eq(w.sheets["usage-unfocused"], "", "and taken off when they part")
+	end)
+
+	it("draw it with several providers shown, whichever provider each pane's session is on", function()
+		local codex = { F.win({ label = "7d", ms = 7 * F.D, r = 0.3, at = NOW + 3 * F.D, provider = "openai-codex" }) }
+		local doc = F.doc(NOW, { extra_providers = { ["openai-codex"] = F.provider("openai-codex", "Codex", codex, NOW) } })
+		doc.models["GPT-6 Luna"] = F.model("openai-codex", "Codex", codex, NOW)
+		for mode, drawn in { selected = true, all = true, current = false } do
+			local panes, surfaces = {}, {}
+			for i, chip in { "Opus 5.5", "Opus 5.5", "GPT-6 Luna" } do
+				panes[i] = { pane = i, kind = "agent", tab = 1, cwd = "C:\\work" }
+				surfaces[i] = dock_tree(chip, {})
+			end
+			local w = agent_window({ panes = panes, surfaces = surfaces, kv = { ["omp-usage.mode"] = mode, ["omp-usage.selected"] = { "anthropic", "openai-codex" } } })
+			w:write_cache(doc)
+			w:advance(1000)
+			eq((unfocused_text(w) ~= nil), drawn, mode)
+		end
 	end)
 
 	it("show the line while another block beside them has focus, and only the focused tab's count", function()

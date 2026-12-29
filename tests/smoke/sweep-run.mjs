@@ -123,8 +123,11 @@ function drawnFor(kv) {
     // Under the bar moves the input down: the composer's padding rule
     if (place === "below" && !/:not\(\.sf-chat-spine\):not\(\.sf-chat-console\) \.sf-col\[data-role\^='omp\.editor'\] \{\n\tpadding-top/.test(css)) return false;
     if (place === "above" && !css.includes(".sf-col.sf-tray.under {")) return false;
-    const has = { instrument: /━/, blocks: /[▰▱]/, ring: /[○◔◑◕●]/ };
+    const has = { instrument: /━/, ring: /[○◔◑◕●]/ };
+    // Blocks' bars and Ring's rings are the sheet's, over blank glyphs (render.luau: `blocks_on`, `arc_on`)
+    const paints = { blocks: "linear-gradient(116.565deg", arc: "conic-gradient(" };
     const barOn = parts.bar !== false && style !== "compact";
+    for (const [s, paint] of Object.entries(paints)) if (css.includes(paint) !== (barOn && s === style)) return false;
     for (const [s, re] of Object.entries(has)) {
       // a stacked Instrument bar is painted over blanks (render.luau stack_of: `boxed`)
       if (barOn && s === style && !(s === "instrument" && place === "stack") && !re.test(v.line)) return false;

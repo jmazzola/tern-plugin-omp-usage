@@ -15,7 +15,8 @@ when each was observed.
 ## Set up
 
 Nothing changes until `~/.omp/agent/usage-sources.json` exists (or whatever file `OMP_USAGE_SOURCES_FILE` points to).
-Restart your omp sessions after changing it, or any of the environment variables it names.
+After changing it, type `/reload keep` in your omp sessions (omp 19.8.15 or later) or restart them. After changing any
+of the environment variables it names, restart them: a running omp keeps the ones it started with.
 
 ```json
 {

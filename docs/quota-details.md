@@ -15,8 +15,8 @@ It opens over the tab and takes the keyboard. To close it, click outside it, cli
 (and the panel's **Quota details** swaps right back).
 
 Each provider or account gets a heading in its own color, led by the provider's logo where it has one (else a swatch
-of its colors), then a box per window, side by side while they fit: the share, a bar in the line's colors, and its
-resets, pace and notes. A window running low is ringed amber, and red when it's nearly empty. Numbers older than 10
+of its colors), then a box per window, side by side while they fit: the share, a bar in the line's colors (with where
+it's [heading](the-line.md#pace-on-the-bars)), and its resets, pace and notes. A window running low is ringed amber, and red when it's nearly empty. Numbers older than 10
 minutes get their age beside the heading. It always shows the same providers, accounts and windows as the hover
 card: with one account picked, that account in full and each of the others on one summary row.
 

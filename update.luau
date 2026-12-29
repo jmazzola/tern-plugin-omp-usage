@@ -180,19 +180,40 @@ local function toml_version(text: string): string?
 end
 
 -- git's message for a failure: its first `fatal:` or `error:` line without the prefix (git prints warnings, such
--- as line-ending ones, before it), else its first line that isn't a warning or hint.
+-- as line-ending ones, before it), with the files it lists under that (`Your local changes to the following files would
+-- be overwritten by merge:`), else its first line that isn't a warning or hint.
 local function reason(text: string): string
 	local fallback: string? = nil
+	local said: string? = nil
+	local files: { string } = {}
 	for line in string.gmatch(text, "[^\r\n]+") do
+		if said then
+			local file = string.match(line, "^\t(.+)$")
+			if file == nil then
+				break
+			end
+			table.insert(files, file :: string)
+			continue
+		end
 		local message = string.match(line, "^fatal: (.*)$") or string.match(line, "^error: (.*)$")
 		if message then
-			return trim(message)
+			said = trim(message)
+			continue
 		end
 		if fallback == nil and string.find(line, "%S") and not string.find(line, "^warning: ") and not string.find(line, "^hint: ") then
 			fallback = trim(line)
 		end
 	end
-	return fallback or "git failed"
+	if said and #files > 0 then
+		local more = #files - 3
+		return said .. " " .. table.concat(files, ", ", 1, math.min(#files, 3)) .. (if more > 0 then " and " .. more .. " more" else "")
+	end
+	return said or fallback or "git failed"
+end
+
+-- Whether two versions of a file differ in more than their line endings, which git may have given the copy's.
+local function differs(a: string, b: string): boolean
+	return a ~= b and (string.gsub(a, "\r\n", "\n")) ~= (string.gsub(b, "\r\n", "\n"))
 end
 
 -- Runs git in `dir`, with `env` added to GIT_ENV; `done` gets a fresh cx when the window gave one, else `cx`.
@@ -370,7 +391,9 @@ local function prepare(cx: WindowCx, fetch: boolean, done: (Source?, Failure?, W
 				end
 				if not log.ok or found == nil then
 					if fetched then
-						local detail = if log.ok then "No commit of " .. repository .. " is version " .. version else reason(log.err)
+						-- (without the user or token a private fork's URL may carry, as git's own messages leave it out)
+						local shown = (string.gsub(repository, "//[^/@]*@", "//"))
+						local detail = if log.ok then "No commit of " .. shown .. " is version " .. version else reason(log.err)
 						fail(at1, "omp Usage can't tell which version it is", detail)
 					else
 						sync(at1, true, resolve)
@@ -455,7 +478,7 @@ local function copy_in(tree: string, files: { string }, gone: { string }): (stri
 					tern.fs.mkdir(dir .. "/" .. parent)
 				end
 				tern.fs.write(dir .. "/" .. path, text)
-				extension_changed = extension_changed or is_extension(path)
+				extension_changed = extension_changed or (is_extension(path) and not (read and not differs(current, text)))
 			end
 		end
 		for _, path in gone do
@@ -490,7 +513,7 @@ local function extension_differs(tree: string, files: { string }, gone: { string
 		if string.sub(path, 1, #prefix) == prefix then
 			local ok, current = pcall(tern.fs.read, dir .. "/" .. path, STAGED_MAX)
 			local staged_ok, text = pcall(tern.fs.read, tree .. "/" .. path, STAGED_MAX)
-			if not ok or not staged_ok or current ~= text then
+			if not ok or not staged_ok or differs(current, text) then
 				return true
 			end
 		end
@@ -501,6 +524,17 @@ local function extension_differs(tree: string, files: { string }, gone: { string
 		end
 	end
 	return false
+end
+
+-- Whether `path`, from the repository's history, stays in the plugin's folder: git refuses `..` and the like in what it
+-- checks out, but lists whatever name an old commit has.
+local function inside(path: string): boolean
+	for _, part in string.split((string.gsub(path, "\\", "/")), "/") do
+		if part == "" or part == "." or part == ".." or string.find(part, ":", 1, true) then
+			return false
+		end
+	end
+	return true
 end
 
 -- A list from `tern.kv` (its tables have a protected metatable) as a plain list of strings, nil when it isn't one.
@@ -609,7 +643,7 @@ local function land(cx: WindowCx, sha: string, name: string, resuming: boolean, 
 				local seen: { [string]: boolean } = {}
 				for _, piece in string.split(history.out, "\0") do
 					local path = trim(piece)
-					if path ~= "" and not have[path] and not seen[path] then
+					if path ~= "" and inside(path) and not have[path] and not seen[path] then
 						seen[path] = true
 						table.insert(gone, path)
 					end
@@ -1149,8 +1183,9 @@ $D {
 	C
 ), "%$D", D))
 
+-- (`[` stays as it is: Tern reads `\[…\]` as a formula, and an escaped `]` alone already keeps a link from forming)
 local function md_escape(text: string): string
-	return (string.gsub(text, "([\\`*_%[%]<>|#])", "\\%1"))
+	return (string.gsub(text, "([\\`*_%]<>|#])", "\\%1"))
 end
 
 -- A message body with its hard wraps undone (git messages wrap at ~72 columns, and Tern's Markdown keeps every
@@ -1169,8 +1204,11 @@ local function unwrap(body: string): string
 			or string.find(line, "^%s*[#>|]") ~= nil
 		local blank = string.find(line, "%S") == nil
 		if not fenced and joinable and not blank and not starts_block then
-			out[#out] ..= " " .. trim(line)
+			table.insert(out, " " .. trim(line))
 		else
+			if #out > 0 then
+				table.insert(out, "\n")
+			end
 			table.insert(out, line)
 		end
 		if fence then
@@ -1178,7 +1216,7 @@ local function unwrap(body: string): string
 		end
 		joinable = not fenced and not fence and not blank
 	end
-	return table.concat(out, "\n")
+	return table.concat(out)
 end
 
 -- Every new commit, newest first: its subject, hash, age, author and web link, then its message in full, until
@@ -1191,7 +1229,8 @@ local function commits_md(offer: Offer): string
 		if offer.web then
 			meta ..= " · [on the web](" .. offer.web .. "/commit/" .. commit.sha .. ")"
 		end
-		local body = unwrap(commit.body)
+		-- its images stay text: Tern would fetch them as the card opens, from wherever the message says
+		local body = (string.gsub(string.gsub(unwrap(commit.body), "!%[", "!\\["), "<(%a)", "\\<%1"))
 		local part = "### " .. md_escape(commit.subject) .. "\n\n" .. meta .. (if body ~= "" then "\n\n" .. body else "")
 		if #parts > 0 and size + #part > CARD_TEXT_MAX then
 			break
@@ -1232,7 +1271,7 @@ local function card_view(offer: Offer): Node
 			}),
 		}),
 		ui.el("span", { class = "ouu-label", text = "What's new" }),
-		ui.md(commits_md(offer)),
+		ui.md(commits_md(offer), { run = false }),
 	})
 end
 

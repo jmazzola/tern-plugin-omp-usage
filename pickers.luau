@@ -207,6 +207,9 @@ local function menu_items(settings: Settings, providers: { Provider }, keys: str
 		return id
 	end
 	table.insert(items, { label = "Line style…", detail = label_in(data.STYLES, settings.style), group = "Display", pick = "display", kind = "style" })
+	if settings.style == "blocks" then
+		table.insert(items, { label = "Blocks…", detail = label_in(data.BLOCKS.CHOICES, settings.blocks), group = "Display", pick = "display", kind = "blocks" })
+	end
 	table.insert(items, { label = "Line position…", detail = label_in(data.PLACES, settings.place), group = "Display", pick = "display", kind = "place" })
 	table.insert(items, { label = "Line alignment…", detail = label_in(data.ALIGNS, settings.align), group = "Display", pick = "display", kind = "align" })
 	table.insert(items, { label = "What the line shows…", detail = "logo, provider, window, bar, share, countdown, resets, plan", group = "Display", pick = "parts" })
@@ -242,6 +245,14 @@ local function menu_items(settings: Settings, providers: { Provider }, keys: str
 		end
 	end
 	table.insert(items, { label = "Show pace…", detail = pace.label .. ": " .. pace.detail, group = "Card", pick = "pace" })
+	table.insert(items, {
+		label = "Pace on bars…",
+		detail = if settings.pace == "off" then "nothing to draw while Show pace is off"
+			elseif settings.pace_bars then "on: " .. (data.pace_bars_says(settings))
+			else "off: bars and meters look as they do without pace",
+		group = "Card",
+		pick = "pace-bars",
+	})
 	local backdrop = data.BACKDROPS[1].label
 	for _, choice in data.BACKDROPS do
 		if choice.id == settings.backdrop then
@@ -536,17 +547,23 @@ local function open_usage_opens(cx: WindowCx)
 		end)
 end
 
--- Show pace: which windows say their pace in the card and the quota details.
-local function open_pace(cx: WindowCx)
-	local current = load_settings().pace
+-- Show pace: which windows say their pace in the card and the quota details. `bars`: Pace on bars instead, whether
+-- those windows' bars and meters draw it too.
+local function open_pace(cx: WindowCx, bars: boolean?)
+	local settings = load_settings()
 	local items: { PickItem } = {}
-	for _, choice in data.PACES do
-		table.insert(items, { label = choice.label, detail = choice.detail, current = choice.id == current, pace = choice.id })
+	if bars then
+		table.insert(items, { label = "On", detail = (data.pace_bars_says(settings)), current = settings.pace_bars, pace = true })
+		table.insert(items, { label = "Off", detail = "bars and meters look as they do without pace; the card still says it", current = not settings.pace_bars, pace = false })
+	else
+		for _, choice in data.PACES do
+			table.insert(items, { label = choice.label, detail = choice.detail, current = choice.id == settings.pace, pace = choice.id })
+		end
 	end
-	cx:pick({ items = items, placeholder = "Which windows say their pace in the card?", icon = "gauge" })
+	cx:pick({ items = items, placeholder = if bars then "Draw pace on the bars and meters?" else "Which windows say their pace in the card?", icon = "gauge" })
 		:next(function(item: PickItem?, _err: string?, next_cx: WindowCx?)
 			if item then
-				store.set(data.KV_PACE, (item :: any).pace)
+				store.set(if bars then data.KV_PACE_BARS else data.KV_PACE, (item :: any).pace)
 				after_change(next_cx or cx)
 			end
 		end)
@@ -769,10 +786,11 @@ local function toggle_part(id: string): boolean
 	return true
 end
 
--- Display's choices in the palette: the style, the position, the alignment, the shares and the motion, each a list
--- that closes on a pick; the parts, switched one at a time until Esc.
+-- Display's choices in the palette: the style, how Blocks' blocks stand, the position, the alignment, the shares and
+-- the motion, each a list that closes on a pick; the parts, switched one at a time until Esc.
 local DISPLAY_CHOICES: { [string]: { list: { any }, key: string, field: string, placeholder: string } } = {
 	style = { list = data.STYLES, key = data.KV_STYLE, field = "style", placeholder = "Draw the line's windows how?" },
+	blocks = { list = data.BLOCKS.CHOICES, key = data.BLOCKS.KV, field = "blocks", placeholder = "Do the blocks lean or stand upright?" },
 	place = { list = data.PLACES, key = data.KV_PLACE, field = "place", placeholder = "Where does the line sit?" },
 	align = { list = data.ALIGNS, key = data.KV_ALIGN, field = "align", placeholder = "Where across the composer does the line sit?" },
 	metric = { list = data.METRICS, key = data.KV_METRIC, field = "metric", placeholder = "Show what's left of each window, or what's used?" },

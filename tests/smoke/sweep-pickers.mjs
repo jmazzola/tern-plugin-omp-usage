@@ -60,8 +60,13 @@ async function choose(label) {
 const steps = [
   { name: "mode all", path: ["All providers"], kv: (kv) => kv["omp-usage.mode"] === "all", line: /Codex/ },
   { name: "mode current", path: ["Current model"], kv: (kv) => kv["omp-usage.mode"] === undefined || kv["omp-usage.mode"] === "current", line: /^Claude/ },
-  { name: "line style blocks", path: ["Line style…", "Blocks"], kv: (kv) => kv["omp-usage.style"] === "blocks", line: /▰/ },
-  { name: "line style ring", path: ["Line style…", "Ring"], kv: (kv) => kv["omp-usage.style"] === "ring", line: /[○◔◑◕●]/ },
+  // (Blocks' bars and Ring's rings are drawn over blank glyphs: the text has the room they take. Dial is saved as
+  // `ring`, the name it had until 1.3.0, and Ring as `arc`)
+  { name: "line style blocks", path: ["Line style…", "Blocks"], kv: (kv) => kv["omp-usage.style"] === "blocks", line: /(?:5H|7D) {5,}\d/ },
+  { name: "blocks vertical", path: ["Blocks…", "Vertical"], kv: (kv) => kv["omp-usage.blocks"] === "vertical" },
+  { name: "blocks slanted", path: ["Blocks…", "Slanted"], kv: (kv) => kv["omp-usage.blocks"] === "slanted" },
+  { name: "line style ring", path: ["Line style…", "Ring"], kv: (kv) => kv["omp-usage.style"] === "arc", line: / {4,}(?:5H|7D) \d/ },
+  { name: "line style dial", path: ["Line style…", "Dial"], kv: (kv) => kv["omp-usage.style"] === "ring", line: /[○◔◑◕●]/ },
   { name: "line style compact", path: ["Line style…", "Compact"], kv: (kv) => kv["omp-usage.style"] === "compact", line: /^(?!.*[━▰○◔◑◕●])/ },
   { name: "line style instrument", path: ["Line style…", "Instrument"], kv: (kv) => kv["omp-usage.style"] === "instrument", line: /━/ },
   { name: "position stacked", path: ["Line position…", "Stacked"], kv: (kv) => kv["omp-usage.place"] === "stack", line: /\n/ },
@@ -86,6 +91,8 @@ const steps = [
   { name: "plans: an account's plan off", path: ["Plans…", "Claude"], kv: (kv) => Object.keys(kv["omp-usage.plan-hidden"] ?? {}).length > 0 },
   { name: "card height 40", path: ["Card height…", "40"], kv: (kv) => kv["omp-usage.card-rows"] === 40 },
   { name: "show pace always", path: ["Show pace…", "Always"], kv: (kv) => kv["omp-usage.pace"] === "always" },
+  { name: "pace on bars off", path: ["Pace on bars…", "Off"], kv: (kv) => kv["omp-usage.pace-bars"] === false },
+  { name: "pace on bars on", path: ["Pace on bars…", "On"], kv: (kv) => kv["omp-usage.pace-bars"] !== false },
   { name: "line background solid", path: ["Line background…", "Solid"], kv: (kv) => kv["omp-usage.backdrop"] === "solid" },
   { name: "widget bar gauge: details", path: ["Widget bar gauge…", "Quota details"], kv: (kv) => kv["omp-usage.usage-opens"] === "details" },
   { name: "omp Usage widget: shows all providers", path: ["omp Usage widget…", "Shows…", "All providers"], kv: (kv) => kv["omp-usage.widget-mode"] === "all" },

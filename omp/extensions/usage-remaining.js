@@ -72,6 +72,9 @@ const LINES_MAX_BYTES = 900_000;
 // periodic one while LINES_FILE's fetch started less than SHARED_FRESH_MS ago.
 const THROTTLE_MS = 20_000;
 const SHARED_FRESH_MS = 30_000;
+// How old an idle session lets its own reports get while the others fetch: under KEEP_UNHEARD_MS, so an entry only it
+// writes never drops out, and long enough that dozens of open sessions don't each ask every few minutes.
+const OWN_FRESH_MS = 25 * 60_000;
 // How long the file keeps an entry no session writing it has numbers for (the
 // plugin falls back to omp's status for entries this old anyway).
 const KEEP_UNHEARD_MS = 30 * 60_000;
@@ -123,7 +126,7 @@ function ompBin() {
 function fetchUsageJson(execFile) {
   return new Promise((resolve) => {
     try {
-      execFile(ompBin(), ["usage", "--json"], { timeout: TIMEOUT_MS, windowsHide: true }, (err, stdout) => {
+      execFile(ompBin(), ["usage", "--json"], { timeout: TIMEOUT_MS, windowsHide: true, maxBuffer: 64 * 1024 * 1024 }, (err, stdout) => {
         if (err || !stdout) return resolve(null);
         try {
           resolve(JSON.parse(String(stdout)));
@@ -303,14 +306,16 @@ function asAmount(limit, resetsAt) {
 
 // Devin counts a plan by quotas or, on Enterprise's older contracts, by credits. Credits beside quotas are left from
 // before the plan had those: they pay for nothing, and would read as a month that ran out. On a credit plan, the ones
-// bought on top (omp's `flex`) carry over from month to month. What pays once a quota has run out, only the report's
-// metadata says (negative: owed).
+// bought on top (omp's `flex`) carry over from month to month. Enterprise's newer contracts cap the plan's period in
+// ACUs, in dollars or in both, and every model draws on each cap (`shared`, which omp doesn't say of them). What pays
+// once a quota has run out, only the report's metadata says (negative: owed).
 function devinLimits({ limits, metadata }) {
   const isKind = (limit, kind) => String(limit?.id).startsWith(`devin:${kind}:`);
   const quotas = limits.some((limit) => isKind(limit, "quota"));
   const out = [];
   for (const limit of limits) {
-    if (!isKind(limit, "credits")) out.push(limit);
+    if (limit?.id === "devin:acu" || limit?.id === "devin:dollars") out.push({ ...limit, scope: { ...limit.scope, shared: true } });
+    else if (!isKind(limit, "credits")) out.push(limit);
     else if (!quotas) {
       const credits = { ...limit, amount: { ...limit.amount, unit: "credits" } };
       out.push(limit.id === "devin:credits:flex" ? asAmount(credits) : credits);
@@ -701,8 +706,8 @@ function pctText(remaining) {
 // The windows `applies` passes, in line order: one per window, a limit with a
 // tier/model scope (see scopeOf) on its own, labeled with it (`Fable 7d`) and
 // keyed apart from the general window of the same length. Of several that count
-// every model in one window (omp's `shared`: Z.ai's tokens and credits, on a
-// plan with both), the one with the least left, since it's the one that stops
+// every model in one window (`shared`: Z.ai's tokens and credits, on a plan
+// with both), the one with the least left, since it's the one that stops
 // them; of others, the first. `account` (set when the provider has several
 // accounts) leads every label: `alice 5h`. The meter model `bare` draws on
 // comes first (Fable 7d while a Fable or Mythos model is active, Other 7d for
@@ -847,7 +852,8 @@ function accountLabels(reports) {
     }
     return { name: typeof id === "string" && id ? id.slice(0, 8) : `#${i + 1}`, domain: "" };
   });
-  const alone = (names, i) => names.indexOf(names[i]) === i && names.lastIndexOf(names[i]) === i;
+  // (the plugin matches names without their case, so `Dev` and `dev` need their domains too)
+  const alone = (names, i) => names.every((name, j) => j === i || name.toLowerCase() !== names[i].toLowerCase());
   const plain = accounts.map((a) => a.name);
   const short = accounts.map((a, i) => (alone(plain, i) || !a.domain ? a.name : `${a.name}@${a.domain.split(".")[0]}`));
   const long = accounts.map((a, i) => (alone(short, i) || !a.domain ? short[i] : `${a.name}@${a.domain}`));
@@ -920,15 +926,23 @@ function drawn(view, provider, bare) {
   const line = pieces.length
     ? `${label} ${pieces.join(" · ")}`
     : accounts.some((a) => a.report.metadata?.sourceId || !a.report.limits.some(drawsWindow)) ? `${label} quota details` : "";
-  return { line, windows: parts.flat().map(({ window }) => window), observedAt: line ? observedFor(accounts) : undefined };
+  const observedAt = line ? observedFor(accounts) : undefined;
+  return { line, windows: parts.flatMap((list, i) => list.map(({ window }) => observedApart(window, accounts[i].report, observedAt))), observedAt };
+}
+
+// `window` with its account's observation time where that isn't its entry's (`at`: the oldest account's), since its pace
+// is measured from then.
+function observedApart(window, report, at) {
+  const own = observedOf(report);
+  return own === undefined || own === at ? window : { ...window, observedAt: own };
 }
 
 // The windows only some models have (Codex Spark 5h) that a provider's own line
 // leaves out (`accounts`: accountsFor with no model), each as `windows` lists
 // them. Whether or not this session's model list has such a model: All
 // providers and alerts show every window omp reports.
-function modelWindows(accounts, now) {
-  return accounts.flatMap((a) => windowParts(a.report, modelOnly(a), a.bares, a.account, "", now).map(({ window }) => window));
+function modelWindows(accounts, now, at) {
+  return accounts.flatMap((a) => windowParts(a.report, modelOnly(a), a.bares, a.account, "", now).map(({ window }) => observedApart(window, a.report, at)));
 }
 
 // The saved resets of the windows modelWindows lists, as savedResets lists
@@ -1183,7 +1197,7 @@ async function writeLines(state) {
       ...(observedAt !== undefined ? { observedAt } : {}),
     };
     if (accounts.length > 1) entry.accounts = accounts.map((a) => a.account);
-    const only = modelWindows(accounts, view.now);
+    const only = modelWindows(accounts, view.now, observedAt);
     if (only.length) entry.modelWindows = only;
     const wallets = walletsFor(view, accounts);
     if (wallets.length) entry.wallets = wallets;
@@ -1204,7 +1218,7 @@ async function writeLines(state) {
     schema: LINES_SCHEMA,
     generatedAt: now,
     writer: sourceId(deps.source),
-    fetchedAt: Math.max(state.native.fetchedAt, finite(disk?.fetchedAt) ?? 0),
+    fetchedAt: Math.max(state.native.fetchedAt, fetchedAtOf(disk, now)),
     ...(credits ? { credits } : {}),
   };
   // The file's compact model entries are made whole against the file's
@@ -1259,7 +1273,11 @@ function mergeLines(state, mine, theirs, providerOf, disk, now, models) {
     return polled.has(sourceOf(provider)) ? state.externalAt || -Infinity : -Infinity;
   };
   const diskFetched = finite(disk?.fetchedAt) ?? -Infinity;
-  const fileAt = (entry, provider) => finite(entry.observedAt) ?? (isExternal(provider) ? -Infinity : diskFetched);
+  // (a time ahead of this clock is from before the clock was set back, and says nothing)
+  const fileAt = (entry, provider) => {
+    const at = finite(entry.observedAt) ?? (isExternal(provider) ? -Infinity : diskFetched);
+    return at <= now + CLOCK_SKEW_MS ? at : -Infinity;
+  };
   const file = theirs && typeof theirs === "object" && !Array.isArray(theirs) ? theirs : {};
   const usable = (entry) => entry && typeof entry === "object" && !Array.isArray(entry);
   const merged = new Map();
@@ -1271,13 +1289,18 @@ function mergeLines(state, mine, theirs, providerOf, disk, now, models) {
     const other = Object.hasOwn(file, key) && usable(file[key]) ? file[key] : undefined;
     const provider = String(providerOf(entry, key) ?? "");
     const ownAt = finite(entry.observedAt) ?? heard(provider);
-    merged.set(key, other && fileAt(other, String(providerOf(other, key) ?? "")) > ownAt ? other : entry);
+    // on a tie (their oldest account is the same report), the later fetch's: the other accounts may be newer there
+    const theirAt = other ? fileAt(other, String(providerOf(other, key) ?? "")) : -Infinity;
+    const later = theirAt > ownAt || (theirAt === ownAt && !isExternal(provider) && diskFetched > state.native.fetchedAt);
+    merged.set(key, other && later ? other : entry);
   }
   for (const [key, other] of Object.entries(file)) {
     if (merged.has(key) || !usable(other)) continue;
     const provider = String(providerOf(other, key) ?? "");
     const at = fileAt(other, provider);
-    if (at > heard(provider) && now - at < KEEP_UNHEARD_MS) merged.set(key, other);
+    // (a model of a provider this session does read, which only another session lists, is that session's to drop)
+    const listedElsewhere = models && state.native.reports.some((r) => String(r?.provider).toLowerCase() === provider);
+    if ((listedElsewhere || at > heard(provider)) && now - at < KEEP_UNHEARD_MS) merged.set(key, other);
   }
   if (models) settleClashes(merged);
   return Object.fromEntries(merged);
@@ -1444,7 +1467,9 @@ function linesText(state, head, models, providers) {
     const cut = Object.fromEntries(dropped.map((field) => [field, []]));
     const strip = (entries) => Object.fromEntries(Object.entries(entries).map(([key, entry]) => [key, entry && { ...entry, ...cut }]));
     const shown = dropped.length ? strip(providers) : providers;
-    text = JSON.stringify({ ...head, models: compactModels(dropped.length ? strip(models) : models, shown), providers: shown });
+    // (half an emoji, from a name cut inside one, is an escape Tern's decoder refuses the whole file for)
+    text = JSON.stringify({ ...head, models: compactModels(dropped.length ? strip(models) : models, shown), providers: shown })
+      .replace(/(?<!\\)((?:\\\\)*)\\ud[89a-f][0-9a-f]{2}/g, "$1\ufffd");
     sizes.push(Buffer.byteLength(text));
     if (sizes.at(-1) <= LINES_MAX_BYTES) break;
   }
@@ -1465,10 +1490,11 @@ function readLines(deps) {
   }
 }
 
-// When the newest fetch in LINES_FILE started; 0 when unknown (no file, or
-// one written before it said).
-function sharedFetchedAt(deps) {
-  return finite(readLines(deps)?.fetchedAt) ?? 0;
+// When the newest fetch in `doc` (LINES_FILE decoded) started; 0 when unknown
+// (no file, one written before it said, or before the clock was set back).
+function fetchedAtOf(doc, now) {
+  const at = finite(doc?.fetchedAt) ?? 0;
+  return at <= now + CLOCK_SKEW_MS ? at : 0;
 }
 
 // Writes `file` through a temporary file renamed over it, so a reader never
@@ -1507,11 +1533,12 @@ function requestNative(state, ctx, need = 0) {
   if (n.flight) return n.flight;
   const now = state.deps.now();
   const wait = n.startedAt + THROTTLE_MS - now;
-  if (wait > 0) {
+  if (wait > 0 && n.startedAt <= now) {
     if (n.needAt > n.startedAt) defer(state, ctx, wait);
     return Promise.resolve();
   }
-  if (n.fetchedAt > 0 && sharedFetchedAt(state.deps) >= Math.max(now - SHARED_FRESH_MS, n.needAt)) {
+  // (its own reports, which its status and its entries come from, are never left to get older than OWN_FRESH_MS)
+  if (now - n.fetchedAt < OWN_FRESH_MS && fetchedAtOf(readLines(state.deps), now) >= Math.max(now - SHARED_FRESH_MS, n.needAt)) {
     n.needAt = 0;
     return Promise.resolve();
   }
@@ -1552,7 +1579,7 @@ function startNative(state, ctx) {
   n.flight = (async () => {
     try {
       const data = await state.deps.fetchUsage();
-      if (data && Array.isArray(data.reports) && startedAt > n.fetchedAt) {
+      if (data && Array.isArray(data.reports)) {
         const end = state.deps.now();
         // (an unread account's empty report stays empty: withIdleWindows is for a report omp sent)
         const reports = [...data.reports.map((r) => withIdleWindows(withPlanLimits(withoutSpentGrants(withoutPartialResets(withoutTimelessWindows(r)))))), ...unreadReports(data)];
@@ -1620,10 +1647,11 @@ function requestCredits(state, ctx) {
   if (c.flight || !c.on) return c.flight ?? Promise.resolve();
   const now = state.deps.now();
   const accounts = codexReports(state);
-  const due = () => accounts.some((r) => !(now - (c.known.get(walletKey(r.metadata))?.observedAt ?? -Infinity) < CREDITS_MS));
+  const recent = (at) => at <= now + CLOCK_SKEW_MS && now - at < CREDITS_MS;
+  const due = () => accounts.some((r) => !recent(c.known.get(walletKey(r.metadata))?.observedAt));
   if (!due()) return Promise.resolve();
   const adopted = adoptCredits(state);
-  if (!due() || now - c.startedAt < CREDITS_MS) return adopted ? publish(state, ctx) : Promise.resolve();
+  if (!due() || recent(c.startedAt)) return adopted ? publish(state, ctx) : Promise.resolve();
   c.startedAt = now;
   c.flight = (async () => {
     // omp numbers a provider's accounts in the order they were added, those it can't read among them; the answer says
@@ -1672,13 +1700,26 @@ function refreshExternal(state, ctx) {
   return state.externalFlight;
 }
 
+// omp answers with an account's last good report for up to a day when it can't read a new one. An entry is as old as
+// its oldest numbers, and the plugin leaves out one past KEEP_UNHEARD_MS: so beside an account with newer numbers, one
+// that old goes without its windows, and says so.
+function withoutOldAccounts(reports, now) {
+  const old = (r) => now - (observedOf(r) ?? now) > KEEP_UNHEARD_MS;
+  return reports.map((r) => {
+    if (!r?.limits?.length || !old(r) || !reports.some((o) => o?.provider === r.provider && o.limits?.length && !old(o))) return r;
+    const out = { ...r, stale: true, notice: { text: "omp has had no new numbers for this account for over 30 minutes", kind: "stale" } };
+    OBSERVED.set(out, observedOf(r));
+    return out;
+  });
+}
+
 // Draws the status and writes LINES_FILE from the last native and source
 // reports, one publish at a time. Nothing is drawn before either has any.
 function publish(state, ctx) {
   state.publishing = state.publishing.then(async () => {
     try {
       if (!state.native.attempted && !state.external?.length) return;
-      state.data = { reports: [...state.native.reports, ...(state.external ?? [])] };
+      state.data = { reports: [...withoutOldAccounts(state.native.reports, state.deps.now()), ...(state.external ?? [])] };
       try {
         const models = await ctx.models?.list?.();
         if (Array.isArray(models)) state.models = models;
@@ -1707,6 +1748,12 @@ function checkModel(state, ctx) {
   } catch {
     // The next check retries.
   }
+}
+
+// omp waits for a handler before it goes on (its start, a subagent's), 30 s at most, then shows an error: so one waits
+// for the numbers a moment only, and they're drawn when they come.
+function briefly(work) {
+  return Promise.race([Promise.all(work), new Promise((resolve) => setTimeout(resolve, 500).unref?.())]);
 }
 
 function rawTimeout(fn, ms) {
@@ -1783,10 +1830,10 @@ export function createUsageRemaining(options = {}) {
         checkModel(state, ctx);
         checkCredits(state, ctx);
       }, MODEL_CHECK_MS);
-      await Promise.all([requestNative(state, ctx), refreshExternal(state, ctx)]);
+      await briefly([requestNative(state, ctx), refreshExternal(state, ctx)]);
     });
     pi.on("turn_end", async (_event, ctx) => {
-      await Promise.all([requestNative(state, ctx, deps.now()), refreshExternal(state, ctx)]);
+      await briefly([requestNative(state, ctx, deps.now()), refreshExternal(state, ctx)]);
     });
     // An auto-retry fallback can switch provider mid-turn.
     pi.on("retry_fallback_applied", async (_event, ctx) => {

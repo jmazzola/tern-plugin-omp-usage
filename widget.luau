@@ -83,6 +83,23 @@ local FILL = [[%s .wgc-plugin-row[%s='%s'] {
 local INK = [[%s .wgc-plugin-row[%s='%s'] .wgc-plugin-v {
 	color: rgb(from %s r g b);
 }]]
+-- A window's forecast on its meter (details.luau's Going), as the hover card draws it. Tern draws the fill as wide
+-- as the meter and cuts it to the share, so with shares left the fill's own paint is strong up to what stays at
+-- the reset and paler after it, up to its end in full color, where the window stands now (KEPT: its two colors, where
+-- what stays ends, what goes, where the end starts); a low window's too, whose tint is Tern's otherwise. With shares
+-- used, what goes is paler over the track after the fill (REACH).
+local KEPT = [[%s .wgc-plugin-row[%s='%s'], %s .wgc-plugin-row[%s='%s'] .wgc-plugin-meter {
+	--wgc-fill: linear-gradient(90deg, %s, %s %.2f%%, %s %.2f%%, %s %.2f%%, %s %.2f%%);
+}]]
+local REACH = [[%s .wgc-plugin-row[%s='%s'] :is(.wgc-plugin-meter, .oup-wc-meter)::before {
+	content: "";
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: %.2f%%;
+	width: %.2f%%;
+	background-color: %s;
+}]]
 -- A heading's label (at its right) in a color of its own: a provider summed up on its heading, its windows there.
 local META = [[%s .wgc-plugin-row[%s='%s'] .wgc-plugin-meta {
 	color: %s;
@@ -215,8 +232,19 @@ local function rows_of(rows: { Row }, groups: number, logos: { [number]: string 
 			ink(id, row.color)
 		elseif row.right then
 			table.insert(out, { id = id, label = text, text = row.right, meter = row.share, tone = tone })
-			if row.share and tone == nil and row.a then
+			local going = row.going
+			local pale = if going then string.format("rgb(from %s r g b / %d%%)", going.ink, going.pale) else ""
+			if going and not going.over and row.a then
+				-- (a low window's fill in the tint Tern gives it)
+				local a = string.format("rgb(from %s r g b)", if tone == "warn" then "var(--warn-mark, var(--warn))" elseif tone == "error" then "var(--bad)" else row.a :: string)
+				local b = if tone then a else string.format("rgb(from %s r g b)", row.b or row.a :: string)
+				local tip = going.to * 100 - 1.1
+				table.insert(rules, string.format(KEPT, scope, attr, id, scope, attr, id, a, b, going.from * 100, pale, going.from * 100, pale, tip, b, tip))
+			elseif row.share and tone == nil and row.a then
 				table.insert(rules, string.format(FILL, scope, attr, id, row.a :: string, row.b or row.a :: string))
+			end
+			if going and going.over then
+				table.insert(rules, string.format(REACH, scope, attr, id, going.from * 100, (going.to - going.from) * 100, pale))
 			end
 		elseif row.kind == "estimate" then
 			table.insert(out, { id = id, label = "Estimated remaining", text = text })
@@ -528,7 +556,8 @@ local function input_of(mode: string, settings: Settings, dock: Dock, cache: Cac
 		tostring(dock.viewing),
 		tostring(cache),
 		stamp(settings),
-		tostring(data.now_ms() // 60000),
+		-- (countdowns turn just past the half minute: data.luau's `span`)
+		tostring((data.now_ms() + 29999) // 60000),
 	}, "\0")
 end
 

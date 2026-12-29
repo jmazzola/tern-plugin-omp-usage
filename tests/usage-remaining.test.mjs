@@ -321,7 +321,7 @@ test("Z.ai's web search quota doesn't pass for its models', and of two meters in
   assert.deepEqual(await shown(tight, loose), ["5h 18%"]);
 });
 
-// Devin's reports as omp 19.8.14 makes them (its usage/devin.ts): the plan's name is every limit's tier, and the money
+// Devin's reports as omp 19.8.15 makes them (its usage/devin.ts): the plan's name is every limit's tier, and the money
 // that pays once a quota has run out is in the metadata alone.
 test("Devin's plans show what they count, and Credits says what pays next", async (t) => {
   const day = 86400000;
@@ -333,6 +333,10 @@ test("Devin's plans show what they count, and Credits says what pays next", asyn
   const credits = (id, cap, used, left) => ({
     id: `devin:credits:${id}`, label: `${id[0].toUpperCase()}${id.slice(1)} Credits`, window: month,
     amount: { used, limit: cap, remaining: left, usedFraction: used / cap, remainingFraction: Math.max(0, 1 - used / cap), unit: "unknown" },
+  });
+  const spend = (id, unit, used, cap) => ({
+    id: `devin:${id}`, label: id === "acu" ? "ACU" : "Spend", window: month,
+    amount: { used, ...(cap ? { limit: cap, remaining: cap - used, usedFraction: used / cap, remainingFraction: 1 - used / cap } : {}), unit },
   });
   // Each account's plan, extra usage in dollars, limits, windows, what Credits says it can go on with, and a row of its
   // details.
@@ -348,6 +352,12 @@ test("Devin's plans show what they count, and Credits says what pays next", asyn
     // a plan on credits: those bought on top carry over, so they aren't a second month
     ["Enterprise", undefined, [credits("prompt", 500, 500, 0), credits("flex", 200, 50, 150)], ["mo 0%"], { left: 150 }, "Flex Credits: Remaining: 150 credits"],
     ["Enterprise", undefined, [credits("prompt", 500, 125, 375), credits("flow", 1000, 900, 100)], ["mo 75%", "Flow mo 10%"], undefined, "Remaining: 375 credits"],
+    // a period capped in ACUs, in dollars, in both (the cap that's reached first shows), or in neither
+    ["Enterprise", undefined, [spend("acu", "credits", 100, 500)], ["mo 80%"], undefined, "Remaining: 400 credits"],
+    ["Enterprise", undefined, [spend("dollars", "usd", 1250, 5000)], ["mo 75%"], undefined, "Remaining: USD 3,750.00"],
+    ["Enterprise", undefined, [spend("acu", "credits", 100, 500), spend("dollars", "usd", 900, 1000)], ["mo 10%"], undefined, "Remaining: 400 credits"],
+    ["Enterprise", undefined, [spend("acu", "credits", 450, 500), spend("dollars", "usd", 100, 1000)], ["mo 10%"], undefined, "Remaining: USD 900.00"],
+    ["Enterprise", undefined, [spend("dollars", "usd", 42.5)], [], undefined, "mo: Used: USD 42.50"],
   ];
   const models = ["swe-2-max", "gemini-3-pro", "claude-opus-5-5"].map((id) => ({ provider: "devin", id, name: id }));
   for (const [plan, extra, limits, windows, wallet, row] of accounts) {

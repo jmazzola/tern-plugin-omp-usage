@@ -33,9 +33,9 @@
 -- meter's `::after`, is sized to nothing past the box's width, so it goes too.
 --
 -- That is the line as it comes. The panel's Display section (data.luau's PARTS, STYLES, PLACES; render.luau's
--- `line_of`) changes how it looks and where it sits: its windows drawn as blocks, a dial or text alone; the line
--- under the hairline in every chat style, or stacked, a row per window, over the meter's right or left end; any of
--- its parts left off; and shares said as used instead of left (the card and the quota details follow).
+-- `line_of`) changes how it looks and where it sits: its windows drawn as blocks, dials, rings or text alone; the
+-- line under the hairline in every chat style, or stacked, a row per window, over the meter's right or left end; any
+-- of its parts left off; and shares said as used instead of left (the card and the quota details follow).
 --
 -- Hovering the line lifts it into a glass capsule at full strength and, after a beat, opens a card above it with
 -- the facts spelled out: a row and a meter per window, with its reset countdown and clock time, each saved
@@ -178,6 +178,17 @@ local function show_pane(cx: WindowCx, pane: number, settings: Settings, cache: 
 		elseif moved or before == nil or before.source ~= model.source then
 			pulse = nil
 		end
+		-- A window that reads `reset` keeps the share it had: the numbers that come next are quota that came back.
+		if before and before.source == model.source then
+			for _, group in model.groups do
+				for _, window in group.line or group.windows do
+					local key = group.key .. "/" .. window.label
+					if window.passed and values[key] == nil then
+						values[key] = before.values[key]
+					end
+				end
+			end
+		end
 	end
 	last_seen[pane] = { source = model.source, values = values }
 	last_dock = dock
@@ -225,7 +236,7 @@ local function idle_widget(cx: WindowCx)
 	end
 	local settings = load_settings()
 	local cache = read_cache(now_ms())
-	local key = table.concat({ tostring(cache), settings_stamp(settings), tostring(now_ms() // 60000), tostring(last_dock) }, "|")
+	local key = table.concat({ tostring(cache), settings_stamp(settings), tostring((now_ms() + 29999) // 60000), tostring(last_dock) }, "|")
 	if key ~= widget_idle then
 		widget_idle = key
 		widget.show(cx, nil, settings, last_dock or NO_DOCK, cache)
@@ -238,6 +249,13 @@ end
 -- docks, the cache, the settings, the minute) is what it was, none is built again. Without `settings`, nothing.
 local unfocused_key: string? = nil
 local unfocused_input: string? = nil
+-- `model` without the provider its pane's session is on, which only the card's glow takes: with several providers on
+-- the line, panes on different ones show the same.
+local function on_any(model: data.Model): data.Model
+	local copy = table.clone(model)
+	copy.current, copy.signature = nil, (string.gsub(model.signature, "\ncurrent [^\n]*$", ""))
+	return copy
+end
 local function show_unfocused(cx: WindowCx, panes: { number }, settings: Settings?, cache: Cache?)
 	local model: data.Model? = nil
 	if settings then
@@ -249,7 +267,7 @@ local function show_unfocused(cx: WindowCx, panes: { number }, settings: Setting
 			table.insert(alikes, table.concat({ tostring(dock.seen), dock.chip or "", dock.status or "", tostring(dock.remote), tostring(dock.viewing) }, "\0"))
 		end
 		-- (the cache by the table it decoded to: its text can run to a MB)
-		local input = table.concat(alikes, "\1") .. "|" .. tostring(cache) .. "|" .. settings_stamp(settings) .. "|" .. tostring(now_ms() // 60000)
+		local input = table.concat(alikes, "\1") .. "|" .. tostring(cache) .. "|" .. settings_stamp(settings) .. "|" .. tostring((now_ms() + 29999) // 60000)
 		if input == unfocused_input then
 			return
 		end
@@ -257,12 +275,17 @@ local function show_unfocused(cx: WindowCx, panes: { number }, settings: Setting
 		local built: { [string]: data.Model } = {}
 		for i, dock in docks do
 			local drawn = if dock.seen then built[alikes[i]] or build_model(settings, dock, cache) else nil
-			if drawn == nil or (model ~= nil and (model :: data.Model).signature ~= drawn.signature) then
-				model = nil
+			if drawn then
+				built[alikes[i]] = drawn
+				if model ~= nil and (model :: data.Model).signature ~= drawn.signature then
+					local other = on_any(drawn)
+					drawn = if on_any(model :: data.Model).signature == other.signature then other else nil
+				end
+			end
+			model = drawn
+			if drawn == nil then
 				break
 			end
-			built[alikes[i]] = drawn
-			model = drawn
 		end
 	else
 		unfocused_input = nil
@@ -616,6 +639,8 @@ local function open_menu(cx: WindowCx)
 				pickers.open_card_fill(cx2)
 			elseif choice.pick == "pace" then
 				pickers.open_pace(cx2)
+			elseif choice.pick == "pace-bars" then
+				pickers.open_pace(cx2, true)
 			elseif choice.pick == "alerts" then
 				pickers.open_alerts(cx2)
 			elseif choice.pick == "update" then

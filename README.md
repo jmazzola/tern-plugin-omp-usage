@@ -12,7 +12,8 @@ Your omp usage limits, near your omp composer's context bar in [Tern](https://gi
    tern plugin install github.com/jmazzola/tern-plugin-omp-usage
    ```
 
-2. **Restart your omp sessions** when the toast says it's installed.
+2. **Restart your omp sessions** when the toast says it's installed, or type `/reload keep` in them (omp 19.8.15 or
+   later).
 3. Click into an omp pane. Within a few seconds the line shows above the context bar (`2% ──── 1M`). Hover it for
    the card, press Alt+Shift+U for the quota details and Ctrl+Alt+O for the settings.
 
@@ -35,15 +36,17 @@ looking while you work: above the composer, every time you glance down, without 
   When a share changes, a comet runs the bar to its new level. Saved resets show as `+N` (`+NF` for Claude's Fable
   resets). The window your model draws on leads: Fable's weekly one on a Fable or Mythos model, Cursor's second quota
   on Claude or GPT through Cursor.
-- [pace](docs/the-line.md#pace): when you're using a window up faster than its time runs out, the card says how fast
-  and when it would run dry (`1.2× pace · empty ~2d`).
+- [pace](docs/the-line.md#pace): when you're using a window up faster than its time runs out, its bar turns amber and
+  the card says when it would run dry (`1.2× pace · empty ~2d`). Set to Always, every bar shows what will be left at
+  its reset if you go on like this.
 - [honest about old numbers](docs/the-line.md#how-old-the-numbers-are): numbers older than 10 minutes fade and say
   how old they are (`as of 21m ago`), and after 30 minutes the line goes back to omp's own status.
 - [says what you can still spend](docs/display.md#credits), if you turn it on: when a window runs out, your Codex
   credits, Claude extra usage and the like take its place on the line (`7D 48,200 credits`), or they always do
-- [looks how you want](docs/display.md): four styles (Instrument, Blocks `▰▰▰▱`, Ring `◔`, Compact text), above the
-  context bar, under it, or stacked a row per window, at the composer's left, middle or right. You pick which parts
-  show (a provider's logo, its name or both), whether shares say what's left or what's used, and whether it moves
+- [looks how you want](docs/display.md): five styles (Instrument, Blocks `▰▰▰▱` slanted or upright, Dial `◔`, Ring,
+  Compact text), above the context bar, under it, or stacked a row per window, at the composer's left, middle or
+  right. You pick which parts show (a provider's logo, its name or both), whether shares say what's left or what's
+  used, and whether it moves
 - [stays readable](docs/settings.md): the line sits on a strip of Liquid Glass (or a solid one, or none), so the
   chat scrolling under the composer only shows through it softened
 - [a hover card that fits](docs/settings.md): you set how many rows it can take, and past that, providers and

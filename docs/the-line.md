@@ -22,7 +22,7 @@ Cursor has two quotas: one for its own models (Grok, Composer and Auto) and one 
 and GPT. The first shows as a plain window (`MO`, or `7D` on a weekly plan), the second as `OTHER MO` or `OTHER 7D`, and
 the one your model draws on leads. Here's a Claude model through Cursor, then Grok:
 
-<img src="images/line-cursor.png" alt="The usage line twice. On top, on a Claude model through Cursor: Cursor, then its OTHER MO window, amber at 19% left with a 12d 2h countdown, then its MO window at 63% left. Below, on Grok: the MO window at 63% left leads and OTHER MO at 19% left follows" width="748">
+<img src="images/line-cursor.png" alt="The usage line twice. On top, on a Claude model through Cursor: Cursor, then its OTHER MO window, amber at 19% left with a 5d 2h countdown, then its MO window at 63% left. Below, on Grok: the MO window at 63% left leads and OTHER MO at 19% left follows" width="748">
 
 On the X Subscription, other makers' models run on prepaid credit, so the second is `OTHER PREPAID`. An account with no
 credit shows it, at 0% left, only while you're on one of those models. On-demand usage, if you turned it on, has a
@@ -40,7 +40,8 @@ premium requests shows them as `CHAT MO`. GitHub also counts the completions an 
 uses those, so they're only in the [quota details](quota-details.md).
 
 Devin's windows are its daily and weekly quotas. Once one runs out, Devin goes on with your extra usage balance if you
-have one: [Credits](display.md#credits) shows it. Older Enterprise plans count credits by the month instead (`MO`).
+have one: [Credits](display.md#credits) shows it. Enterprise plans count by the plan's month instead (`MO`): ACUs or
+dollars, or the older ones credits. If a plan caps both ACUs and dollars, `MO` is the one with less left.
 
 A window at 25% left or less turns amber, and at 10% or less, red. When a share actually changes, the line prints
 again while a comet runs the bar to its new level: in the provider's color when quota went down, green when it came
@@ -79,7 +80,7 @@ Hover the line and after a beat the card opens: a row and a meter per window, it
 a week away, the date), its pace, then when each saved reset expires, and the other statuses. The last row names the
 shortcuts for the quota details and the settings:
 
-<img src="images/card-current.png" alt="The hover card over a chat: Claude usage with a gold Ultra pill, the weekly window at 35% left resetting in 3d 5h, an amber row 1.2× pace · empty ~2d under it, a saved reset expiring Dec 31, and the Fable weekly window at 0% left in red" width="748">
+<img src="images/card-current.png" alt="The hover card over a chat: Claude usage with a gold Ultra pill, the weekly window at 35% left over an amber bar, resetting in 3d 7h, an amber row 1.2× pace · empty ~2d under it, a saved reset expiring Dec 31, and the Fable weekly window at 0% left in red" width="748">
 
 The card opens above the line. Where the pane has less room there than the card is tall (a short window, the lower
 of two panes, Tern's agents tray open under the line, Reader's opening screen), it comes down over the line and the
@@ -129,18 +130,39 @@ A window you're using up faster than its time runs out gets a pace row in the ca
 `1.2× pace · empty ~2d` means you've used it 1.2 times as fast as would last until its reset, and at that rate it runs
 out in about two days, before it resets. It shows from 1.1× on. When, at that rate, it would already have run out
 (the numbers are old), it says the rate alone (`1.5× pace`). In the first tenth of a window, or once a window is used
-up, there's nothing. Pace never goes on the line. The [widget bar](widget-bar-and-alerts.md#widget-bar) warns about it, though.
+up, there's nothing. The [bars](#pace-on-the-bars) draw it, too, and the
+[widget bar](widget-bar-and-alerts.md#widget-bar) warns about it.
 
 It's worked out from when omp observed the numbers, so old numbers don't skew it. A monthly window is measured by the
 days its month has, 28 to 31.
 
-**Show pace** in the panel (or **omp Usage: Settings… › Show pace…**) picks which windows get the row:
+**Show pace** in the panel (or **omp Usage: Settings… › Show pace…**) picks which windows show it:
 
 | Show pace | What you see |
 | --- | --- |
-| **Off** | No pace rows, and no warning in the widget bar |
-| **When ahead** (default) | A row only for a window at 1.1× or more, in the warning color. A window that keeps pace says nothing |
-| **Always** | A row for every window. One that will outlast its time reads `0.4× pace · lasts past reset`, in the same quiet tone as its reset time. Between 1× and 1.1× it says when it would run out, still quiet; from 1.1× on it turns to the warning color |
+| **Off** | No pace anywhere, and no warning in the widget bar |
+| **When ahead** (default) | Only a window at 1.1× or more, in the warning color. A window that keeps pace says nothing |
+| **Always** | Every window. One that will outlast its time says what will be left then, `0.4× pace · ~60% left at reset` (with **Shares** on Used, `~40% used at reset`), in the same quiet tone as its reset time. One you've hardly used says `<0.1× pace`. Between 1× and 1.1× it says when it would run out, still quiet; from 1.1× on it turns to the warning color |
+
+### Pace on the bars
+
+A bar can also show where its window is heading: on the line, in the card, in the quota details and in the widget's
+card. On **When ahead** only a window at 1.1× or more is marked, with an amber bar; a plain bar says nothing about its
+pace. Here with **Show pace** on Always, where every window is:
+
+<img src="images/pace-bars.png" alt="Claude with Show pace on Always, as a hover card over the line in Instrument, then the line in Blocks and in Ring. The 5-hour window at 38% left has an amber bar and says 2.0× pace · empty ~57m. The weekly window at 61% left has a bar that's strong for its first quarter and paler up to its light, and says 0.8× pace · ~24% left at reset. The Fable weekly window at 86% left has a bar that's strong nearly to its light, and says 0.3× pace · ~73% left at reset" width="748">
+
+- **Strong** is what will still be there at the reset if you go on like this, **paler** is what will be gone by then,
+  and the light is where the window stands now. A bar that's strong most of the way has plenty to spare.
+- **Amber** with more than 25% left means it won't make it to its reset (1.1× or more), so nothing of the bar stays
+  strong. At 25% left or less a bar is amber anyway, and at 10% red: there the card's pace row says if it makes it.
+- With **Shares** on Used it runs the other way: past what's used, a paler stretch reaches as far as you'll have got by
+  the reset.
+
+On the line, Instrument, Blocks and Ring draw it; Dial and Compact leave it to the card. Numbers over 10 minutes old
+only keep the amber. Accounts averaged together (**Combined**, or several of one plan) have no pace, in words or on the
+bars, since each has its own. **Pace on bars**, under Show pace (or **omp Usage: Settings… › Pace on bars…**), turns it
+off: the bars go back to showing the share alone, and the card still says the pace.
 
 ## How old the numbers are
 

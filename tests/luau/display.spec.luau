@@ -101,6 +101,7 @@ describe("Display, settings kept from before it", function()
 	it("takes a stored value it doesn't know as the default", function()
 		local _, data, render = setup({
 			["omp-usage.style"] = "neon",
+			["omp-usage.blocks"] = "round",
 			["omp-usage.place"] = 7,
 			["omp-usage.line-align"] = "middle",
 			["omp-usage.motion"] = "slow",
@@ -108,33 +109,128 @@ describe("Display, settings kept from before it", function()
 			["omp-usage.line-parts"] = { bar = "no", plan = 1, nonsense = false },
 		})
 		local settings = data.load_settings()
-		eq({ settings.style, settings.place, settings.align, settings.metric, settings.motion }, { "instrument", "above", "left", "left", "full" })
+		eq({ settings.style, settings.blocks, settings.place, settings.align, settings.metric, settings.motion }, { "instrument", "slanted", "above", "left", "left", "full" })
 		eq({ settings.parts.bar, settings.parts.plan, settings.parts.nonsense }, { true, false, nil }, "parts")
 		eq(plain(drawn(data, render, nil).text), LINE, "the line")
 	end)
 end)
 
 describe("Display, styles", function()
-	it("Blocks fills whole blocks", function()
+	-- how many of a line's resting layers are the light behind a block (the only round ones Blocks draws)
+	local function lights(render: any, line: any): number
+		local n = 0
+		for _, image in render.tips(line, 55).images do
+			n += if string.find(image, "^radial%-gradient") then 1 else 0
+		end
+		return n
+	end
+
+	it("Blocks draws its bars over blank glyphs, a block filled part way to the share", function()
 		local _, data, render = setup({ ["omp-usage.style"] = "blocks" })
 		local line = drawn(data, render, nil)
-		eq(plain(line.text), "Claude  5H ▰▰▰▰▰▱▱▱ 62% left  2h · 7D ▰▰▰▱▱▱▱▱ 41% left  3d 4h  +1 · FABLE 7D ▰▰▰▰▰▰▰▱ 83% left  3d 4h")
-		eq({ line.bars[1].fill, line.bars[2].fill, line.bars[3].fill }, { 5, 3, 7 }, "each bar's tip stands after its last filled block")
+		eq(plain(line.text), "Claude  5H          62% left  2h · 7D          41% left  3d 4h  +1 · FABLE 7D          83% left  3d 4h")
+		for i, share in { 0.62, 0.41, 0.83 } do
+			T.near(line.bars[i].fill, share * 8, 1e-9, "filled to the share, not to a whole block")
+			eq(line.bars[i].blocks, true, "drawn by the tips' layer")
+		end
+		eq(render.line_paint(line), render.line_paint((drawn(data, render, "Claude 5h 1% left"))), "no bar in the text's paint: a share that changes leaves it")
+		eq(lights(render, line), 3, "each bar's light is its own: one behind the block its fill ends in, and no tip")
 	end)
 
-	it("Blocks keeps one block while anything is left, and none at 0%", function()
-		local doc = F.doc(NOW, { claude = F.claude(NOW, { r5 = 0.004, r7 = 0 }) })
-		T.matches(text_of({ ["omp-usage.style"] = "blocks" }, doc), "5H ▰▱▱▱▱▱▱▱ <1%% left", "<1%")
-		T.matches(text_of({ ["omp-usage.style"] = "blocks" }, doc), "7D ▱▱▱▱▱▱▱▱ 0%% left", "0%")
+	it("Blocks keeps a sliver while anything is left, and nothing at 0%", function()
+		local _, data, render = setup({ ["omp-usage.style"] = "blocks" }, F.doc(NOW, { claude = F.claude(NOW, { r5 = 0.004, r7 = 0, rf = 1 }) }))
+		local line = drawn(data, render, nil)
+		T.matches(plain(line.text), "5H          <1%% left.* 7D          0%% left", "the shares")
+		T.near(line.bars[1].fill, 2.5 / 6, 1e-9, "<1%: two px of its first block")
+		eq({ line.bars[2].fill, line.bars[3].fill }, { 0, 8 }, "0% and 100%")
+		eq(lights(render, line), 2, "an empty bar has no light: nothing to smudge its label")
 	end)
 
-	it("Ring puts a dial, in quarter steps, before each window, and has no bars", function()
+	it("Blocks draws the same bars with Show pace off, without a forecast", function()
+		-- 5h: 20% left with 2h to go (1.3×); 7d: 80% left halfway (0.4×)
+		local doc = F.doc(NOW, { claude = F.claude(NOW, { r5 = 0.2, in5 = 2 * F.H, r7 = 0.8, in7 = 3.5 * F.D }) })
+		local _, data, render = setup({ ["omp-usage.style"] = "blocks", ["omp-usage.pace"] = "always" }, doc)
+		local paced = drawn(data, render, nil)
+		-- 60% of 48px is 28.8px
+		T.near(paced.bars[2].going.from, 29 / 6, 1e-9, "what stays, to the px")
+		T.near(paced.bars[2].going.to, 0.8 * 8, 1e-9, "up to the fill's end")
+		eq({ paced.bars[1].going.from, paced.bars[1].going.ink }, { 0, "var(--warn)" }, "out before its reset: all of it goes")
+		for _, kv in { { ["omp-usage.pace"] = "off" }, { ["omp-usage.pace"] = "always", ["omp-usage.pace-bars"] = false } } do
+			kv["omp-usage.style"] = "blocks"
+			local _, data2, render2 = setup(kv, doc)
+			local plain_line = drawn(data2, render2, nil)
+			for i, bar in plain_line.bars do
+				eq({ bar.going, bar.blocks, bar.fill }, { nil, true, paced.bars[i].fill }, "the same bar, no forecast")
+			end
+			eq(#render2.tips(plain_line, 55).images, #render.tips(paced, 55).images, "as many layers")
+		end
+	end)
+
+	it("Blocks on Vertical stands the same blocks upright, with every edge on a whole px", function()
+		-- 5h: 20% left with 2h to go (1.3×); 7d: 80% left halfway (0.4×)
+		local doc = F.doc(NOW, { claude = F.claude(NOW, { r5 = 0.2, in5 = 2 * F.H, r7 = 0.8, in7 = 3.5 * F.D }) })
+		local function blocks(how: string?): (any, { string })
+			local _, data, render = setup({ ["omp-usage.style"] = "blocks", ["omp-usage.blocks"] = how, ["omp-usage.pace"] = "always" }, doc)
+			local line = drawn(data, render, nil)
+			eq(lights(render, line), 3, "a light a bar, in the block its fill ends in")
+			local images: { string } = {}
+			for _, image in render.tips(line, 55).images do
+				if has(image, "var(--ou-track)") then
+					table.insert(images, image)
+				end
+			end
+			return line, images
+		end
+		local slanted, leaning = blocks(nil)
+		local upright, standing = blocks("vertical")
+		eq(plain(upright.text), plain(slanted.text), "the same line")
+		for i, bar in upright.bars do
+			eq({ bar.fill, bar.going }, { slanted.bars[i].fill, slanted.bars[i].going }, "the same fill and forecast")
+			T.matches(leaning[i], "^linear%-gradient%(116%.565deg, ", "leaning")
+			T.matches(standing[i], "^linear%-gradient%(90deg, ", "upright")
+			for edge in string.gmatch(standing[i], "(%-?[%d%.]+)px") do
+				-- (a quarter px of softness either side: at 100% scaling each px is all one color)
+				local off = (tonumber(edge) :: number) % 1
+				ok(edge == "0" or off == 0.25 or off == 0.75, "an edge off the px: " .. edge)
+			end
+		end
+	end)
+
+	it("Dial, saved as `ring`, puts a glyph in quarter steps before each window, and has no bars", function()
 		local _, data, render = setup({ ["omp-usage.style"] = "ring" })
 		local line = drawn(data, render, nil)
 		eq(plain(line.text), "Claude  ◑ 5H 62% left  2h · ◑ 7D 41% left  3d 4h  +1 · ◕ FABLE 7D 83% left  3d 4h")
 		eq(#line.bars, 0, "no bars, so no tips or comets")
+		eq({ line.arcs, render.mask_css(render.tips(line, 55)) }, { nil, "" }, "glyphs: nothing drawn for it")
 		local doc = F.doc(NOW, { claude = F.claude(NOW, { r5 = 0.04, r7 = 0.13, rf = 0.97 }) })
 		T.matches(text_of({ ["omp-usage.style"] = "ring" }, doc), "○ 5H 4%% left.*◔ 7D 13%% left.*● FABLE 7D 97%% left", "empty, a quarter, full")
+	end)
+
+	it("Ring draws a ring to the share before each window, with its forecast", function()
+		-- 5h: 20% left with 2h to go (1.3×); 7d: 80% left halfway (0.4×: 60% left at its reset)
+		local doc = F.doc(NOW, { claude = F.claude(NOW, { r5 = 0.2, in5 = 2 * F.H, r7 = 0.8, in7 = 3.5 * F.D, rf = 0.004 }) })
+		local _, data, render = setup({ ["omp-usage.style"] = "arc", ["omp-usage.pace"] = "always" }, doc)
+		local line = drawn(data, render, nil)
+		eq(plain(line.text), "Claude     5H 20% left  2h ·    7D 80% left  3d 12h  +1 ·    FABLE 7D <1% left  3d 4h")
+		eq(#line.bars, 0, "no bars, so no comets")
+		local fast, slow, least = line.arcs[1], line.arcs[2], line.arcs[3]
+		eq({ fast.at, slow.at, slow.ends }, { 8, 29, 55 }, "over two blank glyphs, with its window")
+		T.near(fast.now, 0.2, 1e-9, "to the share")
+		eq({ fast.going.from, fast.going.ink, fast.going.pale }, { 0, "var(--warn)", 68 }, "out before its reset: all of it goes")
+		T.near(slow.going.from, 0.6, 1e-9, "what stays")
+		T.near(slow.going.to, 0.8, 1e-9, "up to where it stands")
+		eq(least.now, 0.06, "<1%: a sliver")
+		-- cut to its band by the layer's mask, a hole a ring, each where its ring is
+		local tips = render.tips(line, 55)
+		eq({ #tips.holes.images, tips.holes.positions[2] }, { 3, "173px 1px" }, "a hole a ring, a px past its square all around")
+		ok(has(render.mask_css(tips), "mask-composite: subtract, add, add, add;"), "the box less its holes")
+
+		local _, data2, render2 = setup({ ["omp-usage.style"] = "arc", ["omp-usage.metric"] = "used", ["omp-usage.pace"] = "always" }, doc)
+		local used = drawn(data2, render2, nil).arcs[2]
+		T.near(used.now, 0.2, 1e-9, "used: to what is used")
+		eq({ used.going.over, used.going.to }, { true, 0.4 }, "used: what is still to go, after it")
+		local _, data3, render3 = setup({ ["omp-usage.style"] = "arc", ["omp-usage.pace"] = "off" }, doc)
+		eq(drawn(data3, render3, nil).arcs[2].going, nil, "Show pace off: the ring alone")
 	end)
 
 	it("Compact is text only, without the word after a share", function()
@@ -149,7 +245,8 @@ describe("Display, styles", function()
 			return text_of(with(ALL, { ["omp-usage.style"] = style }), two_providers(NOW))
 		end
 		eq(line("instrument"), "Claude  5H ━━━━━━ 62%  7D ━━━━━━ 41% +1  FABLE 7D ━━━━━━ 83% · Codex  5H ━━━━━━ 91%  7D ━━━━━━ 58%", "two providers: six-glyph bars")
-		eq(line("blocks"), "Claude  5H ▰▰▰▰▱▱ 62%  7D ▰▰▱▱▱▱ 41% +1  FABLE 7D ▰▰▰▰▰▱ 83% · Codex  5H ▰▰▰▰▰▱ 91%  7D ▰▰▰▱▱▱ 58%")
+		eq(line("blocks"), "Claude  5H        62%  7D        41% +1  FABLE 7D        83% · Codex  5H        91%  7D        58%", "six blank glyphs under each bar")
+		eq(line("arc"), "Claude     5H 62%     7D 41% +1     FABLE 7D 83% · Codex     5H 91%     7D 58%")
 		eq(line("ring"), "Claude  ◑ 5H 62%  ◑ 7D 41% +1  ◕ FABLE 7D 83% · Codex  ● 5H 91%  ◑ 7D 58%")
 		eq(line("compact"), "Claude  5H 62%  7D 41% +1  FABLE 7D 83% · Codex  5H 91%  7D 58%")
 		local three = two_providers(NOW)
@@ -164,14 +261,14 @@ describe("Display, styles", function()
 		)
 		eq(
 			text_of(with(order3, { ["omp-usage.style"] = "blocks" }), three),
-			"Claude  5H ▰▰▱▱ 62%  7D ▰▰▱▱ 41% +1  FABLE 7D ▰▰▰▱ 83% · Codex  5H ▰▰▰▰ 91%  7D ▰▰▱▱ 58% · Stencil  5H ▰▰▰▰ 100%",
+			"Claude  5H      62%  7D      41% +1  FABLE 7D      83% · Codex  5H      91%  7D      58% · Stencil  5H      100%",
 			"three providers: four-glyph Blocks bars"
 		)
 	end)
 
 	it("reads `reset` for a window whose reset has passed, in every style", function()
 		local doc = F.doc(NOW, { claude = F.claude(NOW, { in5 = -F.M }) })
-		for _, style in { "instrument", "blocks", "ring", "compact" } do
+		for _, style in { "instrument", "blocks", "ring", "arc", "compact" } do
 			T.matches(text_of({ ["omp-usage.style"] = style }, doc), "^Claude  5H reset · ", style)
 		end
 		T.matches(text_of({ ["omp-usage.place"] = "stack" }, doc), "^Claude  5H       reset\n", "stacked: where the bars start")
@@ -179,7 +276,7 @@ describe("Display, styles", function()
 
 	it("draws old numbers faint in every style", function()
 		local doc = F.doc(NOW, { observed = NOW - 11 * F.M })
-		for _, style in { "instrument", "blocks", "ring", "compact" } do
+		for _, style in { "instrument", "blocks", "ring", "arc", "compact" } do
 			local _, data, render = setup({ ["omp-usage.style"] = style }, doc)
 			local line = drawn(data, render, nil)
 			ok(line.paints[1].dim == true, style .. ": faint text")
@@ -538,7 +635,7 @@ describe("Display, shares left or used", function()
 		eq(plain(short_line.text), "5H 62% · 7D 41% · FABLE 7D 83%")
 		local sheet2 = render2.sheet(model2, settings2, nil, "details Alt+Shift+U · settings Ctrl+Alt+O")
 		ok(
-			has(sheet2, "clamp(0px, calc((282.35px - calc(100% - 44px)) * 100000), 282.35px)), calc(100% - 44px)) - min(clamp(0px, calc((0.75px - max(calc(100% - 44px) - 192px, 192px - calc(100% - 44px))) * 1000), 2px), clamp(0px, calc((282.35px - calc(100% - 44px)) * 100000), 2px)));"),
+			has(sheet2, "clamp(0px, calc((282.35px - calc(100% - 44px)) * 100000), 282.35px)), calc(100% - 44px)) + min(clamp(0px, calc((0.75px - max(calc(100% - 44px) - 192px, 192px - calc(100% - 44px))) * 1000), 2px), clamp(0px, calc((282.35px - calc(100% - 44px)) * 100000), 2px)));"),
 			"the target: its visible width, or the room in a pane with less than the card needs"
 		)
 		ok(
@@ -658,7 +755,7 @@ describe("Display, On the line", function()
 		eq(plain(drawn(data, render, nil).text), "Claude  5H 62% left  2h · 7D 41% left  3d 4h  +1 · FABLE 7D 83% left  3d 4h")
 		-- Compact draws no bar, so its share stays whatever is stored
 		eq(text_of({ ["omp-usage.style"] = "compact", ["omp-usage.line-parts"] = { share = false } }), "Claude  5H 62%  2h · 7D 41%  3d 4h  +1 · FABLE 7D 83%  3d 4h", "Compact")
-		eq(text_of({ ["omp-usage.style"] = "ring", ["omp-usage.line-parts"] = { share = false } }), "Claude  ◑ 5H  2h · ◑ 7D  3d 4h  +1 · ◕ FABLE 7D  3d 4h", "Ring: the dial is its bar")
+		eq(text_of({ ["omp-usage.style"] = "ring", ["omp-usage.line-parts"] = { share = false } }), "Claude  ◑ 5H  2h · ◑ 7D  3d 4h  +1 · ◕ FABLE 7D  3d 4h", "Dial: its glyph is its bar")
 	end)
 
 	it("won't switch off the last of a window's bar and share, nor Compact's bar", function()
@@ -723,7 +820,7 @@ describe("Display, Stacked", function()
 	it("gives each window a row, its columns lined up", function()
 		local _, data, render = setup(STACK)
 		local line = drawn(data, render, nil)
-		eq(line.text, table.concat({
+		eq(plain(line.text), table.concat({
 			"Claude  5H                62% left  2h",
 			"        7D                41% left  3d 4h  +1",
 			"        FABLE 7D          83% left  3d 4h",
@@ -848,15 +945,20 @@ describe("Display, Stacked", function()
 
 	it("draws each style's rows", function()
 		eq(text_of(with(STACK, { ["omp-usage.style"] = "blocks" })), table.concat({
-			"Claude  5H       ▰▰▰▰▰▱▱▱ 62% left  2h",
-			"        7D       ▰▰▰▱▱▱▱▱ 41% left  3d 4h  +1",
-			"        FABLE 7D ▰▰▰▰▰▰▰▱ 83% left  3d 4h",
-		}, "\n"), "Blocks")
+			"Claude  5H                62% left  2h",
+			"        7D                41% left  3d 4h  +1",
+			"        FABLE 7D          83% left  3d 4h",
+		}, "\n"), "Blocks: blanks under its bars, as Instrument")
+		eq(text_of(with(STACK, { ["omp-usage.style"] = "arc" })), table.concat({
+			"Claude     5H       62% left  2h",
+			"           7D       41% left  3d 4h  +1",
+			"           FABLE 7D 83% left  3d 4h",
+		}, "\n"), "Ring: two blanks under each ring")
 		eq(text_of(with(STACK, { ["omp-usage.style"] = "ring" })), table.concat({
 			"Claude  ◑ 5H       62% left  2h",
 			"        ◑ 7D       41% left  3d 4h  +1",
 			"        ◕ FABLE 7D 83% left  3d 4h",
-		}, "\n"), "Ring")
+		}, "\n"), "Dial")
 		eq(text_of(with(STACK, { ["omp-usage.style"] = "compact" })), table.concat({
 			"Claude  5H       62%  2h",
 			"        7D       41%  3d 4h  +1",
@@ -1099,8 +1201,8 @@ describe("Display, where the line sits", function()
 		T.matches(sheet, "%.sf%-chat%-console :is%([^\n]*%) {\n\tz%-index: 1;\n}", "its target over the input's box, which would take its pointer")
 		T.matches(sheet, "%.sf%-dock%.sf%-chat%-console :is%([^\n]*%) {\n\t%-%-ou%-hw: [^\n]*\n\tleft: calc%([^\n]*%+ 6px%);\n\tright: auto;\n\ttop: 5%.5px;\n\twidth: var%(%-%-ou%-hw%);", "inset from the box's border by the capsule's pad, over the tray too")
 		ok(
-			has(sheet, ".sf-dock.sf-chat-console.sf-tray-ctx .sf-meter[data-role='omp.composer.context']::after {\n\tleft: calc(max(0px, (100% + " .. TRAY_L .. " + " .. TRAY_R .. " - 1040px) / 2) + var(--cn-gut) - " .. TRAY_L .. ");\n\tright: calc(max(0px, (100% + " .. TRAY_L .. " + " .. TRAY_R .. " - 1040px) / 2) + 12px - " .. TRAY_R .. ");\n\tmargin-top: 4px;\n}"),
-			"and the line at the same place in the box from the lifted meter, which runs between the tray's sides"
+			has(sheet, ".sf-dock.sf-chat-console.sf-tray-ctx .sf-meter[data-role='omp.composer.context']::after {\n\tleft: calc(max(0px, (100% + " .. TRAY_L .. " + " .. TRAY_R .. " - 1040px) / 2) + var(--cn-gut) - " .. TRAY_L .. ");\n\tright: calc(max(0px, (100% + " .. TRAY_L .. " + " .. TRAY_R .. " - 1040px) / 2) + 12px - " .. TRAY_R .. ");\n\tmargin-top: 4.5px;\n}"),
+			"and the line at the same place in the box from the lifted meter, which runs between the tray's sides and starts half a px higher"
 		)
 		ok(has(sheet, ".sf-chat-console .sf-meter[data-role='omp.composer.context'] {\n\tz-index: 2;\n}"), "and the line over the target's capsule")
 		for _, s in { sheet, above } do
@@ -1815,6 +1917,111 @@ describe("the card, with more providers than fit", function()
 		local rows = render.card(model, "hint", 3)
 		eq(#shown(rows).sum, 0, "not summed up")
 		ok(#rows > 3, "taller than the limit")
+	end)
+end)
+
+describe("Display, pace on the bars", function()
+	-- 5h: 20% left with 2h of its 5h to go, 1.33× (empty before its reset). 7d: 80% left halfway through, 0.4×
+	-- (60% left at its reset).
+	local function paced(o: any?): any
+		local opts = o or {}
+		return F.doc(NOW, { claude = F.claude(NOW, { r5 = opts.r5 or 0.2, in5 = opts.in5 or 2 * F.H, r7 = 0.8, in7 = 3.5 * F.D }) })
+	end
+	local ALWAYS = { ["omp-usage.pace"] = "always" }
+	local function with(kv: { [string]: any }): { [string]: any }
+		local out = table.clone(ALWAYS)
+		for key, value in kv do
+			out[key] = value
+		end
+		return out
+	end
+	local function goings(rows: { any }): { any }
+		local out = {}
+		for _, row in rows do
+			if row.going then
+				table.insert(out, row.going)
+			end
+		end
+		return out
+	end
+
+	it("draws a bar strong up to what stays at the reset and paler for what goes, the whole fill in the warning color when it runs out first", function()
+		local _, data, render = setup(ALWAYS, paced())
+		local line = drawn(data, render, nil)
+		local fast, slow = line.bars[1].going, line.bars[2].going
+		-- 60% of 48px is 28.8px: on the 29th
+		T.near(slow.from, 29 / 6, 1e-9, "what stays, to the px")
+		T.near(slow.to, 0.8 * 8, 1e-9, "up to the fill's end")
+		eq({ slow.over, slow.ink, slow.pale }, { nil, line.bars[2].b, 42 }, "what goes: the bar's own color, paler")
+		eq({ fast.from, fast.over, fast.ink, fast.pale }, { 0, nil, "var(--warn)", 68 }, "nothing stays: all of it goes, in the warning color")
+		T.near(fast.to, 0.2 * 8, 1e-9, "the whole fill")
+		eq(line.bars[3].going ~= nil, true, "every window with a pace")
+		ok(has(render.line_paint(line), " 42%, var(--ou-track)) r g b)") and has(render.line_paint(line), " 68%, var(--ou-track)) r g b)"), "painted on the line, over the track")
+	end)
+
+	it("draws what is still to go after the fill with shares used", function()
+		local _, data, render = setup(with({ ["omp-usage.metric"] = "used" }), paced())
+		local line = drawn(data, render, nil)
+		local fast, slow = line.bars[1].going, line.bars[2].going
+		T.near(slow.from, 0.2 * 8, 1e-9, "from the fill's end")
+		-- 40% of 48px is 19.2px
+		T.near(slow.to, 19 / 6, 1e-9, "to what is used at the reset")
+		eq({ slow.over, slow.pale }, { true, 42 }, "over the track")
+		eq({ fast.to, fast.over, fast.ink, fast.pale }, { 8, true, "var(--warn)", 68 }, "out before the reset: to the bar's end")
+	end)
+
+	it("draws it on the card's meters and on a stacked line's bars and rings", function()
+		local _, data, render = setup(ALWAYS, paced())
+		local _, model, settings = drawn(data, render, nil)
+		local rows = render.card(model, "hint", settings.card_rows)
+		local on_card = goings(rows)
+		eq({ on_card[1].from, on_card[1].to, on_card[1].ink }, { 0, 0.2, "var(--warn)" }, "the card's 5h")
+		eq({ on_card[2].from, on_card[2].to, on_card[2].pale }, { 0.6, 0.8, 42 }, "the card's 7d")
+		ok(has(render.card_css(rows), "r g b / 42%)"), "painted on the meter")
+
+		local _, data2, render2 = setup(with({ ["omp-usage.place"] = "stack" }), paced())
+		local stacked = drawn(data2, render2, nil)
+		eq({ stacked.bars[2].boxed, stacked.bars[2].going ~= nil }, { true, true }, "a stacked line's bars")
+
+		local _, data3, render3 = setup(with({ ["omp-usage.style"] = "blocks", ["omp-usage.place"] = "stack" }), paced())
+		local blocks = drawn(data3, render3, nil)
+		eq({ blocks.bars[2].blocks, blocks.bars[2].going ~= nil }, { true, true }, "a stacked line's Blocks")
+		local _, data4, render4 = setup(with({ ["omp-usage.style"] = "arc", ["omp-usage.place"] = "stack" }), paced())
+		local rings = drawn(data4, render4, nil).arcs
+		eq({ rings[2].row, rings[2].at, rings[2].going ~= nil }, { 1, rings[1].at, true }, "a stacked line's rings, in one column")
+	end)
+
+	it("follows Show pace, and draws nothing for a window without a pace or one used up", function()
+		local function marked(kv: { [string]: any }?, doc: any): { boolean }
+			local _, data, render = setup(kv, doc)
+			local line = drawn(data, render, nil)
+			return { line.bars[1].going ~= nil, line.bars[2].going ~= nil }
+		end
+		eq(marked(nil, paced()), { true, false }, "When ahead: only the window running ahead")
+		eq(marked({ ["omp-usage.pace"] = "off" }, paced()), { false, false }, "Off")
+		eq(marked(ALWAYS, paced({ r5 = 0 })), { false, true }, "used up")
+		eq(marked(ALWAYS, paced({ r5 = 0.9, in5 = 4.75 * F.H })), { false, true }, "too young for a pace")
+	end)
+
+	it("with Pace on bars off marks no bar and no meter, while the card still says the pace", function()
+		local _, data, render = setup(with({ ["omp-usage.pace-bars"] = false }), paced())
+		local line, model, settings = drawn(data, render, nil)
+		for _, bar in line.bars do
+			eq(bar.going, nil, "no bar")
+		end
+		local rows = render.card(model, "hint", settings.card_rows)
+		eq(#goings(rows), 0, "no meter")
+		local said = false
+		for _, row in rows do
+			said = said or has(row.text, "0.4× pace · ~60% left at reset")
+		end
+		ok(said, "the card's pace row")
+		-- the line is the one Show pace Off draws, and turning it on redraws
+		local _, data2, render2 = setup({ ["omp-usage.pace"] = "off" }, paced())
+		eq(render.line_paint(line), render2.line_paint((drawn(data2, render2, nil))), "the line's paint")
+		local _, data3, render3 = setup(ALWAYS, paced())
+		local _, model3 = drawn(data3, render3, nil)
+		ok(model.signature ~= model3.signature, "a change redraws")
 	end)
 end)
 
