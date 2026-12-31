@@ -2,11 +2,11 @@
 
 <img src="images/line-current.png" alt="The usage line above the omp composer in a new session, on its strip of Liquid Glass over omp's opening art: Claude's 7-day window at 75% left with a 2d 6h countdown, then the Fable 7-day window at 60% left" width="760">
 
-Each provider gets its label, then each window gets its label, a bar filled to the share left, the share, and a
-countdown to its reset. Saved resets come after as `+N` (`+NF` for Claude's Fable resets). While omp shows extension
-statuses in its bar (it does unless you turned them off), any other statuses omp's extensions set go last. That's
-the line as it comes: [Display](display.md) changes its style, where it sits, which parts show, and whether shares
-say what's left or what's used.
+Each provider gets its label, then each window gets its label (`5H` for 5 hours, `7D` for 7 days, `1M` for a month), a
+bar filled to the share left, the share, and a countdown to its reset. Saved resets come after as `+N` (`+NF` for
+Claude's Fable resets). While omp shows extension statuses in its bar (it does unless you turned them off), any other
+statuses omp's extensions set go last. That's the line as it comes: [Display](display.md) changes its style, where it
+sits, which parts show, and whether shares say what's left or what's used.
 
 In the Spine chat style it sits just under the bar and its `2%`/`1M` labels instead, on the composer's column, out
 of the way of omp's working status:
@@ -19,29 +19,29 @@ leads, on the line and in the card:
 <img src="images/line-fable.png" alt="With Fable 5.2 picked in the composer, the usage line starts with Claude's Fable 7-day window, amber at 25% left, then the 7-day window at 38% left with a saved reset" width="748">
 
 Cursor has two quotas: one for its own models (Grok, Composer and Auto) and one for every other maker's, such as Claude
-and GPT. The first shows as a plain window (`MO`, or `7D` on a weekly plan), the second as `OTHER MO` or `OTHER 7D`, and
+and GPT. The first shows as a plain window (`1M`, or `7D` on a weekly plan), the second as `OTHER 1M` or `OTHER 7D`, and
 the one your model draws on leads. Here's a Claude model through Cursor, then Grok:
 
-<img src="images/line-cursor.png" alt="The usage line twice. On top, on a Claude model through Cursor: Cursor, then its OTHER MO window, amber at 19% left with a 5d 2h countdown, then its MO window at 63% left. Below, on Grok: the MO window at 63% left leads and OTHER MO at 19% left follows" width="748">
+<img src="images/line-cursor.png" alt="The usage line twice. On top, on a Claude model through Cursor: Cursor, then its OTHER 1M window, amber at 19% left with a 5d 2h countdown, then its 1M window at 63% left. Below, on Grok: the 1M window at 63% left leads and OTHER 1M at 19% left follows" width="748">
 
 On the X Subscription, other makers' models run on prepaid credit, so the second is `OTHER PREPAID`. An account with no
 credit shows it, at 0% left, only while you're on one of those models. On-demand usage, if you turned it on, has a
-window of its own (`ON-DEMAND MO`).
+window of its own (`ON-DEMAND 1M`).
 
-Kiro spends your plan's credits first (`MO`), then trial credits and packs you bought (`BONUS`, `ADD-ON`), and paid
-overage last, if it's on (`OVERAGE MO`). Trial and add-on credits expire instead of resetting, which the card says, and
+Kiro spends your plan's credits first (`1M`), then trial credits and packs you bought (`BONUS`, `ADD-ON`), and paid
+overage last, if it's on (`OVERAGE 1M`). Trial and add-on credits expire instead of resetting, which the card says, and
 they leave the line once they're spent.
 
-Z.ai's older plans count web search and page reading apart from the models. That's `TOOLS MO`: when it runs out, the
+Z.ai's older plans count web search and page reading apart from the models. That's `TOOLS 1M`: when it runs out, the
 models still work.
 
-Copilot's `MO` is its premium requests or AI credits, or on Copilot Free, its chats. A plan that limits chats as well as
-premium requests shows them as `CHAT MO`. GitHub also counts the completions an editor suggests as you type. omp never
+Copilot's `1M` is its premium requests or AI credits, or on Copilot Free, its chats. A plan that limits chats as well as
+premium requests shows them as `CHAT 1M`. GitHub also counts the completions an editor suggests as you type. omp never
 uses those, so they're only in the [quota details](quota-details.md).
 
 Devin's windows are its daily and weekly quotas. Once one runs out, Devin goes on with your extra usage balance if you
-have one: [Credits](display.md#credits) shows it. Enterprise plans count by the plan's month instead (`MO`): ACUs or
-dollars, or the older ones credits. If a plan caps both ACUs and dollars, `MO` is the one with less left.
+have one: [Credits](display.md#credits) shows it. Enterprise plans count by the plan's month instead (`1M`): ACUs or
+dollars, or the older ones credits. If a plan caps both ACUs and dollars, `1M` is the one with less left.
 
 A window at 25% left or less turns amber, and at 10% or less, red. When a share actually changes, the line prints
 again while a comet runs the bar to its new level: in the provider's color when quota went down, green when it came

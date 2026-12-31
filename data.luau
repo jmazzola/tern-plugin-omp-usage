@@ -1807,6 +1807,18 @@ local function window_name(label: string): string
 	return if scope ~= nil and scope ~= "" then scope .. " " .. string.lower(name) else name
 end
 
+-- A window's label as a sentence says it (`5h`, `Fable 7d`). The extension calls a month `mo`, and so do saved
+-- settings and alerts; it reads `1M`, in capitals wherever it stands, as `1m` would be a minute.
+local function window_said(label: string): string
+	local scope, span = string.match(label, "^(.-)(%S+)$")
+	return if span == "mo" then (scope :: string) .. "1M" else label
+end
+
+-- A window's short name, beside its number: `5H`, `FABLE 7D`, `1M`.
+local function window_short(label: string): string
+	return string.upper(window_said(label))
+end
+
 -- A provider's accounts (`on`: each one's windows, in order, the first leading) combined, all in one group, or, `by
 -- plan`, by plan: the plan each account is on (`reported`, by account name) when the provider names one for all of
 -- them, else the accounts that report the same windows together (most likely one plan). Each group gets one run of
@@ -1900,7 +1912,7 @@ local function combined(
 		local name = window_name(shown[differs[1]])
 		local nice = if string.sub(name, 1, 5) == "Fable" then name else string.lower(name)
 		-- the rows' tags go by the window's short label, as the rows' windows do (`5H`, `no 5H`), to keep the rows short
-		local short = string.upper(shown[differs[1]])
+		local short = window_short(shown[differs[1]])
 		local with, without = 0, 0
 		for p, plan in plans do
 			local has = false
@@ -1925,7 +1937,7 @@ local function combined(
 		for p, plan in plans do
 			local labels: { string } = {}
 			for _, window in plan.lists[1] do
-				table.insert(labels, string.upper(window.bare or window.label))
+				table.insert(labels, window_short(window.bare or window.label))
 			end
 			local list = table.concat(labels, " · ")
 			heads[p] = names[p] .. " · " .. list
@@ -3274,6 +3286,8 @@ return {
 	plan_in = plan_in,
 	chosen_account = chosen_account,
 	window_name = window_name,
+	window_said = window_said,
+	window_short = window_short,
 	account_view = account_view,
 	shown_accounts = shown_accounts,
 	ordered = ordered,

@@ -80,7 +80,7 @@ describe("alerts", function()
 		}
 		w:write_cache(F.doc(NOW, { resets = {}, extra_providers = { kiro = F.provider("kiro", "Kiro", kiro, NOW) } }))
 		w:advance(25000)
-		eq({ w.toasts[1].text, w.toasts[2].text }, { "Kiro Bonus is down to 8% left", "Kiro mo is down to 20% left" })
+		eq({ w.toasts[1].text, w.toasts[2].text }, { "Kiro Bonus is down to 8% left", "Kiro 1M is down to 20% left" })
 		T.matches(w.toasts[1].sub, "^Expires in 345d, on %u%l%l %d+ %d%d%d%d%. 1 more to follow$")
 		T.matches(w.toasts[2].sub, "^Resets in 12d, on %u%l%l %d+$")
 	end)

@@ -112,8 +112,8 @@ around the part that shows and stays aligned there.
 
 ## On the line
 
-Switch any part of the line on or off: **Provider logo** (off by default), **Provider**, **Window** (`5H`, `7D`),
-**Bar**, **Share** (`40%`), **Countdown**, **Saved resets** (`+1`), **Plan** and **Other statuses**.
+Switch any part of the line on or off: **Provider logo** (off by default), **Provider**, **Window** (`5H`, `7D`,
+`1M`), **Bar**, **Share** (`40%`), **Countdown**, **Saved resets** (`+1`), **Plan** and **Other statuses**.
 
 - **Provider logo** puts the provider's logo before its name, in the provider's color, the one its name has. Switch
   **Provider** off for the logo alone. A provider without a logo keeps its name, and an account or an external

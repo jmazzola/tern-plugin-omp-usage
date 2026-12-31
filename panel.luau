@@ -1937,11 +1937,11 @@ local function left_now(settings: Settings, provider: Provider, windows: { Windo
 				actions = { click = "window=" .. provider.id .. "/" .. key },
 				attrs = {
 					["aria-pressed"] = if off then "false" else "true",
-					["aria-label"] = (if off then "Show " else "Hide ") .. provider.label .. " " .. window.label .. " on the line",
+					["aria-label"] = (if off then "Show " else "Hide ") .. provider.label .. " " .. data.window_said(window.label) .. " on the line",
 					["data-off"] = if off then true else nil,
 				},
 			}, {
-				ui.el("span", { class = "oup-w", text = string.upper(window.bare or window.label) }),
+				ui.el("span", { class = "oup-w", text = data.window_short(window.bare or window.label) }),
 				ui.el("span", { class = "oup-v", text = data.pct_text(window), attrs = { ["data-low"] = if tone ~= "ok" and not window.passed then tone else nil } }),
 			})
 		)

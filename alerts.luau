@@ -178,7 +178,7 @@ end
 -- those of the same window said with it.
 local function says(item: Due, now: number, count: number): (ToastLevel, string, string?)
 	local c = item.candidate
-	local name = c.provider_label .. " " .. c.label
+	local name = c.provider_label .. " " .. data.window_said(c.label)
 	local level = toast_level(item)
 	if c.kind == "saved_reset_expiring" then
 		local at = c.expires_at or now

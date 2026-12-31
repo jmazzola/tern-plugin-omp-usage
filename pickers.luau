@@ -28,6 +28,7 @@ local account_of = data.account_of
 local account_off = data.account_off
 local chosen_account = data.chosen_account
 local window_name = data.window_name
+local window_short = data.window_short
 local shown_accounts = data.shown_accounts
 local ordered = data.ordered
 local moved = data.moved
@@ -965,7 +966,7 @@ end
 local function windows_summary(settings: Settings, provider: Provider): string
 	local labels: { string } = {}
 	for _, window in shown_windows(settings, provider.id, provider.windows) do
-		table.insert(labels, string.upper(window.label))
+		table.insert(labels, window_short(window.label))
 	end
 	return if #labels > 0 then table.concat(labels, ", ") else "all hidden"
 end
@@ -977,7 +978,7 @@ local function window_items(settings: Settings, provider: Provider): { PickItem 
 	for _, window in provider.windows do
 		table.insert(items, {
 			label = window_name(window.label) .. " window",
-			detail = string.upper(window.label) .. " · " .. data.pct_text(window) .. (if window.passed then "" else " left"),
+			detail = window_short(window.label) .. " · " .. data.pct_text(window) .. (if window.passed then "" else " left"),
 			current = table.find(hidden, string.lower(window.label)) == nil,
 			pick = "window",
 			window = string.lower(window.label),
@@ -1053,7 +1054,7 @@ local function open_account_choices(cx: WindowCx, id: string, switches: boolean?
 		for _, window in provider.windows do
 			local owner, bare = account_of(window.label, provider.accounts)
 			if owner == name then
-				table.insert(parts, string.upper(bare :: string) .. " " .. data.pct_text(window))
+				table.insert(parts, window_short(bare :: string) .. " " .. data.pct_text(window))
 			end
 		end
 		return table.concat(parts, " · ")

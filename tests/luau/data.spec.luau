@@ -93,6 +93,18 @@ describe("parse_window", function()
 	end)
 end)
 
+describe("window_short", function()
+	local data = data_module()
+
+	it("says a month as 1M, and leaves an account or a window that only looks like one", function()
+		local said: { string } = {}
+		for _, label in { "mo", "Other mo", "mo mo", "mo 7d", "promo", "5h" } do
+			table.insert(said, data.window_short(label))
+		end
+		eq(said, { "1M", "OTHER 1M", "MO 1M", "MO 7D", "PROMO", "5H" })
+	end)
+end)
+
 describe("parse_line", function()
 	local data = data_module()
 	local parse_line = data.__test.parse_line

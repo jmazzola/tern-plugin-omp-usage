@@ -19,6 +19,7 @@ local reset_text = data.reset_text
 local tone_of = data.tone_of
 local is_fable = data.is_fable
 local window_name = data.window_name
+local window_short = data.window_short
 local palette_for = data.palette_for
 local pace_text = data.pace_text
 local plan_in = data.plan_in
@@ -781,7 +782,7 @@ local function stack_of(model: Model, settings: Settings): Line
 				ghost = if repeats then trimmed(ghost) else nil,
 				full = if repeats then full else nil,
 				plan = if on.plan and (w == 1 or account ~= nil) then plan_in(group.details, account) else nil,
-				label = if on.window and not window.solo then string.upper(window.bare or window.label) else "",
+				label = if on.window and not window.solo then window_short(window.bare or window.label) else "",
 				window = window,
 				reset = if on.reset and window.reset and not window.solo then window.reset :: string else "",
 				saved = if on.saved and window.saved and not window.solo then saved_text(group.id, window) .. (if window.expires then "!" else "") else "",
@@ -1200,7 +1201,7 @@ local function single_line(model: Model, settings: Settings, short: boolean): Li
 			local bar: Bar? = nil
 			local ring: Arc? = nil
 			local coin: Logo? = nil
-			local label = unbroken(string.upper(window.bare or window.label))
+			local label = unbroken(window_short(window.bare or window.label))
 			if window.credit then
 				if on.window and not window.solo then
 					put(label, "var(--ou-lbl)")
@@ -3825,7 +3826,7 @@ local function account_summary(model: Model, prefix: string, windows: { Window }
 	local text = prefix
 	local lowest = 100
 	for _, window in windows do
-		text ..= " · " .. string.upper(window.bare or window.label) .. " " .. share_said(model, window)
+		text ..= " · " .. window_short(window.bare or window.label) .. " " .. share_said(model, window)
 		if window.saved then
 			text ..= " +" .. tostring(window.saved) .. (if is_fable(provider, window) then "F" else "")
 		end
@@ -3985,7 +3986,7 @@ local function card(model: Model, hint: string, limit: number, fixed: string?): 
 						for _, window in group.windows do
 							if left_read(window) < lowest_left then
 								lowest_left = left_read(window)
-								lowest_said = group.label .. " " .. string.upper(window.bare or window.label) .. " " .. share_label(model, window)
+								lowest_said = group.label .. " " .. window_short(window.bare or window.label) .. " " .. share_label(model, window)
 							end
 						end
 						if #group.windows == 0 and lowest_said == "" then
@@ -4100,7 +4101,7 @@ local function card(model: Model, hint: string, limit: number, fixed: string?): 
 				fold_muted = fold_muted or color ~= nil
 				for _, window in windows do
 					if left_read(window) < lowest then
-						lowest, lowest_text = left_read(window), string.upper(window.bare or window.label) .. " " .. share_label(model, window)
+						lowest, lowest_text = left_read(window), window_short(window.bare or window.label) .. " " .. share_label(model, window)
 					end
 				end
 				if #windows == 0 and lowest_text == "" then lowest_text = "details" end
