@@ -102,6 +102,13 @@ describe("the widget bar's segment", function()
 		eq({ widget(w).text, widget(w).tone }, { "Claude 1.6× pace", "warn" }, "11 minutes old")
 	end)
 
+	it("names the meter when it isn't one of the plan's own windows", function()
+		local w = agent_window()
+		w:write_cache(F.doc(NOW, { claude = F.claude(NOW, { rf = 0.2, inf = 3.5 * F.D }) }))
+		w:advance(2000)
+		eq({ widget(w).text, widget(w).tone }, { "Claude Fable 1.6× pace", "warn" })
+	end)
+
 	it("follows Show pace: never with Off, and with Always only for a window running ahead", function()
 		local w = agent_window()
 		w:write_cache(F.doc(NOW, { claude = ahead(NOW) }))

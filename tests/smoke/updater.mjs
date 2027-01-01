@@ -13,12 +13,15 @@
 // 4. An installed copy whose update was cut off part-way through copying in (the marker, its staging folder, and the
 //    omp extension's files already copied): the next load finishes it before the rest of the plugin loads, and says
 //    so, with the restart omp sessions note.
+// 5. An installed copy with a file the update can't write (read-only, as a program holding it makes it): Download
+//    Update says it didn't update and keeps what it needs to go on, and once the file can be written the next load
+//    finishes it. Tern 1.0.8 writes off the window's thread and doesn't raise a failure any more.
 // The installed copies set up the omp extension with a fake omp first on their PATH (built with the .NET Framework's
 // csc.exe), which logs its calls.
-// Usage: node tests/smoke/updater.mjs [OUT_DIR] [--only clone,install,resume,staged]. Writes OUT_DIR/updater.json and
-// updater.md. Ports: SMOKE_UPDATER_PORT (default 47996) and the five after it.
+// Usage: node tests/smoke/updater.mjs [OUT_DIR] [--only clone,install,resume,staged,held]. Writes OUT_DIR/updater.json
+// and updater.md. Ports: SMOKE_UPDATER_PORT (default 47996) and the six after it.
 import { execFileSync, spawn } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pluginLog, Profile, redact, REPO, Serve, sleep, TERN, waitFor } from "./lib.mjs";
@@ -548,12 +551,77 @@ async function finishStaged(root, up, fake) {
   }
 }
 
+async function heldFile(root, up, fake) {
+  const profile = new Profile(join(root, "held-profile")).prepare({}, { beatMs: BEAT_MS });
+  const copy = installCopy(root, "held-copy", up, up.c1, remoteOf(root, up, "held-remote.git"));
+  writeFileSync(join(profile.fx, "app", "tern-plugins", "fixtures", "omp-usage.path"), copy);
+  const held = join(copy, "render.luau");
+  const s = windowOf(profile, PORT + 6, "held", fakeBin(root, "held-bin", fake));
+  await s.start();
+  try {
+    await s.openAgent();
+    s.ctl("plugins", "run", "plugin.omp-usage.update");
+    const button = await cardButton(s, "Download Update", 120_000);
+    if (!button) {
+      record("installed copy: a file the update can't write", false, `no update card (kv: ${JSON.stringify(profile.readKv())}; toasts: ${JSON.stringify(toastsOf(s))})`);
+      return;
+    }
+    chmodSync(held, 0o444);
+    click(s, button);
+    const toasts = new Set();
+    // the reload the other files bring tries again at once and 2.5 s later, and fails again
+    const until = Date.now() + 15_000;
+    while (Date.now() < until) {
+      toastsOf(s).forEach((t) => toasts.add(t));
+      await sleep(250);
+    }
+    const during = profile.readKv();
+    const marker = during["omp-usage.update-landing"];
+    const claimed = [...toasts].filter((t) => /updated to|finished updating/.test(t));
+    const failed = [...toasts].filter((t) => /didn't update|couldn't finish updating/.test(t));
+    const stale = differing(copy, up, up.c2);
+    record(
+      "installed copy: an update with a file it can't write says so, and keeps what it needs to finish",
+      stale.includes("render.luau") && claimed.length === 0 && failed.length > 0 && marker?.sha === up.c2 && during["omp-usage.installed"]?.sha !== up.c2,
+      [
+        `plugin files that aren't C2's while render.luau is read-only: ${JSON.stringify(stale)}`,
+        `toasts: ${JSON.stringify([...toasts])}`,
+        `kv landing ${JSON.stringify(marker ? { sha: marker.sha === up.c2 ? "C2" : marker.sha, stage: Boolean(marker.stage) } : null)}, installed ${during["omp-usage.installed"]?.sha === up.c2 ? "C2" : "C1"}, outcome ${JSON.stringify(during["omp-usage.update-outcome"] ?? null)}`,
+      ].join("\n")
+    );
+    chmodSync(held, 0o666);
+    s.ctl("plugins", "fixtures");
+    const done = await waitFor(() => {
+      toastsOf(s).forEach((t) => toasts.add(t));
+      return differing(copy, up, up.c2).length === 0 && !profile.readKv()["omp-usage.update-landing"] ? true : null;
+    }, 20_000, 250);
+    await sleep(1500);
+    toastsOf(s).forEach((t) => toasts.add(t));
+    const kv = profile.readKv();
+    const staging = join(profile.data, "staging");
+    const leftovers = existsSync(staging) ? readdirSync(staging) : [];
+    record(
+      "installed copy: once the file can be written, the next load finishes that update",
+      Boolean(done) && kv["omp-usage.installed"]?.sha === up.c2 && [...toasts].some((t) => t.includes("finished updating to 9.1.0")),
+      [
+        `plugin files that aren't C2's: ${JSON.stringify(differing(copy, up, up.c2))}; old omp-usage folder: ${oldFolder(copy)}`,
+        `kv landing ${JSON.stringify(kv["omp-usage.update-landing"] ?? null)}, installed ${kv["omp-usage.installed"]?.sha === up.c2 ? "C2" : "C1"}; staging leftovers ${JSON.stringify(leftovers)}`,
+        `toasts: ${JSON.stringify([...toasts])}`,
+      ].join("\n")
+    );
+  } finally {
+    chmodSync(held, 0o666);
+    await s.quit();
+  }
+}
+
+const NAMES = ["clone", "install", "resume", "staged", "held"];
 const root = join(outDir, "work");
 mkdirSync(root, { recursive: true });
 const up = buildUpstream(root);
-const unknown = [...(only ?? [])].filter((name) => !["clone", "install", "resume", "staged"].includes(name));
+const unknown = [...(only ?? [])].filter((name) => !NAMES.includes(name));
 if (unknown.length) {
-  console.error(`No check named ${unknown.join(", ")}. The names: clone, install, resume, staged`);
+  console.error(`No check named ${unknown.join(", ")}. The names: ${NAMES.join(", ")}`);
   process.exit(2);
 }
 const wanted = (name) => !only || only.has(name);
@@ -565,7 +633,7 @@ if (wanted("clone")) {
   }
 }
 let fake = null;
-if (wanted("install") || wanted("resume") || wanted("staged")) {
+if (NAMES.some((name) => name !== "clone" && wanted(name))) {
   try {
     fake = buildFakeOmp(root);
   } catch (err) {
@@ -577,6 +645,7 @@ if (fake) {
     ["install", "installed copy: Download Update", installedDownload],
     ["resume", "installed copy: resume with three windows", resumeThreeWindows],
     ["staged", "installed copy: finish a cut-off copy at load", finishStaged],
+    ["held", "installed copy: a file the update can't write", heldFile],
   ];
   for (const [name, title, check] of checks) {
     if (!wanted(name)) continue;

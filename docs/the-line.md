@@ -35,6 +35,9 @@ they leave the line once they're spent.
 Z.ai's older plans count web search and page reading apart from the models. That's `TOOLS 1M`: when it runs out, the
 models still work.
 
+Stencil plans with a budget of their own for images, speech and video show it as `MEDIA 1M`. When it runs out, the
+models still work there too.
+
 Copilot's `1M` is its premium requests or AI credits, or on Copilot Free, its chats. A plan that limits chats as well as
 premium requests shows them as `CHAT 1M`. GitHub also counts the completions an editor suggests as you type. omp never
 uses those, so they're only in the [quota details](quota-details.md).

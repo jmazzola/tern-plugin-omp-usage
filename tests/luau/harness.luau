@@ -119,7 +119,9 @@ function H.world(opts: any?): any
 		modules = {} :: { [string]: any },
 		key = o.key or "window-1",
 		env_vars = { OS = o.os or "Windows_NT", USERPROFILE = o.home or "C:\\Users\\tester" } :: { [string]: string },
-		files = o.files or {} :: { [string]: boolean },
+		-- the disk, by path: a file's text (`true`: one that's only there)
+		files = o.files or {} :: { [string]: string | boolean },
+		held = {} :: { [string]: boolean }, -- files another program has open: they can't be written or removed
 		ran = {} :: { string },
 		children = {} :: { [number]: any },
 	}
@@ -227,6 +229,56 @@ function H.world(opts: any?): any
 		end,
 	})
 
+	-- `tern.fs.write` and `remove`, for a world with `disk`: up to Tern 1.0.7 done, or raised, on return; from 1.0.8 on
+	-- (`later`) done off the window's thread a tick later, and what became of it told through an awaitable.
+	local function change_disk(verb: string, path: string, change: () -> string?): any
+		if not w.disk then
+			error("tern.fs." .. verb .. " isn't available in the Luau tests: " .. path)
+		end
+		local function go(): string?
+			local why = if w.held[path] then "Access is denied. (os error 5)" else change()
+			return if why then "tern.fs." .. verb .. " " .. path .. ": " .. why else nil
+		end
+		if not w.later then
+			local err = go()
+			if err then
+				error(err, 0)
+			end
+			return nil
+		end
+		local over, err = false, nil :: string?
+		local waiting: ((any, string?, any) -> ())? = nil
+		w.tern.timer(1, function()
+			err = go()
+			over = true
+			if waiting then
+				waiting(nil, err, cx)
+			end
+		end)
+		local a = {}
+		function a.next(_self: any, cb: (any, string?, any) -> ())
+			if over then
+				cb(nil, err, cx)
+			else
+				waiting = cb
+			end
+		end
+		return a
+	end
+	-- A path as the disk has it: a relative one is in the plugin's folder.
+	local function full(path: string): string
+		return if string.find(path, "^%a:[/\\]") or string.find(path, "^/") then path else w.tern.plugin.dir .. "/" .. path
+	end
+	local function inside(path: string): { string }
+		local out: { string } = {}
+		for file in w.files do
+			if string.sub(file, 1, #path + 1) == path .. "/" then
+				table.insert(out, file)
+			end
+		end
+		return out
+	end
+
 	local tern_stub: any = {
 		context = "window",
 		plugin = { id = "omp-usage", dir = "C:/plugins/omp-usage", data = "C:/plugin-data/omp-usage", version = "test" },
@@ -283,26 +335,45 @@ function H.world(opts: any?): any
 		ui = stub_ui,
 		fs = {
 			exists = function(path: string): boolean
-				return (w.files or {})[path] ~= nil
+				return w.files[full(path)] ~= nil or #inside(full(path)) > 0
 			end,
 			read = function(path: string, _max: number?): string
-				error("tern.fs.read isn't available in the Luau tests: " .. path)
-			end,
-			-- (only a world with `writable` set to a path takes that file, into `w.files`)
-			write = function(path: string, text: string)
-				if path ~= w.writable then
-					error("tern.fs.write isn't available in the Luau tests: " .. path)
+				local text = w.files[full(path)]
+				if type(text) ~= "string" then
+					error("no such file in the Luau tests: " .. path)
 				end
-				w.files[path] = text
+				return text
 			end,
-			list = function(_path: string): { string }
-				return {}
+			write = function(path: string, text: string): any
+				return change_disk("write", path, function(): string?
+					w.files[path] = text
+					return nil
+				end)
+			end,
+			list = function(path: string): { string }
+				local names: { string } = {}
+				for _, file in inside(path) do
+					local name = string.match(string.sub(file, #path + 2), "^[^/]+") :: string
+					if not table.find(names, name) then
+						table.insert(names, name)
+					end
+				end
+				table.sort(names)
+				return names
 			end,
 			mkdir = function(_path: string) end,
-			remove = function(path: string)
-				if path == w.writable then
+			remove = function(path: string): any
+				return change_disk("remove", path, function(): string?
+					local all = inside(path)
+					if w.files[path] == nil and #all == 0 then
+						return "The system cannot find the file specified. (os error 2)"
+					end
 					w.files[path] = nil
-				end
+					for _, file in all do
+						w.files[file] = nil
+					end
+					return nil
+				end)
 			end,
 		},
 		-- `w.processes(argv, opts)` answers a command as `{ status, stdout?, stderr?, pid? }` (nil: it can't start);

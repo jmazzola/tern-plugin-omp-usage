@@ -2680,6 +2680,7 @@ local function build_model(settings: Settings, dock: Dock, cache: Cache?): Model
 	local title: string? = nil
 	local providers = if cache then cache.providers else nil
 	local entry: Entry? = nil
+	local old: Entry? = nil -- the pane's entry, past FALLBACK_MS, while the status says the same numbers
 	if cache and dock.chip and not dock.remote then
 		-- two models sharing a chip name are keyed by provider too; and an entry for another provider than the
 		-- one the status names (two sessions that disagree on the model list) isn't this pane's
@@ -2895,10 +2896,11 @@ local function shares(model: Model): { [string]: number }
 end
 
 -- The model's window running furthest ahead of its pace, for the widget bar's warning: its provider's label as the
--- line says it, and its pace. Only windows whose pace the settings show count (see `timed`: none with Show pace
--- off), at PACE_AHEAD or more, and not used up (as `pace_text`). The highest ratio as it reads (to a tenth), then
--- the soonest to run out (a projection already gone by counts as now). Nil while none runs ahead.
-export type Ahead = { provider_label: string, label: string, pace: Pace }
+-- line says it, the meter it's on when that isn't the plan's own (`Fable`, `Media`), and its pace. Only windows whose
+-- pace the settings show count (see `timed`: none with Show pace off), at PACE_AHEAD or more, and not used up (as
+-- `pace_text`). The highest ratio as it reads (to a tenth), then the soonest to run out (a projection already gone by
+-- counts as now). Nil while none runs ahead.
+export type Ahead = { provider_label: string, label: string, meter: string?, pace: Pace }
 local function furthest_ahead(model: Model?): Ahead?
 	if model == nil then
 		return nil
@@ -2913,7 +2915,8 @@ local function furthest_ahead(model: Model?): Ahead?
 				local tenths = math.floor(found.ratio * 10 + 0.5)
 				local empty = found.empty_in_ms or 0
 				if best == nil or tenths > best_tenths or (tenths == best_tenths and empty < best_empty) then
-					best = { provider_label = group.label, label = window.label, pace = found }
+					local meter = string.match(window.bare or window.label, "^(.+) %S+$")
+					best = { provider_label = group.label, label = window.label, meter = meter, pace = found }
 					best_tenths, best_empty = tenths, empty
 				end
 			end

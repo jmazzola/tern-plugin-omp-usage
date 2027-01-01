@@ -1,7 +1,8 @@
 --!strict
 -- update.luau in a linked clone: Download Update's fast-forward, and what a window makes of its end when Tern's
 -- reload ended the VM that started it (the end comes to the new VM as `process_exit`), plus the load-time check that
--- drops a pending update the clone already has (T2.3).
+-- drops a pending update the clone already has (T2.3). Then an installed copy's: landing its files, finishing one that
+-- couldn't, and the windows that load meanwhile, on Terns that write at once and (from 1.0.8 on) later.
 local T = require("./t")
 local H = require("./harness")
 
@@ -147,6 +148,152 @@ describe("a clone at load", function()
 		local w, update = clone_window({ [KV_PENDING] = PENDING }, 1)
 		w:advance(3000)
 		ok(update.pending() ~= nil)
+	end)
+end)
+
+local DATA = "C:/plugin-data/omp-usage"
+local KV_LANDING = "omp-usage.update-landing"
+local KV_INSTALLED = "omp-usage.installed"
+-- What an installed copy has before the update, and what the update is made of: it changes three files, adds one in a
+-- folder of its own, and its history deleted the old folder's.
+local BEFORE = { ["plugin.toml"] = 'version = "9.0.0"\n', ["update.luau"] = "9.0.0", ["render.luau"] = "9.0.0", ["old/gone.luau"] = "9.0.0", ["mine.txt"] = "the user's" }
+local AFTER = { ["plugin.toml"] = 'version = "9.1.0"\n', ["update.luau"] = "9.1.0", ["render.luau"] = "9.1.0", ["new/part.luau"] = "9.1.0" }
+
+-- A window of that copy, with the update pending and its mirror there; `like`: the window whose disk and `tern.kv` it
+-- shares. `later`: on Tern 1.0.8 or later (see the harness's disk).
+local function copy_window(later: boolean, like: any?, key: string?): (any, any)
+	local store, files = if like then like.kv else H.kv_store(), if like then like.files else {}
+	if like == nil then
+		store.set("omp-usage.update-every", "off")
+		store.set("omp-usage.setup-at", NOW // 1000) -- the omp extension is set up
+		store.set(KV_PENDING, PENDING)
+		files[DATA .. "/source/HEAD"] = "ref"
+		files[DIR .. "/upstream"] = "https://example.invalid/omp-usage.git\n"
+		for path, text in BEFORE do
+			files[DIR .. "/" .. path] = text
+		end
+	end
+	local w = H.world({ now = if like then like.epoch_ms else NOW, kv = store, files = files, key = key })
+	w.disk, w.later = true, later
+	w.tern.plugin.dir = DIR
+	w.processes = function(argv: { string }, opts: any): any
+		if table.find(argv, "checkout") then
+			for path, text in AFTER do
+				w.files[opts.cwd .. "/" .. path] = text
+			end
+		elseif table.find(argv, "ls-files") then
+			return { status = 0, stdout = "new/part.luau\0plugin.toml\0render.luau\0update.luau\0" }
+		elseif table.find(argv, "log") then
+			return { status = 0, stdout = "\nold/gone.luau\0" }
+		end
+		return { status = 0, stdout = "" }
+	end
+	return w, w:load("update")
+end
+
+-- The copy's files whose text isn't the update's, the ones it deleted that are still there, and "staging" while a
+-- staging folder is.
+local function not_landed(w: any): { string }
+	local out: { string } = {}
+	for path, text in AFTER do
+		if w.files[DIR .. "/" .. path] ~= text then
+			table.insert(out, path)
+		end
+	end
+	if w.files[DIR .. "/old/gone.luau"] then
+		table.insert(out, "old/gone.luau")
+	end
+	if w.tern.fs.exists(DATA .. "/staging") then
+		table.insert(out, "staging")
+	end
+	table.sort(out)
+	return out
+end
+
+local function said(w: any): { string }
+	local out: { string } = {}
+	for _, toast in w.toasts do
+		table.insert(out, toast.text)
+	end
+	return out
+end
+
+describe("an installed copy's Download Update", function()
+	for _, later in { false, true } do
+		local on = if later then "on Tern 1.0.8, " else "on Tern 1.0.7, "
+
+		it(on .. "lands the update's files and deletes what it dropped", function()
+			local w, update = copy_window(later)
+			update.download(w.cx)
+			w:advance(2000)
+			eq(not_landed(w), {})
+			eq(w.files[DIR .. "/mine.txt"], "the user's", "a file of the user's own stays")
+			eq({ w.kv.get(KV_LANDING), w.kv.get(KV_PENDING), w.kv.get(KV_INSTALLED) }, { nil, nil, { sha = C2, version = "9.1.0" } } :: { any })
+			eq(said(w), { "omp Usage updated to 9.1.0" })
+		end)
+
+		it(on .. "says why when a file can't be written, and the next load finishes it", function()
+			local w, update = copy_window(later)
+			w.held[DIR .. "/render.luau"] = true
+			update.download(w.cx)
+			w:advance(2000)
+			eq(said(w), { "omp Usage didn't update" })
+			eq(w.toasts[1].sub, "render.luau: Access is denied. (os error 5)", "the reason")
+			eq({ w.kv.get(KV_LANDING).sha, w.kv.get(KV_INSTALLED) }, { C2, nil }, "still landing")
+			eq(w.files[DIR .. "/plugin.toml"], BEFORE["plugin.toml"], "plugin.toml goes once all the others are in")
+			eq(update.landing(), "9.1.0", "the panel says it's finishing")
+
+			local again = copy_window(later, w)
+			again:advance(100)
+			eq(not_landed(again), {})
+			eq({ again.kv.get(KV_LANDING), again.kv.get(KV_INSTALLED).sha }, { nil, C2 })
+			eq(said(again), { "omp Usage finished updating to 9.1.0" })
+		end)
+	end
+
+	it("is left to the window that's copying by one that loads meanwhile", function()
+		local w, update = copy_window(true)
+		update.download(w.cx)
+		w:advance(1500) -- its writes are under way
+		eq(#not_landed(w), 6, "nothing in yet")
+		local other = copy_window(true, w, "window-2")
+		other:advance(400)
+		eq(#not_landed(w), 6, "the other window doesn't copy")
+		w:advance(100)
+		eq(not_landed(w), {})
+		other:advance(5000)
+		eq({ said(w), said(other) }, { { "omp Usage updated to 9.1.0" }, {} }, "said once")
+	end)
+
+	it("is finished by another window when the reload took the one that was copying", function()
+		local w, update = copy_window(true)
+		update.download(w.cx)
+		w:advance(1500) -- and it never gets any further
+		local two, three = copy_window(true, w, "window-2"), copy_window(true, w, "window-3")
+		for _ = 1, 50 do
+			two:advance(100)
+			three:advance(100)
+		end
+		eq({ w.kv.get(KV_LANDING), w.kv.get(KV_INSTALLED).sha }, { nil, C2 })
+		eq(w.files[DIR .. "/plugin.toml"], AFTER["plugin.toml"])
+		local both = said(two)
+		table.move(said(three), 1, #said(three), #both + 1, both)
+		eq(both, { "omp Usage finished updating to 9.1.0" }, "by one of them")
+	end)
+
+	it("clones its mirror again only once what a cut-off clone left is gone", function()
+		local w, update = copy_window(true)
+		local left: { string }? = nil
+		w.processes = function(argv: { string }, _opts: any): any
+			if table.find(argv, "clone") then
+				left = w.tern.fs.list(DATA .. "/source")
+				return { status = 128, stderr = "fatal: offline" }
+			end
+			return { status = if table.find(argv, "rev-parse") then 128 else 0, stdout = "" }
+		end
+		update.check(w.cx, true)
+		w:advance(100)
+		eq(left, {}, "what git finds there")
 	end)
 end)
 

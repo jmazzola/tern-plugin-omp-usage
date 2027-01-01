@@ -293,7 +293,7 @@ end
 
 -- omp before 19.8.16 leaves the balance out of its Codex report, so there the extension asks Codex for it with omp's
 -- login, which it only does while this file is beside the cache: there while the setting is on. Every window keeps it
--- so, each writing only when the setting changes and once after a reload.
+-- so, each looking only when the setting changes and after a reload, until the file is as it should be.
 local FILE = "/.omp/cache/usage-remaining.credits"
 local TEXT = "The Tern plugin omp Usage keeps this file here while its Credits setting is on: its omp extension then shows your Codex credit balance, and reads it from Codex on omp before 19.8.16.\n"
 local synced: boolean? = nil
@@ -309,14 +309,16 @@ function M.sync()
 	end
 	local path = (home :: string) .. FILE
 	local found, there = pcall(tern.fs.exists, path)
-	local done = true
-	if found and on and not there then
-		done = pcall(tern.fs.write, path, TEXT)
-	elseif found and not on and there then
-		done = pcall(tern.fs.remove, path)
+	synced = nil
+	if found and there == on then
+		synced = on
+	elseif found and on then
+		pcall(tern.fs.write, path, TEXT)
+	elseif found then
+		pcall(tern.fs.remove, path)
 	end
-	-- (the folder isn't there before omp first runs, or the file is held: the next poll tries again)
-	synced = if found and done then on else nil
+	-- Tern 1.0.8 and later are still at it here, and either can fail (the folder isn't there before omp first runs, or
+	-- the file is held): the next poll looks, and tries again.
 end
 
 return M

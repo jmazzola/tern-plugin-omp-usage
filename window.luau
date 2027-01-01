@@ -142,15 +142,17 @@ local sheet_key: string? = nil
 local widget_idle: string? = nil
 
 -- A line's pace warning, for the widget bar: `Claude 1.4× pace` for its window running furthest ahead (data.luau's
--- `furthest_ahead`, which follows Show pace). Nil while none does. Tern's own usage widgets show each provider's
--- share and reset, so the segment says only this.
+-- `furthest_ahead`, which follows Show pace), `Stencil Media 1.4× pace` for a meter that isn't the plan's own: running
+-- out of that one doesn't stop the rest. Nil while none does. Tern's own usage widgets show each provider's share and
+-- reset, so the segment says only this.
 local function warning_of(model: data.Model): string?
 	local found = data.furthest_ahead(model)
 	if found == nil then
 		return nil
 	end
 	local pace = string.format("%.1f× pace", found.pace.ratio)
-	return if found.provider_label == "" then pace else found.provider_label .. " " .. pace
+	local lead = if found.provider_label == "" then "" else found.provider_label .. " "
+	return lead .. (if found.meter then found.meter .. " " else "") .. pace
 end
 
 -- Draws the line of an agent pane's composer. Most polls change nothing it draws, and then the sheet isn't built

@@ -98,7 +98,7 @@ GitHub Actions runs the same tests on Node 22 on Ubuntu and Windows for every pu
 (`.github/workflows/ci.yml`). The Luau half's tests (below) need the Luau CLI, and the smoke matrix Tern itself, so CI
 doesn't run them yet.
 
-Tested with Tern 1.0.7 and omp 19.8.16 on Windows. Alerts toast at the `warning` level, which Tern's SDK gained on
+Tested with Tern 1.0.8 and omp 19.9.1 on Windows. Alerts toast at the `warning` level, which Tern's SDK gained on
 2026-12-12, the day after 0.9.53 shipped, so it needs 0.9.54 or later; older builds were not tried with it. The omp
 Usage widget's card needs 0.9.61, which gave widget cards headings, tabs and meters. The quota
 details with Keeper data were checked against a redacted Keeper quota-cache replay on Linux (Tern 0.9.18, omp 18.18.9),
@@ -116,8 +116,9 @@ omp Usage widget (its lead window, its card's rows, tabs, row limits and buttons
 settings, set from the panel and from the palette, and the panel's preview of it); the settings panel's tabs (each
 tab's sections, and the tab it opens on);
 Display (each style's line, shares left and used, the parts on the line, a stacked line's rows, the sheet that
-places each position and alignment, Motion Reduced, and settings from before it reading as they did); and a linked
-clone's Download Update.
+places each position and alignment, Motion Reduced, and settings from before it reading as they did); and Download
+Update, in a linked clone and in an installed copy (landing its files, one that can't be written, and windows that load
+meanwhile, on a Tern that writes files at once and on 1.0.8 or later).
 
 They need the Luau CLI, `luau`, from the [Luau releases](https://github.com/luau-lang/luau/releases)
 (`luau-windows.zip`, `luau-ubuntu.zip` or `luau-macos.zip`). Put it on PATH, or set `LUAU` to it.
@@ -134,6 +135,8 @@ window, a "world":
 - a `tern` stand-in: timers on a clock the test moves, a `tern.kv` several windows can share (optionally seeing each
   other's writes late), and a `tern.json` whose arrays carry the protected metatable Tern's do;
 - `os.time` on that clock;
+- a small disk for `tern.fs` (`w.files`), whose writes are done when the call returns, as up to Tern 1.0.7, or a tick
+  later (`w.later`), as from 1.0.8 on, and fail for a file another program holds (`w.held`);
 - a `cx` whose `docs:read` returns the cache the test sets, whose panes, surfaces and hosts the test describes, and
   whose `settings:get` and `settings:set` read and write the preferences the test sets (`w.prefs`, such as the widget
   bar's widgets), and whose `pick` keeps each palette picker the plugin opens for the test to answer (`w.picks`).
@@ -165,17 +168,18 @@ unfocused pane's folded composer, alerts with two windows open, and a pane on an
 `tests/smoke/updater.mjs` checks a linked clone's Download Update when Tern reloads the plugin during the
 fast-forward, and a pending update the clone already has. For an installed copy, it checks Download Update and that it
 drops the old `omp-usage/` folder, an update cut off before staging with three windows loading (also setting up the omp
-extension once), and one cut off while copying in. Each window has an omp pane whose overlay sets a status every
-250 ms: a headless window runs plugin timers only when something in it changes.
+extension once), one cut off while copying in, and one with a file that can't be written until later. Each window has
+an omp pane whose overlay sets a status every 250 ms: a headless window runs plugin timers only when something in it
+changes.
 
 ```sh
 node tests/smoke/matrix.mjs [OUT_DIR] [--only freshness,widget]
-node tests/smoke/updater.mjs [OUT_DIR] [--only clone,install,resume,staged]
+node tests/smoke/updater.mjs [OUT_DIR] [--only clone,install,resume,staged,held]
 ```
 
 They need Windows, `tern.com` on PATH, Tern's own omp with an account signed in (the omp pane uses it, read only),
 Git, and Python with Pillow (for cropped shots, and to compare pictures). The matrix takes about 15 minutes, the
-updater checks about 6.
+updater checks about 7.
 `OUT_DIR/results.md` (or `updater.md`) says PASS or FAIL per check, with what was seen, and the exit code is 0 only
 when every check passed; the shots are in `OUT_DIR/profile/shots/serve`. Light and dark, Motion Reduced (two shots
 frozen 250 ms into a change) and the short pane are judged by eye.

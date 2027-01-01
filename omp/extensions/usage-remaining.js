@@ -541,6 +541,14 @@ const METERS = new Map([
   ["devin:credits:flow", "flow"],
 ]);
 
+// Meters that no chat model draws on, by omp's tier for them: web search and
+// page reading on Z.ai's older plans, and Stencil's budget for images, speech
+// and video (omp 19.9.0). The models go on when one of these runs out.
+const TIER_METERS = new Map([
+  ["zread", "tools"],
+  ["media", "media"],
+]);
+
 // How a limit counts, as { kind, name, modelId, tier, except? } (`name`: what
 // labels its window, "" for a general one; `except`: it counts every model but
 // those). `bares`: the provider's model ids, undefined when they aren't known.
@@ -566,8 +574,7 @@ function scopeOf(limit, bares) {
   if (limit?.id === CURSOR_OTHER) {
     return { kind: limit.amount?.limit === 0 ? "unfunded" : "meter", name: "other", modelId, tier, except: CURSOR_MODELS };
   }
-  // Z.ai's older plans count web search and page reading (omp's tier `zread`) apart from the models.
-  const meter = METERS.get(limit?.id) ?? (tier === "zread" ? "tools" : undefined);
+  const meter = METERS.get(limit?.id) ?? TIER_METERS.get(tier);
   if (meter) return { kind: "meter", name: meter, modelId, tier };
   if (!tier || scope.shared === true || (bares && !bares.some((b) => inScope("", tier, b)))) {
     return { kind: "plan", name: "", modelId, tier };

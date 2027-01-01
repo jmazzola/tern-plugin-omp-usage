@@ -334,7 +334,7 @@ describe("Credits, the file that has the extension read a Codex balance", functi
 
 	it("is there only while the setting is on", function()
 		local w = H.world({ now = NOW, kv = H.kv_store({}) })
-		w.writable = PATH
+		w.disk = true
 		local credits = w:load("credits")
 		credits.sync()
 		eq(w.files[PATH], nil, "unset")
@@ -350,17 +350,25 @@ describe("Credits, the file that has the extension read a Codex balance", functi
 	end)
 
 	it("goes when a reload finds it left behind, and is tried again when it can't be written", function()
-		local w = H.world({ now = NOW, kv = H.kv_store({}), files = { [PATH] = true } })
-		w.writable = PATH
-		w:load("credits").sync()
-		eq(w.files[PATH], nil, "left behind")
-		local held = H.world({ now = NOW, kv = H.kv_store({ [KV] = "empty" }) })
-		local credits = held:load("credits")
-		credits.sync()
-		eq(held.files[PATH], nil, "couldn't be written")
-		held.writable = PATH
-		credits.sync()
-		ok(held.files[PATH] ~= nil, "the next poll")
+		-- `later`: from Tern 1.0.8 on, a write that fails doesn't raise
+		for _, later in { false, true } do
+			local on = if later then " (Tern 1.0.8)" else ""
+			local w = H.world({ now = NOW, kv = H.kv_store({}), files = { [PATH] = true } })
+			w.disk, w.later = true, later
+			w:load("credits").sync()
+			w:advance(10)
+			eq(w.files[PATH], nil, "left behind" .. on)
+			local held = H.world({ now = NOW, kv = H.kv_store({ [KV] = "empty" }) })
+			held.disk, held.later, held.held = true, later, { [PATH] = true }
+			local credits = held:load("credits")
+			credits.sync()
+			held:advance(10)
+			eq(held.files[PATH], nil, "couldn't be written" .. on)
+			held.held = {}
+			credits.sync()
+			held:advance(10)
+			ok(held.files[PATH] ~= nil, "the next poll" .. on)
+		end
 	end)
 end)
 

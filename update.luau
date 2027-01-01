@@ -122,10 +122,12 @@ local UPSTREAM_FILE = "upstream"
 local STAGING = tern.plugin.data .. "/staging"
 local STAGED_MAX = 16 * 1024 * 1024 -- the biggest plugin file an update copies
 local STAGE_STALE_S = 10 * 60 -- a staging folder this old was left by a VM that went: no landing takes that long
+local COPYING_S = 10 -- how long copying a staged update in may take: one that started longer ago was cut short
 -- git writes files as they are in the repository (LF), whatever the user's line-ending settings say.
 local CHECKOUT_CONFIG = { "-c", "core.autocrlf=false", "-c", "core.eol=lf", "-c", "core.symlinks=false" }
 -- Plugin files an update copies first and last: the updater before anything else, so a copy left part-way can still
--- finish the job, and plugin.toml last, so the copy never says it's the new version before everything else is.
+-- finish the job (up to Tern 1.0.7; later ones write all but the last at once), and plugin.toml last, so the copy
+-- never says it's the new version before everything else is.
 local COPY_FIRST = { ["update.luau"] = 1, ["extension.luau"] = 2 }
 local COPY_LAST = "plugin.toml"
 -- Has omp load the extension (extension.luau).
@@ -241,6 +243,41 @@ local function git(cx: WindowCx, dir: string, args: { string }, timeout_ms: numb
 	end
 end
 
+-- Does `jobs`, each a `tern.fs.write` or `tern.fs.remove`, and returns why the first to fail did (nil: all of them
+-- worked) and the `cx` to go on with. Tern 1.0.8 and later do them side by side, off the window's thread, and say how
+-- each went once it's over, through an awaitable: this waits for the last, so it runs in a coroutine. An older Tern
+-- has done one, or raised, when its call returns: there they go in order, up to the first that fails, without a wait.
+local function settle(jobs: { () -> any }, cx: WindowCx?): (string?, WindowCx?)
+	local failure: string? = nil
+	local open = 0
+	local waiting: thread? = nil
+	for _, job in jobs do
+		local started, pending = pcall(job)
+		if not started then
+			failure = failure or tostring(pending)
+			break
+		elseif pending ~= nil then
+			open += 1
+			pending:next(function(_none: any, err: string?, later: WindowCx?)
+				open -= 1
+				failure = failure or err
+				cx = later or cx
+				if open == 0 and waiting then
+					local ran, why = coroutine.resume(waiting)
+					if not ran then
+						error(why, 0)
+					end
+				end
+			end)
+		end
+	end
+	if open > 0 then
+		waiting = coroutine.running()
+		coroutine.yield()
+	end
+	return failure, cx
+end
+
 -- Where the git side of an update lives. A linked clone: the plugin's own folder, `HEAD` what's loaded and the
 -- branch's upstream what's available. An installed copy: the mirror, `head` the commit the copy is and the mirror's
 -- MIRROR_TIP what's available.
@@ -335,17 +372,22 @@ local function prepare(cx: WindowCx, fetch: boolean, done: (Source?, Failure?, W
 			end)
 		end
 		local function clone(at1: WindowCx)
-			pcall(tern.fs.remove, MIRROR) -- a clone cut short, or no repository at all
-			pcall(tern.fs.mkdir, tern.plugin.data)
-			local clone_args = { "clone", "--bare", "--single-branch", "--quiet", repository, MIRROR }
-			git(at1, tern.plugin.data, clone_args, 120000, function(cloned: Git, at2: WindowCx)
-				if cloned.ok then
-					fetch_tip(at2)
-				else
-					pcall(tern.fs.remove, MIRROR)
-					fail(at2, "omp Usage couldn't download its repository", reason(cloned.err), true)
-				end
-			end)
+			coroutine.wrap(function()
+				-- what's there is a clone cut short, or no repository at all: git clones only once it's gone
+				local _, at2 = settle({ function(): any
+					return tern.fs.remove(MIRROR)
+				end }, at1)
+				pcall(tern.fs.mkdir, tern.plugin.data)
+				local clone_args = { "clone", "--bare", "--single-branch", "--quiet", repository, MIRROR }
+				git(at2 :: WindowCx, tern.plugin.data, clone_args, 120000, function(cloned: Git, at3: WindowCx)
+					if cloned.ok then
+						fetch_tip(at3)
+					else
+						pcall(tern.fs.remove, MIRROR)
+						fail(at3, "omp Usage couldn't download its repository", reason(cloned.err), true)
+					end
+				end)
+			end)()
 		end
 		if not tern.fs.exists(MIRROR) then
 			clone(at)
@@ -439,17 +481,21 @@ end
 -- 2. git checks the commit's plugin files (LAND_PATHS) out into a staging folder in the plugin's data directory,
 --    which Tern doesn't watch: a process of its own, so no budget stops it halfway, and the copy doesn't change yet.
 --    The marker then names the folder and what's in it.
--- 3. One callback copies them in (`copy_in`). Tern's folder watch reloads the plugin once it's done. A failure
---    part-way leaves the marker and the staging folder, and the VM that loads next copies the rest in from there
---    before the rest of the plugin loads, so the mix never runs.
+-- 3. `copy_in` copies them in, and Tern's folder watch reloads the plugin as it sees them change. A failure part-way
+--    leaves the marker and the staging folder, and the VM that loads next copies the rest in from there first thing
+--    (`finish_staged`). Up to Tern 1.0.7 the mix of two versions never runs that way. A later one reads the whole
+--    folder before it loads any of it, so there the mix lasts until its watch has seen the rest.
+--    Those also write while the window goes on, so the reload, this window's or another's, can come halfway. The
+--    marker's `at` says when the copying began: a VM that loads within COPYING_S of it leaves the copy to whoever is
+--    at it, and to `resume` when that one went with the reload.
 -- The README, pictures and tests aren't plugin files: it leaves them.
 
 -- Copies the staged `files` from `tree` over the copy, each only when its contents differ (so a second try picks up
--- where the first stopped), the updater first and plugin.toml last, then deletes `gone`: the plugin files the
--- repository's history once had that the update doesn't, whichever commit the copy came from (files the history never
--- had are the user's and stay). Returns why it failed, whether it changed anything, whether the omp extension's files
--- changed, and the version the update's plugin.toml says.
-local function copy_in(tree: string, files: { string }, gone: { string }): (string?, boolean, boolean, string?)
+-- where the first stopped), the updater first and plugin.toml once the others are in, then deletes `gone`: the plugin
+-- files the repository's history once had that the update doesn't, whichever commit the copy came from (files the
+-- history never had are the user's and stay). Returns why it failed, whether it changed anything, whether the omp
+-- extension's files changed, the version the update's plugin.toml says, and the `cx` to go on with (see `settle`).
+local function copy_in(tree: string, files: { string }, gone: { string }, cx: WindowCx?): (string?, boolean, boolean, string?, WindowCx?)
 	local ordered = table.clone(files)
 	local function rank(path: string): number
 		return if path == COPY_LAST then 1000 else COPY_FIRST[path] or 100
@@ -464,7 +510,16 @@ local function copy_in(tree: string, files: { string }, gone: { string }): (stri
 	local dir = tern.plugin.dir
 	local touched, extension_changed = false, false
 	local version: string? = nil
+	local function all(jobs: { () -> any })
+		local failure: string? = nil
+		failure, cx = settle(jobs, cx)
+		if failure then
+			error(failure, 0)
+		end
+	end
 	local copied, failure = pcall(function()
+		local writes: { () -> any } = {}
+		local last: { () -> any } = {}
 		for _, path in ordered do
 			local text = tern.fs.read(tree .. "/" .. path, STAGED_MAX)
 			if path == COPY_LAST then
@@ -472,22 +527,30 @@ local function copy_in(tree: string, files: { string }, gone: { string }): (stri
 			end
 			local read, current = pcall(tern.fs.read, dir .. "/" .. path, STAGED_MAX)
 			if not read or current ~= text then
-				touched = true
-				local parent = string.match(path, "^(.*)/[^/]*$")
-				if parent then
-					tern.fs.mkdir(dir .. "/" .. parent)
-				end
-				tern.fs.write(dir .. "/" .. path, text)
-				extension_changed = extension_changed or (is_extension(path) and not (read and not differs(current, text)))
+				table.insert(if path == COPY_LAST then last else writes, function(): any
+					touched = true
+					extension_changed = extension_changed or (is_extension(path) and not (read and not differs(current, text)))
+					local parent = string.match(path, "^(.*)/[^/]*$")
+					if parent then
+						tern.fs.mkdir(dir .. "/" .. parent)
+					end
+					return tern.fs.write(dir .. "/" .. path, text)
+				end)
 			end
 		end
+		all(writes)
+		all(last)
+		local removals: { () -> any } = {}
 		for _, path in gone do
 			if tern.fs.exists(dir .. "/" .. path) then
-				touched = true
-				tern.fs.remove(dir .. "/" .. path)
-				extension_changed = extension_changed or is_extension(path)
+				table.insert(removals, function(): any
+					touched = true
+					extension_changed = extension_changed or is_extension(path)
+					return tern.fs.remove(dir .. "/" .. path)
+				end)
 			end
 		end
+		all(removals)
 		-- the folders those deletions left empty (the old `omp-usage` one), never one with anything left in it
 		for _, path in gone do
 			local parent = string.match(path, "^(.*)/[^/]*$")
@@ -496,12 +559,20 @@ local function copy_in(tree: string, files: { string }, gone: { string }): (stri
 				if not tern.fs.exists(full) or #tern.fs.list(full) > 0 then
 					break
 				end
-				tern.fs.remove(full)
+				all({ function(): any
+					return tern.fs.remove(full)
+				end })
 				parent = string.match(parent, "^(.*)/[^/]*$")
 			end
 		end
 	end)
-	return if copied then nil else tostring(failure), touched, extension_changed, version
+	if copied then
+		return nil, touched, extension_changed, version, cx
+	end
+	-- the file and the reason: a toast would cut Tern's own words off at the end of the plugin's path
+	local said = string.match(tostring(failure), "^[^\r\n]*") :: string
+	local _, path_ends = string.find(said, dir .. "/", 1, true)
+	return if path_ends then string.sub(said, path_ends + 1) else said, touched, extension_changed, version, cx
 end
 
 -- Whether landing `files` and deleting `gone` changes the omp extension's files in the copy, worked out before any
@@ -649,56 +720,25 @@ local function land(cx: WindowCx, sha: string, name: string, resuming: boolean, 
 					end
 				end
 				local extension = extension_differs(tree, files, gone)
-				kv_set(KV_LANDING, { sha = sha, name = name, at = os.time(), stage = stage, files = files, gone = gone, extension = extension })
-				local err, changed, extension_changed, version = copy_in(tree, files, gone)
-				touched = changed
-				if err then
-					finish(err, extension or extension_changed, cx3)
-					return
-				end
-				kv_set(KV_INSTALLED, { sha = sha, version = version })
-				kv_set(KV_LANDING, nil)
-				finish(nil, extension or extension_changed, cx3)
+				local marker: any = { sha = sha, name = name, at = os.time(), stage = stage, files = files, gone = gone, extension = extension }
+				kv_set(KV_LANDING, marker)
+				coroutine.wrap(function()
+					local err, changed, extension_changed, version, later = copy_in(tree, files, gone, cx3)
+					local at = later or cx3
+					touched = changed
+					if err then
+						marker.at = nil -- nobody is at it any more: the next load needn't wait
+						kv_set(KV_LANDING, marker)
+						finish(err, extension or extension_changed, at)
+						return
+					end
+					kv_set(KV_INSTALLED, { sha = sha, version = version })
+					kv_set(KV_LANDING, nil)
+					finish(nil, extension or extension_changed, at)
+				end)()
 			end)
 		end, index)
 	end, index)
-end
-
--- At load, before the rest of the plugin loads (window.luau requires this module first): an update whose copy a
--- failure cut short is finished from the staging folder it left, so the mix of old and new files never runs. What
--- it finished, for the window to say once it's there (see the end of this file).
-local staged_landed: { name: string, extension: boolean }? = nil
-local function finish_staged()
-	local marker = kv_get(KV_LANDING)
-	if not INSTALLED or type(marker) ~= "table" or type(marker.sha) ~= "string" or type(marker.stage) ~= "string" then
-		return
-	end
-	local files, gone = strings(marker.files), strings(marker.gone)
-	local tree = marker.stage .. "/tree"
-	if files == nil or gone == nil or #files == 0 or not tern.fs.exists(tree) then
-		return -- `resume` lands it again
-	end
-	local name: string = if type(marker.name) == "string" then marker.name else string.sub(marker.sha, 1, 7)
-	local err, changed, extension_changed, version = copy_in(tree, files :: { string }, gone :: { string })
-	if err then
-		tern.log.warn("omp-usage couldn't finish updating to " .. name .. " at load: " .. err)
-		return
-	end
-	kv_set(KV_INSTALLED, { sha = marker.sha, version = version })
-	kv_set(KV_LANDING, nil)
-	-- as `updated` does, which comes later in this file
-	kv_set(KV_KEPT, nil)
-	kv_set(KV_PENDING, nil)
-	kv_set(KV_LAST_OUTCOME, { ok = true, at = os.time(), reason = "updated", version = name })
-	pcall(tern.fs.remove, marker.stage)
-	if changed or marker.extension == true then
-		staged_landed = { name = name, extension = marker.extension == true or extension_changed }
-	end
-end
-finish_staged()
-if INSTALLED then
-	local marker = kv_get(KV_LANDING)
-	prune_staging(if type(marker) == "table" and type(marker.stage) == "string" then marker.stage else nil)
 end
 
 -- The web page of a remote (`https://host/owner/repo`) from its fetch URL: https with or without a user, scp-like
@@ -1597,15 +1637,54 @@ local function tick(cx: WindowCx?)
 	end)
 end
 
--- An update `finish_staged` finished as this VM loaded: said once there's a window to say it in.
-if staged_landed then
-	tern.timer(0, function(cx: WindowCx?)
-		local landed = staged_landed
-		if cx and landed then
-			refresh_badge()
-			cx:toast("success", "omp Usage finished updating to " .. landed.name, updated_note(landed.extension))
+-- At load, before the rest of the plugin loads (window.luau requires this module first): finishes an update whose
+-- copying a failure cut short, from the staging folder it left (see `land`).
+local function finish_staged()
+	local marker = kv_get(KV_LANDING)
+	if type(marker) ~= "table" or type(marker.sha) ~= "string" or type(marker.stage) ~= "string" then
+		return
+	end
+	local age = if type(marker.at) == "number" then os.time() - marker.at else COPYING_S
+	if age >= 0 and age < COPYING_S then
+		return -- another VM may be at it still
+	end
+	local files, gone = strings(marker.files), strings(marker.gone)
+	local stage: string = marker.stage
+	if files == nil or gone == nil or #files == 0 or not tern.fs.exists(stage .. "/tree") then
+		return -- `resume` lands it again
+	end
+	local name: string = if type(marker.name) == "string" then marker.name else string.sub(marker.sha, 1, 7)
+	local extension = marker.extension == true
+	local mine: any = { sha = marker.sha, name = name, at = os.time(), stage = stage, files = files, gone = gone, extension = extension }
+	kv_set(KV_LANDING, mine) -- windows that load with this one leave it to it
+	local err, changed, extension_changed, version, cx = copy_in(stage .. "/tree", files :: { string }, gone :: { string }, nil)
+	if err then
+		mine.at = nil
+		kv_set(KV_LANDING, mine)
+		tern.log.warn("omp-usage couldn't finish updating to " .. name .. " at load: " .. err)
+		return
+	end
+	kv_set(KV_INSTALLED, { sha = marker.sha, version = version })
+	kv_set(KV_LANDING, nil)
+	updated(name)
+	pcall(tern.fs.remove, stage)
+	if changed or extension then
+		local function say(at: WindowCx?)
+			if at then
+				at:toast("success", "omp Usage finished updating to " .. name, updated_note(extension or extension_changed))
+			end
 		end
-	end)
+		if cx then
+			say(cx)
+		else
+			tern.timer(0, say) -- done on the spot, before there's a window to say it in
+		end
+	end
+end
+if INSTALLED then
+	coroutine.wrap(finish_staged)()
+	local marker = kv_get(KV_LANDING)
+	prune_staging(if type(marker) == "table" and type(marker.stage) == "string" then marker.stage else nil)
 end
 if tern.runtime.os ~= "ios" then -- no processes there, so no git
 	tern.timer(FIRST_CHECK_MS, tick)

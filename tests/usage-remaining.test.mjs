@@ -527,6 +527,24 @@ test("accounts omp can't read usage for, or turned off, show with why instead of
   ]);
 });
 
+// Stencil's limits as omp 19.9.0 and later report them on a plan with a media budget (its usage/stencil.ts).
+test("Stencil's budget for images, speech and video says it is that, not the plan's month", async (t) => {
+  const day = 86400000;
+  const limit = (id, durationMs, left, scope) => ({
+    id: `stencil:${id}`,
+    label: scope.tier ? "omp pass media" : "omp pass",
+    scope: { provider: "stencil", windowId: id, ...scope },
+    window: { id, label: id, durationMs, resetsAt: Date.now() + durationMs / 2 },
+    amount: { used: 100 - left, limit: 100, remaining: left, usedFraction: 1 - left / 100, remainingFraction: left / 100, unit: "percent" },
+  });
+  const limits = [limit("5h", 5 * 3600000, 80, { shared: true }), limit("7d", 7 * day, 60, { shared: true }), limit("30d", 30 * day, 0, { tier: "media" })];
+  const model = { provider: "stencil", id: "deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash" };
+  const cache = await nativeCache(t, { reports: [{ provider: "stencil", metadata: {}, limits }] }, [model]);
+  assert.deepEqual(cache.providers.stencil.windows.map((w) => `${w.label} ${Math.round(w.remaining * 100)}%`), ["5h 80%", "7d 60%", "Media mo 0%"]);
+  assert.deepEqual(cache.models[model.name].windows, cache.providers.stencil.windows, "a model's line has it after the plan's own");
+  assert.equal(cache.providers.stencil.windows[2].windowMs, 30 * day);
+});
+
 test("a window past its limit says how far it's used, one at it doesn't", async (t) => {
   const window = (id, durationMs, usedFraction) => ({
     id: `stencil:${id}`,

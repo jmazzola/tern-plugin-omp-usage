@@ -64,7 +64,8 @@ using a window up too fast, they say only in their cards (from Tern 1.0.3 on). S
 among the Plugin segments says.
 
 Most of the time it's just a gauge. While a window in the focused omp pane runs ahead of its [pace](the-line.md#pace) (1.1× or
-more), it turns amber and names the provider and the rate:
+more), it turns amber and names the provider and the rate, and also the meter when that isn't one of the plan's own
+windows (`Claude Fable 1.3× pace`, `Stencil Media 1.3× pace`):
 
 <img src="images/widget-bar.png" alt="Tern's widget bar under an omp composer on Opus 5.5: omp Usage's segment, a gauge icon and Claude 1.3× pace, in amber" width="400">
 
